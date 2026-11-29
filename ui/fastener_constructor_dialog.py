@@ -49,11 +49,15 @@ from core.fastener_constructor import (
     compute_rows_dirty_state,
     format_constructor_title,
     format_row_number_label,
+    list_constructor_fasteners,
     load_confirmat_rows,
     recalculate_confirmat_row,
     save_confirmat_rows,
     validate_confirmat_row,
 )
+from core.joint_schemes import JointScheme
+from ui.icon_utils import render_svg_icon
+from ui.joint_schemes_tab import JointSchemesTab
 from ui.theme import current_theme
 
 _BASE_DIALOG_TITLE = "Конструктор параметрической фурнитуры"
@@ -593,15 +597,17 @@ class _FormulaCellDelegate(QStyledItemDelegate):
 
 
 class FastenerConstructorDialog(QDialog):
-    """Окно конструктора параметрической фурнитуры."""
+    """Окно конструктора параметрической фурнитуры и схем стыков."""
 
     fastener_accepted = pyqtSignal(dict)  # выбранный вариант → dict
+    scheme_accepted = pyqtSignal(dict)    # выбранная схема стыка → dict
 
     def __init__(
         self,
         parent: QWidget | None = None,
         *,
         panel_thickness: float = 16.0,
+        initial_tab: str = "parametric",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_BASE_DIALOG_TITLE)
@@ -626,15 +632,23 @@ class FastenerConstructorDialog(QDialog):
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(6)
 
-        # ── Вкладки Параметрическая / Пользовательская ──────────────
+        # ── Вкладки Параметрическая / Стыки / Пользовательская ──────
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_parametric_page(), "Параметрическая")
+        self.joint_schemes_tab = JointSchemesTab(
+            self,
+            get_constructor_fasteners=self._collect_constructor_fastener_dicts,
+        )
+        self.joint_schemes_tab.dirty_changed.connect(self._on_schemes_dirty_changed)
+        self.joint_schemes_tab.scheme_activated.connect(self._on_scheme_double_clicked)
+        self._joints_tab_index: int = self.tabs.addTab(self.joint_schemes_tab, "Стыки")
         user_page = QWidget()
         user_l = QVBoxLayout(user_page)
         self._user_stub = QLabel("Пользовательская фурнитура — скоро.")
         self._user_stub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         user_l.addWidget(self._user_stub)
         self.tabs.addTab(user_page, "Пользовательская")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
         root.addWidget(self.tabs, 1)
 
         # ── OK / Cancel ─────────────────────────────────────────────
@@ -646,13 +660,15 @@ class FastenerConstructorDialog(QDialog):
         root.addWidget(buttons)
 
         save_shortcut = QShortcut(QKeySequence.StandardKey.Save, self)
-        save_shortcut.activated.connect(self._save_rows)
+        save_shortcut.activated.connect(self._save_active_tab)
 
         self._select_type("confirmat")
         self._reload_table(select_row=self._initial_selected_row)
         self._apply_theme(force=True)
         self._sync_formula_bar()
         self._sync_preview()
+        if str(initial_tab or "").strip().lower() in ("joints", "schemes", "стыки"):
+            self.tabs.setCurrentIndex(self._joints_tab_index)
 
     # ── parametric page ─────────────────────────────────────────────
 
@@ -942,6 +958,12 @@ class FastenerConstructorDialog(QDialog):
             self.scheme.refresh_theme()
         if hasattr(self, "preview"):
             self.preview.refresh_theme()
+        if hasattr(self, "joint_schemes_tab"):
+            self.tabs.setTabIcon(
+                self._joints_tab_index,
+                render_svg_icon("struct_joint_scheme.svg", c.text, size=16),
+            )
+            self.joint_schemes_tab.refresh_theme()
         if hasattr(self, "table"):
             self._refresh_dirty_state()
 
@@ -1057,7 +1079,10 @@ class FastenerConstructorDialog(QDialog):
         is_dirty, dirty_indices = compute_rows_dirty_state(
             self._rows, self._saved_rows, panel_thickness=self._panel_thickness
         )
-        self.setWindowTitle(format_constructor_title(_BASE_DIALOG_TITLE, is_dirty))
+        schemes_dirty = (
+            self.joint_schemes_tab.is_dirty() if hasattr(self, "joint_schemes_tab") else False
+        )
+        self.setWindowTitle(format_constructor_title(_BASE_DIALOG_TITLE, is_dirty or schemes_dirty))
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(is_dirty)
             self.btn_save.setText("Сохранить *" if is_dirty else "Сохранить")
@@ -1229,10 +1254,60 @@ class FastenerConstructorDialog(QDialog):
         if 0 <= idx < len(self._rows):
             self.preview.set_params(self._rows[idx], panel_thickness=self._panel_thickness)
 
+    def _collect_constructor_fastener_dicts(self) -> list[dict[str, Any]]:
+        return list_constructor_fasteners(
+            confirmat_rows=self._rows,
+            panel_thickness=self._panel_thickness,
+        )
+
+    def _on_schemes_dirty_changed(self, _dirty: bool) -> None:
+        if hasattr(self, "table"):
+            self._refresh_dirty_state()
+
+    def _on_tab_changed(self, _index: int) -> None:
+        if hasattr(self, "table"):
+            self._refresh_dirty_state()
+
+    def _on_scheme_double_clicked(self, _scheme: object) -> None:
+        if self.active_selection_kind() == "scheme":
+            self._on_accept()
+
+    def _save_active_tab(self) -> None:
+        if self.active_selection_kind() == "scheme" and hasattr(self, "joint_schemes_tab"):
+            self.joint_schemes_tab.save_library()
+        else:
+            self._save_rows()
+
     # ── accept ──────────────────────────────────────────────────────
 
+    def active_selection_kind(self) -> str:
+        """Возвращает ``'scheme'`` если активна вкладка «Стыки», иначе ``'fastener'``."""
+        if hasattr(self, "_joints_tab_index") and self.tabs.currentIndex() == self._joints_tab_index:
+            return "scheme"
+        return "fastener"
+
+    def selected_scheme(self) -> JointScheme | None:
+        """Возвращает выбранную схему стыка на вкладке «Стыки» или ``None``."""
+        if hasattr(self, "joint_schemes_tab"):
+            return self.joint_schemes_tab.selected_scheme()
+        return None
+
     def _on_accept(self) -> None:
+        if self.active_selection_kind() == "scheme":
+            ok, _err = self.joint_schemes_tab.validate_for_accept()
+            if not ok:
+                return
+            self._save_rows()
+            self.joint_schemes_tab.save_library()
+            sch = self.selected_scheme()
+            if sch is not None:
+                self.scheme_accepted.emit(sch.to_dict(force_embed_model=True))
+            self.accept()
+            return
+
         self._save_rows()
+        if hasattr(self, "joint_schemes_tab") and self.joint_schemes_tab.is_dirty():
+            self.joint_schemes_tab.save_library()
         data = self.selected_fastener()
         if data:
             self.fastener_accepted.emit(data)
@@ -1243,4 +1318,5 @@ class FastenerConstructorDialog(QDialog):
         if idx < 0 or idx >= len(self._rows):
             return None
         return self._rows[idx].to_selected_fastener_dict(panel_thickness=self._panel_thickness)
+
 

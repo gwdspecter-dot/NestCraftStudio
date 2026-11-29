@@ -466,7 +466,8 @@ def test_create_model_and_product_params_dialogs_gui():
     # Невалидная ширина (0) не закрывает диалог и показывает ошибку
     dlg.width_spin.setValue(0.0)
     dlg._on_accept()
-    assert dlg._error_label.isVisible()
+    assert not dlg._error_label.isHidden()
+    assert bool(dlg._error_label.text().strip())
 
     # Корректные данные проходят валидацию
     dlg.name_edit.setText("Шкаф распашной")

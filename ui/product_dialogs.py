@@ -229,19 +229,16 @@ class CreateModelDialog(QDialog):
             else self.MODE_ROOM_LAYOUT
         )
 
-    def _on_mode_changed(self, index: int) -> None:
-        self._error_label.setVisible(False)
+    def _sync_ok_button_state(self) -> None:
         ok_btn = self.button_box.button(QDialogButtonBox.StandardButton.Ok)
         if ok_btn is not None:
-            ok_btn.setEnabled(index == 0 or self._room_layout_done)
+            ok_btn.setEnabled(self.mode_tabs.currentIndex() == 0 or self._room_layout_done)
 
-    def _on_open_room_layout(self) -> None:
-        dlg = RoomLayoutDialog(self._room_frame, parent=self)
-        if dlg.exec():
-            self._room_frame = dlg.get_room_frame()
-            self._room_layout_done = True
-            self._room_done_icon_label.setVisible(True)
-            self.room_status_label.setVisible(True)
+    def _sync_room_status_ui(self) -> None:
+        done = bool(self._room_layout_done and self._room_frame is not None)
+        self._room_done_icon_label.setVisible(done)
+        self.room_status_label.setVisible(done)
+        if done and self._room_frame is not None:
             n_openings = sum(len(w.openings) for w in self._room_frame.walls)
             self._room_summary_label.setText(
                 f"Стен: {len(self._room_frame.walls)} · "
@@ -249,8 +246,19 @@ class CreateModelDialog(QDialog):
                 f"Высота: {self._room_frame.ceiling_height_mm:.0f} мм · "
                 f"Проёмов: {n_openings} · Препятствий: {len(self._room_frame.obstacles)}"
             )
+
+    def _on_mode_changed(self, _index: int) -> None:
+        self._error_label.setVisible(False)
+        self._sync_ok_button_state()
+
+    def _on_open_room_layout(self) -> None:
+        dlg = RoomLayoutDialog(self._room_frame, parent=self)
+        if dlg.exec():
+            self._room_frame = dlg.get_room_frame()
+            self._room_layout_done = True
+            self._sync_room_status_ui()
             self._error_label.setVisible(False)
-            self._on_mode_changed(self.mode_tabs.currentIndex())
+            self._sync_ok_button_state()
 
     def _show_error(self, message: str) -> None:
         self._error_label.setText(message)

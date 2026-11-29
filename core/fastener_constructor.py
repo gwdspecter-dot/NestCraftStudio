@@ -538,3 +538,62 @@ def reset_confirmat_rows(custom_path: Path | None = None) -> None:
             target.unlink()
         except OSError:
             _log.debug("Could not remove fastener_constructor_rows.json", exc_info=True)
+
+
+def list_constructor_fasteners(
+    *,
+    custom_path: Path | None = None,
+    panel_thickness: float = 16.0,
+    confirmat_rows: list[ConfirmatParams] | None = None,
+) -> list[dict[str, Any]]:
+    """Возвращает единый список параметрической фурнитуры Конструктора (без Библиотеки материалов).
+
+    Сейчас источником служат параметрические конфирматы; в дальнейшем сюда же будут
+    подключаться новые параметрические типы и пользовательская фурнитура.
+    """
+    if confirmat_rows is not None:
+        rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
+    else:
+        rows, _ = load_confirmat_rows(custom_path=custom_path)
+
+    items: list[dict[str, Any]] = []
+    for idx, row in enumerate(rows, start=1):
+        d = row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+        d["fastener_id"] = f"ctor_conf_{idx}"
+        d["source"] = "Параметрическая"
+        d["type_label"] = "Конфирмат"
+        d["article"] = ""
+        items.append(d)
+    return items
+
+
+def find_constructor_fastener(
+    fastener_id: str = "",
+    name: str = "",
+    *,
+    constructor_fasteners: list[dict[str, Any]] | None = None,
+    custom_path: Path | None = None,
+    panel_thickness: float = 16.0,
+) -> dict[str, Any] | None:
+    """Находит параметрическую фурнитуру Конструктора по ``fastener_id`` или наименованию."""
+    items = (
+        list(constructor_fasteners)
+        if constructor_fasteners is not None
+        else list_constructor_fasteners(custom_path=custom_path, panel_thickness=panel_thickness)
+    )
+    fid = str(fastener_id or "").strip()
+    if fid:
+        for item in items:
+            if str(item.get("fastener_id") or "").strip() == fid:
+                return dict(item)
+    clean_name = str(name or "").strip()
+    if clean_name:
+        for item in items:
+            if str(item.get("name") or "").strip() == clean_name:
+                return dict(item)
+        low = clean_name.lower()
+        for item in items:
+            if str(item.get("name") or "").strip().lower() == low:
+                return dict(item)
+    return None
+

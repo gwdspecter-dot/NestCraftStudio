@@ -55,7 +55,8 @@ def test_properties_and_structure_panels_wire_embedded_views_ast():
     struct_src = (ROOT / "ui" / "panels" / "structure_panel.py").read_text(encoding="utf-8")
     dlg_src = (ROOT / "ui" / "product_dialogs.py").read_text(encoding="utf-8")
 
-    assert "JointsPanelWidget" in prop_src
+    assert "show_joint_properties" in prop_src
+    assert "joint_modified" in prop_src
     assert "AssocPanelWidget" in prop_src
     assert "show_joints_panel" in prop_src
     assert "show_assoc_panel" in prop_src
@@ -63,6 +64,7 @@ def test_properties_and_structure_panels_wire_embedded_views_ast():
 
     assert "create_block_requested" in struct_src
     assert "joint_selected" in struct_src
+    assert "joint_fastener_selected" in struct_src
     assert "assoc_selected" in struct_src
     assert "Создать блок…" in struct_src
     for icon_name in (

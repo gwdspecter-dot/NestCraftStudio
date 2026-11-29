@@ -37,6 +37,7 @@ from ui.panels.properties_panel import PropertiesDock
 from ui.panels.browser_panel import BrowserDock
 from ui.panels.history_panel import AnalysisDock, HistoryDock
 from ui.theme import current_theme
+from core.joint import is_single_joint_record
 from core.room_geometry import (
     check_room_issues,
     snap_product_to_wall,
@@ -184,6 +185,9 @@ class MainWindow(QMainWindow):
 
         self.structure_dock.object_selected.connect(self._on_object_selected)
         self.structure_dock.joint_selected.connect(self._on_structure_joint_selected)
+        self.structure_dock.joint_fastener_selected.connect(self._on_structure_joint_fastener_selected)
+        self.structure_dock.single_fastener_selected.connect(self._on_structure_single_fastener_selected)
+        self.structure_dock.joint_delete_requested.connect(self._on_joint_deleted)
         self.structure_dock.assoc_selected.connect(self._on_structure_assoc_selected)
         self.structure_dock.create_block_requested.connect(self._on_create_block_requested)
         self.structure_dock.multi_panels_selected.connect(self._on_multi_panels_selected)
@@ -196,10 +200,7 @@ class MainWindow(QMainWindow):
         self.properties_dock.validation_failed.connect(self._on_validation_failed)
         self.properties_dock.room_property_applied.connect(self._on_room_property_applied)
         self.properties_dock.room_edit_product_requested.connect(self._enter_room_product_edit)
-        self.properties_dock.joints_panel.joint_selected.connect(self._on_joint_selected)
-        self.properties_dock.joints_panel.joint_modified.connect(self._on_joint_modified)
-        self.properties_dock.joints_panel.joint_deleted.connect(self._on_joint_deleted)
-        self.properties_dock.joints_panel.add_joint_requested.connect(self.add_hole_to_selected)
+        self.properties_dock.joint_modified.connect(self._on_joint_modified)
         self.properties_dock.assoc_panel.assoc_selected.connect(self._on_assoc_selected)
         self.properties_dock.assoc_panel.assoc_modified.connect(self._on_assoc_modified)
         self.properties_dock.assoc_panel.assoc_deleted.connect(self._on_assoc_deleted)
@@ -528,6 +529,7 @@ class MainWindow(QMainWindow):
             ("measurement_updated", self._on_measurement_updated),
             ("hole_navigated", self._on_hole_navigated),
             ("hole_edit_requested", self._on_hole_edit_requested),
+            ("joint_delete_requested", self._on_joint_deleted),
             ("room_object_selected", self._on_room_object_selected_from_vp),
             ("room_product_edit_requested", self._enter_room_product_edit),
         ):
@@ -677,19 +679,126 @@ class MainWindow(QMainWindow):
                 self.structure_dock.load_structure(
                     vp.title, vp.blocks, order_number=self.order_number
                 )
-            self.properties_dock.joints_panel.load_joints(vp.blocks)
             self.properties_dock.assoc_panel.load_assocs(vp.blocks)
+            prop_mode = self.properties_dock.active_mode()
+            if prop_mode == "single_fastener":
+                sf_target = getattr(self.properties_dock, "_single_fastener_target", None)
+                if sf_target is not None:
+                    sf_blk, sf_uid = sf_target
+                    owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, sf_blk, sf_uid)
+                    if owner_blk is not None and rec is not None and is_single_joint_record(rec):
+                        self.properties_dock.show_single_fastener_properties(owner_blk, sf_uid, vp.blocks)
+                        self.structure_dock.highlight_joint(sf_uid)
+                    else:
+                        self.properties_dock.show_object_properties(None)
+            elif prop_mode == "joints":
+                j_blk, j_uid = self.properties_dock.current_joint_ref()
+                if j_uid:
+                    owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, j_blk, j_uid)
+                    if owner_blk is not None and rec is not None and not is_single_joint_record(rec):
+                        self.properties_dock.show_joint_properties(owner_blk, j_uid, vp.blocks)
+                        self.structure_dock.highlight_joint(j_uid)
+                    else:
+                        self.properties_dock.show_object_properties(None)
+            elif prop_mode == "joint_fastener":
+                jf_target = getattr(self.properties_dock, "_joint_fastener_target", None)
+                if jf_target is not None:
+                    jf_blk, jf_uid, jf_idx = jf_target
+                    owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, jf_blk, jf_uid)
+                    if owner_blk is not None and rec is not None:
+                        self.properties_dock.show_joint_fastener_properties(
+                            owner_blk, jf_uid, jf_idx, vp.blocks
+                        )
+                        self.structure_dock.highlight_joint_fastener(jf_uid, jf_idx)
+                    else:
+                        self.properties_dock.show_object_properties(None)
             self._refresh_issues_only()
 
+    @staticmethod
+    def _find_joint_record_in_scene(blocks, block, joint_uid: str):
+        """Ищет запись стыка/крепежа ``joint_uid`` в указанном блоке или среди всех блоков сцены."""
+        target = str(joint_uid or "").strip()
+        if not target:
+            return None, None
+        candidates = []
+        if block is not None:
+            candidates.append(block)
+        for b in blocks or []:
+            if b is not None and b is not block:
+                candidates.append(b)
+        for blk in candidates:
+            if hasattr(blk, "get_joint_by_uid"):
+                rec = blk.get_joint_by_uid(target)
+                if rec is not None:
+                    return blk, rec
+            for raw in getattr(blk, "joints", None) or []:
+                if str(getattr(raw, "uid", "")) == target:
+                    return blk, raw
+        return None, None
+
+    def _on_structure_single_fastener_selected(self, block, joint_uid: str) -> None:
+        """Клик по одиночному крепежу в структуре или 3D открывает его read-only свойства."""
+        vp = self.workspace.current_viewport()
+        if not vp or not joint_uid:
+            return
+        owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, joint_uid)
+        if owner_blk is None or rec is None:
+            return
+        for b in vp.blocks:
+            b.selected = False
+            for p in getattr(b, "panels", []):
+                p.selected = False
+        if hasattr(vp, "set_assoc_preview_point"):
+            vp.set_assoc_preview_point(None)
+        if hasattr(vp, "set_active_hole_owner"):
+            vp.set_active_hole_owner(owner_blk, "joint", joint_uid)
+        self.properties_dock.show()
+        self.properties_dock.raise_()
+        self.properties_dock.show_single_fastener_properties(owner_blk, joint_uid, vp.blocks)
+        self.structure_dock.highlight_joint(joint_uid)
+        vp.update()
+
+    def _on_structure_joint_fastener_selected(
+        self, block, joint_uid: str, fastener_index: int
+    ) -> None:
+        """Клик по дочернему крепежу внутри стыка открывает его read-only свойства без выделения панелей."""
+        vp = self.workspace.current_viewport()
+        if not vp or not joint_uid:
+            return
+        owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, joint_uid)
+        if owner_blk is None or rec is None:
+            return
+        for b in vp.blocks:
+            b.selected = False
+            for p in getattr(b, "panels", []):
+                p.selected = False
+        if hasattr(vp, "set_assoc_preview_point"):
+            vp.set_assoc_preview_point(None)
+        if hasattr(vp, "set_active_hole_owner"):
+            vp.set_active_hole_owner(owner_blk, "joint", joint_uid)
+        self.properties_dock.show()
+        self.properties_dock.raise_()
+        self.properties_dock.show_joint_fastener_properties(
+            owner_blk, joint_uid, fastener_index, vp.blocks
+        )
+        self.structure_dock.highlight_joint_fastener(joint_uid, fastener_index)
+        vp.update()
+
     def _on_structure_joint_selected(self, block, joint_uid: str) -> None:
-        """Клик по стыку или одиночной фурнитуре в структуре открывает панель стыков в «Свойствах»."""
+        """Клик по стыку в структуре открывает свойства стыка в стиле БАЗИС (или одиночного крепежа)."""
         vp = self.workspace.current_viewport()
         if not vp or block is None or not joint_uid:
             return
+        owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, joint_uid)
+        if owner_blk is not None and rec is not None and is_single_joint_record(rec):
+            self._on_structure_single_fastener_selected(owner_blk, joint_uid)
+            return
+        if owner_blk is None or rec is None:
+            return
         self.properties_dock.show()
         self.properties_dock.raise_()
-        self.properties_dock.show_joints_panel(vp.blocks, joint_uid)
-        self._on_joint_selected(block, joint_uid)
+        self.properties_dock.show_joint_properties(owner_blk, joint_uid, vp.blocks)
+        self._on_joint_selected(owner_blk, joint_uid)
 
     def _on_structure_assoc_selected(self, block, assoc_uid: str) -> None:
         """Клик по ассоциации в структуре открывает панель ассоциаций в «Свойствах»."""
@@ -744,19 +853,18 @@ class MainWindow(QMainWindow):
         vp = self.workspace.current_viewport()
         if not vp or block is None:
             return
-        rec = block.get_joint_by_uid(joint_uid) if hasattr(block, "get_joint_by_uid") else None
-        if rec is None:
+        owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, joint_uid)
+        if owner_blk is None or rec is None:
             return
-        pa_uid = str(getattr(rec, "panel_a_uid", ""))
-        pb_uid = str(getattr(rec, "panel_b_uid", ""))
+        # Выделяем только сам стык — панели не выделяем, чтобы Delete удалял только стык.
         for b in vp.blocks:
             b.selected = False
             for p in getattr(b, "panels", []):
-                p.selected = str(getattr(p, "uid", "")) in {pa_uid, pb_uid}
+                p.selected = False
         if hasattr(vp, "set_assoc_preview_point"):
             vp.set_assoc_preview_point(None)
         if hasattr(vp, "set_active_hole_owner"):
-            vp.set_active_hole_owner(block, "joint", joint_uid)
+            vp.set_active_hole_owner(owner_blk, "joint", joint_uid)
         self.structure_dock.highlight_joint(joint_uid)
         vp.update()
 
@@ -768,7 +876,7 @@ class MainWindow(QMainWindow):
         vp.undo_stack.push(cmd, execute=True, merge=True)
         self._refresh_structure()
         if self.properties_dock.active_mode() == "joints":
-            self.properties_dock.show_joints_panel(vp.blocks, joint_uid)
+            self.properties_dock.show_joint_properties(block, joint_uid, vp.blocks)
             self.structure_dock.highlight_joint(joint_uid)
         vp.update()
 
@@ -776,13 +884,16 @@ class MainWindow(QMainWindow):
         vp = self.workspace.current_viewport()
         if not vp or block is None or not joint_uid:
             return
-        cmd = DeleteJointCommand(block, joint_uid, "Удаление стыка")
+        owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, joint_uid)
+        target_blk = owner_blk if owner_blk is not None else block
+        desc = "Удаление крепежа" if is_single_joint_record(rec) else "Удаление стыка"
+        cmd = DeleteJointCommand(target_blk, joint_uid, desc)
         vp.undo_stack.push(cmd, execute=True)
         self._refresh_structure()
         if hasattr(vp, "set_active_hole_owner"):
             vp.set_active_hole_owner(None)
-        if self.properties_dock.active_mode() == "joints":
-            self.properties_dock.show_joints_panel(vp.blocks)
+        if self.properties_dock.active_mode() in ("joints", "single_fastener", "joint_fastener"):
+            self.properties_dock.show_object_properties(None)
         vp.update()
 
     def _on_assoc_selected(self, block, assoc_uid: str) -> None:
@@ -853,14 +964,23 @@ class MainWindow(QMainWindow):
         uid = str(owner_uid or "").strip()
 
         if norm_kind == "joint" and uid:
-            self.properties_dock.show()
-            self.properties_dock.raise_()
-            self.properties_dock.show_joints_panel(vp.blocks, uid)
-            found = self.properties_dock.joints_panel.select_joint_by_uid(uid)
-            if found:
-                self._on_joint_selected(block, uid)
-                self._show_status("Переход к стыку в панели «Свойства»", 4000, icon_name="struct_joint.svg")
+            owner_blk, rec = self._find_joint_record_in_scene(vp.blocks, block, uid)
+            if owner_blk is not None and rec is not None and is_single_joint_record(rec):
+                self._on_structure_single_fastener_selected(owner_blk, uid)
+                self._show_status(
+                    "Открыты свойства крепежа",
+                    4000,
+                    icon_name="struct_fastener.svg",
+                )
                 return True
+            if owner_blk is not None and rec is not None:
+                self.properties_dock.show()
+                self.properties_dock.raise_()
+                found = self.properties_dock.show_joint_properties(owner_blk, uid, vp.blocks)
+                if found:
+                    self._on_joint_selected(owner_blk, uid)
+                    self._show_status("Открыты свойства стыка", 4000, icon_name="struct_joint.svg")
+                    return True
 
         if norm_kind == "assoc" and uid:
             self.properties_dock.show()
@@ -2024,12 +2144,22 @@ class MainWindow(QMainWindow):
         dlg = FastenerConstructorDialog(self, panel_thickness=panel_t)
         if not dlg.exec():
             return
+        if hasattr(dlg, "active_selection_kind") and dlg.active_selection_kind() == "scheme":
+            sch = dlg.selected_scheme()
+            if sch is not None:
+                vp.start_scheme_placement(sch)
+            return
         chosen = dlg.selected_fastener() or {}
         diam = float(chosen.get("diameter", chosen.get("d1", 7.0)))
         depth = float(chosen.get("depth", 42.0))
-        # Сохраняем выбор на viewport для последующих постановок
-        if hasattr(vp, "fastener_preset_id") and str(getattr(vp, "fastener_preset_id", "")).startswith("dowel"):
-            vp.fastener_preset_id = "confirmat_3"
+        # По умолчанию из Конструктора ставится одиночный крепёж, свободно двигающийся вдоль стыка
+        from core.joint import SINGLE_FASTENER_PRESET_ID, single_joint_edge_margin
+
+        vp.fastener_single_mode = True
+        vp.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
+        vp.fastener_count = 1
+        vp.fastener_pitch = None
+        vp.fastener_margin = single_joint_edge_margin(diam)
         vp.fastener_diameter = diam
         vp.fastener_depth = depth
         vp._last_fastener_params = dict(chosen)
@@ -2040,34 +2170,35 @@ class MainWindow(QMainWindow):
             panels = [sel] if sel else []
 
         if len(panels) >= 2:
-            msg = vp._activate_joint_mode(panels[0], panels[1], diam, depth)
-            if msg != "OK":
-                QMessageBox.information(self, "Крепёж по стыку", msg)
-                return
-            self.statusBar().showMessage(
-                f"Крепёж ({chosen.get('name', 'конфирмат')}): "
-                "Tab — пресет (шаг/отступ), колесо — число, ЛКМ — поставить, Esc — выход",
-                12000,
+            msg = vp._activate_joint_mode(
+                panels[0], panels[1], diam, depth, single_mode=True
             )
-            return
+            if msg == "OK":
+                self.statusBar().showMessage(
+                    f"Одиночный крепёж ({chosen.get('name', 'конфирмат')}): "
+                    "водите вдоль стыка, ЛКМ — поставить (можно несколько), Tab — массив, Esc — выход",
+                    12000,
+                )
+                return
 
         if len(panels) == 1:
-            vp.begin_fastener_pick(panels[0], diameter=diam, depth=depth)
+            vp.begin_fastener_pick(
+                panels[0], diameter=diam, depth=depth, single_mode=True
+            )
             self.statusBar().showMessage(
-                "Крепёж: кликните ВТОРУЮ панель на стыке (Esc — отмена). "
-                "Ручная присадка: Инструменты → По координатам…",
+                f"Одиночный крепёж ({chosen.get('name', 'конфирмат')}): "
+                "наведите и кликните вторую панель на стыке (Esc — отмена)",
                 12000,
             )
             return
 
-        QMessageBox.information(
-            self,
-            "Крепёж по стыку",
-            "Фурнитура выбрана.\n"
-            "1) Выделите первую панель\n"
-            "2) Нажмите Ctrl+H ещё раз\n"
-            "3) Кликните вторую панель на стыке\n"
-            "4) Tab — пресет раскладки, ЛКМ — поставить массив",
+        vp.begin_fastener_two_click_pick(
+            diameter=diam, depth=depth, single_mode=True
+        )
+        self.statusBar().showMessage(
+            f"Одиночный крепёж ({chosen.get('name', 'конфирмат')}): "
+            "кликните первую и вторую панель на стыке без Shift (Esc — отмена)",
+            12000,
         )
 
     def _on_fastener_message(self, text: str):
@@ -3495,12 +3626,39 @@ class MainWindow(QMainWindow):
         vp.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def delete_selection(self) -> bool:
-        """Удаляет выделенное в текущем viewport. False — ничего не удалено."""
+        """Удаляет выделенное в текущем viewport (или выбранный стык/одиночный крепёж). False — ничего не удалено."""
         if self._focus_is_text_input():
             return False
         vp = self.workspace.current_viewport()
         if not vp:
             return False
+        mode = self.properties_dock.active_mode()
+        if mode == "single_fastener":
+            sf_target = getattr(self.properties_dock, "_single_fastener_target", None)
+            if sf_target is not None:
+                sf_blk, sf_uid = sf_target
+                self._on_joint_deleted(sf_blk, sf_uid)
+                vp.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                return True
+        if mode == "joints":
+            j_blk, j_uid = self.properties_dock.current_joint_ref()
+            if j_blk is not None and j_uid:
+                self._on_joint_deleted(j_blk, j_uid)
+                vp.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                return True
+        if mode == "joint_fastener":
+            return False
+        has_selected_items = bool(vp.get_selected_panels()) or any(
+            getattr(b, "selected", False) for b in getattr(vp, "blocks", [])
+        )
+        if not has_selected_items:
+            owner = getattr(vp, "_active_hole_owner", None)
+            if isinstance(owner, tuple) and len(owner) == 3:
+                o_blk, o_kind, o_uid = owner
+                if o_kind == "joint" and o_blk is not None and o_uid:
+                    self._on_joint_deleted(o_blk, str(o_uid))
+                    vp.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                    return True
         if vp.delete_selected():
             self._refresh_structure()
             self.properties_dock.show_object_properties(None)

@@ -16,7 +16,13 @@ from PyQt6.QtWidgets import (
 )
 
 from core.assoc import AssocRef
-from core.joint import JointRecord, get_fastener_preset, get_joint_fastener_items
+from core.joint import (
+    JointRecord,
+    get_fastener_preset,
+    get_joint_fastener_items,
+    get_single_fastener_info,
+    is_single_joint_record,
+)
 from core.logging_setup import get_logger
 from models.panel import Block, Panel
 from ui.theme import current_theme
@@ -79,8 +85,14 @@ class StructureDock(QDockWidget):
 
     # Сигнал, передающий выбранный объект (Panel, Block или None)
     object_selected = pyqtSignal(object)
-    # Выбор стыка или одиночной фурнитуры внутри стыка: (owner_block, joint_uid)
+    # Выбор стыка (контейнера): (owner_block, joint_uid)
     joint_selected = pyqtSignal(object, str)
+    # Выбор дочернего крепежа внутри стыка: (owner_block, joint_uid, fastener_index)
+    joint_fastener_selected = pyqtSignal(object, str, int)
+    # Выбор одиночного крепежа (отдельного листового элемента): (owner_block, joint_uid)
+    single_fastener_selected = pyqtSignal(object, str)
+    # Запрос удаления стыка или одиночного крепежа из контекстного меню: (owner_block, joint_uid)
+    joint_delete_requested = pyqtSignal(object, str)
     # Выбор ассоциативного отверстия: (owner_block, assoc_uid)
     assoc_selected = pyqtSignal(object, str)
     # Запрос создания нового блока из выделенных панелей: list[Panel]
@@ -200,7 +212,7 @@ class StructureDock(QDockWidget):
                 p_item.setIcon(0, self._icons["panel"])
                 p_item.setData(0, Qt.ItemDataRole.UserRole, panel)
 
-        # 3. Стыки (блок-узлы без позиций) и их дочерняя одиночная фурнитура (без позиций)
+        # 3. Одиночная фурнитура (прямые листовые элементы) и стыки (узлы-контейнеры) без позиций
         for block in blocks:
             for raw_jr in getattr(block, "joints", None) or []:
                 jr = raw_jr if isinstance(raw_jr, JointRecord) else JointRecord.from_dict(raw_jr)
@@ -222,11 +234,31 @@ class StructureDock(QDockWidget):
 
                 name_a = getattr(pa, "name", pa_uid[:8] or "?") if pa is not None else (pa_uid[:8] or "?")
                 name_b = getattr(pb, "name", pb_uid[:8] or "?") if pb is not None else (pb_uid[:8] or "?")
+
+                if is_single_joint_record(jr):
+                    info = get_single_fastener_info(jr, blocks)
+                    f_label = str(info.get("name") or "Крепёж")
+                    f_article = str(info.get("article") or "")
+                    f_item = QTreeWidgetItem(parent_item, [f_label, "", f_article])
+                    f_item.setIcon(0, self._icons["fastener"])
+                    pt = info.get("point")
+                    if pt is not None:
+                        tip = f"{f_label} ({name_a} ↔ {name_b}) — X:{pt[0]:.1f}, Y:{pt[1]:.1f}, Z:{pt[2]:.1f} мм"
+                    else:
+                        tip = f"{f_label} ({name_a} ↔ {name_b})"
+                    f_item.setToolTip(0, tip)
+                    f_item.setData(0, Qt.ItemDataRole.UserRole, ("single_fastener", block, jr.uid))
+                    continue
+
                 preset = get_fastener_preset(jr.preset_id)
+                scheme_name = str(
+                    jr.params.get("scheme_name")
+                    or (jr.params.get("scheme") or {}).get("name")
+                    or ""
+                ).strip()
                 preset_lbl = (
-                    str(preset.get("label", jr.preset_id))
-                    if preset
-                    else (jr.preset_id or "Крепёж")
+                    scheme_name
+                    or (str(preset.get("label", jr.preset_id)) if preset else (jr.preset_id or "Крепёж"))
                 )
                 j_label = f"Стык: {name_a} ↔ {name_b}"
                 j_item = QTreeWidgetItem(parent_item, [j_label, "", ""])
@@ -235,7 +267,8 @@ class StructureDock(QDockWidget):
                 j_item.setData(0, Qt.ItemDataRole.UserRole, ("joint", block, jr.uid))
 
                 for f_info in get_joint_fastener_items(jr, blocks):
-                    f_item = QTreeWidgetItem(j_item, [str(f_info["name"]), "", ""])
+                    f_art = str(f_info.get("article") or "")
+                    f_item = QTreeWidgetItem(j_item, [str(f_info["name"]), "", f_art])
                     f_item.setIcon(0, self._icons["fastener"])
                     f_item.setData(
                         0,
@@ -451,7 +484,7 @@ class StructureDock(QDockWidget):
             self.tree.blockSignals(False)
 
     def highlight_joint(self, joint_uid: str) -> None:
-        """Подсвечивает стык в дереве по его ``uid`` без эмита сигналов."""
+        """Подсвечивает стык или одиночный крепёж в дереве по его ``uid`` без эмита сигналов."""
         target = str(joint_uid or "").strip()
         if not target:
             return
@@ -460,7 +493,36 @@ class StructureDock(QDockWidget):
             self.tree.clearSelection()
             for item in self._iter_tree_items():
                 data = item.data(0, Qt.ItemDataRole.UserRole)
-                if isinstance(data, tuple) and len(data) >= 3 and data[0] == "joint" and str(data[2]) == target:
+                if (
+                    isinstance(data, tuple)
+                    and len(data) >= 3
+                    and data[0] in ("joint", "single_fastener")
+                    and str(data[2]) == target
+                ):
+                    item.setSelected(True)
+                    self.tree.scrollToItem(item)
+                    break
+        finally:
+            self.tree.blockSignals(False)
+
+    def highlight_joint_fastener(self, joint_uid: str, fastener_index: int) -> None:
+        """Подсвечивает конкретный дочерний крепёж внутри стыка без эмита сигналов."""
+        target = str(joint_uid or "").strip()
+        if not target:
+            return
+        idx_target = int(fastener_index)
+        self.tree.blockSignals(True)
+        try:
+            self.tree.clearSelection()
+            for item in self._iter_tree_items():
+                data = item.data(0, Qt.ItemDataRole.UserRole)
+                if (
+                    isinstance(data, tuple)
+                    and len(data) >= 4
+                    and data[0] == "fastener"
+                    and str(data[2]) == target
+                    and int(data[3]) == idx_target
+                ):
                     item.setSelected(True)
                     self.tree.scrollToItem(item)
                     break
@@ -548,6 +610,19 @@ class StructureDock(QDockWidget):
                     return
                 return
 
+        if clicked is not None:
+            c_data = clicked.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(c_data, tuple) and len(c_data) >= 3 and c_data[0] in ("single_fastener", "joint"):
+                kind, owner_block, uid = str(c_data[0]), c_data[1], str(c_data[2] or "")
+                if owner_block is not None and uid:
+                    menu = QMenu(self)
+                    del_text = "Удалить крепёж" if kind == "single_fastener" else "Удалить стык"
+                    act_del = menu.addAction(del_text)
+                    chosen = menu.exec(self.tree.viewport().mapToGlobal(pos))
+                    if chosen is act_del:
+                        self.joint_delete_requested.emit(owner_block, uid)
+                    return
+
         panels = self._collect_selected_panels()
         if not panels:
             return
@@ -608,8 +683,15 @@ class StructureDock(QDockWidget):
                 kind = data[0]
                 owner_block = data[1]
                 uid = str(data[2] or "")
-                if kind in ("joint", "fastener") and owner_block is not None and uid:
+                if kind == "single_fastener" and owner_block is not None and uid:
+                    self.single_fastener_selected.emit(owner_block, uid)
+                    return
+                if kind == "joint" and owner_block is not None and uid:
                     self.joint_selected.emit(owner_block, uid)
+                    return
+                if kind == "fastener" and owner_block is not None and uid:
+                    f_idx = int(data[3]) if len(data) >= 4 else 1
+                    self.joint_fastener_selected.emit(owner_block, uid, f_idx)
                     return
                 if kind == "assoc" and owner_block is not None and uid:
                     self.assoc_selected.emit(owner_block, uid)

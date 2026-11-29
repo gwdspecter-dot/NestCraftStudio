@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any
 from uuid import uuid4
 import numpy as np
@@ -338,9 +339,130 @@ def clamp_joint_point(joint: Joint, world_point: np.ndarray, margin: float = 20.
     return o + t * d1 + s * d2
 
 
+SINGLE_FASTENER_PRESET_ID = "single_fastener"
+JOINT_SCHEME_PRESET_ID = "joint_scheme"
+DEFAULT_SINGLE_EDGE_MARGIN_MM = 10.0
+
+
+def single_joint_edge_margin(diameter: float = 7.0, margin: float | None = None) -> float:
+    """Минимальный безопасный отступ одиночного крепежа от краёв стыка (мм)."""
+    if margin is not None:
+        return max(1.0, float(margin))
+    return max(DEFAULT_SINGLE_EDGE_MARGIN_MM, float(diameter) * 0.5 + 2.0)
+
+
+def project_point_on_joint_axis(
+    joint: Joint,
+    world_point,
+    *,
+    margin: float | None = None,
+    diameter: float = 7.0,
+) -> tuple[float, np.ndarray]:
+    """Проецирует мировую точку на осевую линию стыка (t — вдоль стыка, s — строго по центру)."""
+    pt = np.asarray(world_point, dtype=float)
+    o = np.asarray(joint.origin, dtype=float)
+    d1 = np.asarray(joint.slide_dir, dtype=float)
+    d1_len = float(np.linalg.norm(d1))
+    if d1_len > 1e-12:
+        d1 = d1 / d1_len
+    d2 = np.asarray(joint.slide_dir2, dtype=float)
+    mid_s = 0.5 * (float(joint.s_min) + float(joint.s_max))
+
+    eff_margin = single_joint_edge_margin(diameter=diameter, margin=margin)
+    t0 = float(joint.t_min) + eff_margin
+    t1 = float(joint.t_max) - eff_margin
+    if t1 < t0:
+        t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    else:
+        raw_t = float(np.dot(pt - o, d1))
+        t = min(max(raw_t, t0), t1)
+
+    world_pos = o + float(t) * d1 + mid_s * d2
+    return float(t), world_pos
+
+
+def project_ray_on_joint_axis(
+    joint: Joint,
+    ray_origin,
+    ray_dir,
+    *,
+    margin: float | None = None,
+    diameter: float = 7.0,
+) -> tuple[float, np.ndarray]:
+    """Находит ближайшую к лучу камеры точку на центральной линии стыка.
+
+    Ось t свободно скользит вдоль ``joint.slide_dir`` (в безопасных границах),
+    поперечная координата s всегда зафиксирована строго в середине стыка.
+    Работает стабильно под любым углом камеры (включая ортовиды).
+    """
+    ro = np.asarray(ray_origin, dtype=float)
+    rd = np.asarray(ray_dir, dtype=float)
+    rd_len = float(np.linalg.norm(rd))
+    o = np.asarray(joint.origin, dtype=float)
+    d1 = np.asarray(joint.slide_dir, dtype=float)
+    d1_len = float(np.linalg.norm(d1))
+    d2 = np.asarray(joint.slide_dir2, dtype=float)
+    mid_s = 0.5 * (float(joint.s_min) + float(joint.s_max))
+    mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+
+    if d1_len < 1e-12:
+        return mid_t, o + mid_s * d2
+    d1 = d1 / d1_len
+    line_origin = o + mid_s * d2
+
+    if rd_len < 1e-12:
+        return project_point_on_joint_axis(joint, line_origin + mid_t * d1, margin=margin, diameter=diameter)
+    d2_ray = rd / rd_len
+
+    w0 = line_origin - ro
+    b = float(np.dot(d1, d2_ray))
+    d = float(np.dot(d1, w0))
+    e = float(np.dot(d2_ray, w0))
+    denom = 1.0 - b * b
+
+    if abs(denom) < 1e-8:
+        # Луч почти параллелен линии стыка — пробуем пересечение с плоскостью стыка
+        n = np.asarray(joint.drill_dir, dtype=float)
+        nn = float(np.linalg.norm(n))
+        if nn > 1e-12:
+            n = n / nn
+            p_denom = float(np.dot(d2_ray, n))
+            if abs(p_denom) > 1e-8:
+                u_plane = float(np.dot(line_origin - ro, n)) / p_denom
+                hit = ro + max(0.0, u_plane) * d2_ray
+                return project_point_on_joint_axis(joint, hit, margin=margin, diameter=diameter)
+        return project_point_on_joint_axis(joint, line_origin + mid_t * d1, margin=margin, diameter=diameter)
+
+    u_ray = (e - b * d) / denom
+    if u_ray < 0.0:
+        raw_t = -d
+    else:
+        raw_t = (b * e - d) / denom
+
+    eff_margin = single_joint_edge_margin(diameter=diameter, margin=margin)
+    t0 = float(joint.t_min) + eff_margin
+    t1 = float(joint.t_max) - eff_margin
+    if t1 < t0:
+        t = mid_t
+    else:
+        t = min(max(raw_t, t0), t1)
+
+    return float(t), line_origin + float(t) * d1
+
+
 # Пресеты крепежа по стыку: раскладка (шаг/число) + ссылка на каталог.
 # diameter/depth подтягиваются из CatalogService при первом обращении (см. _enrich_presets).
 FASTENER_PRESETS: dict[str, dict] = {
+    SINGLE_FASTENER_PRESET_ID: {
+        "label": "Одиночный крепёж",
+        "fastener_id": "fst_conf_7x50",
+        "diameter": 7.0,
+        "depth": 42.0,
+        "count": 1,
+        "margin": DEFAULT_SINGLE_EDGE_MARGIN_MM,
+        "pitch": None,
+        "single": True,
+    },
     "confirmat_3": {
         "label": "Конфирмат ×3 (отступ 50)",
         "fastener_id": "fst_conf_7x50",
@@ -379,7 +501,13 @@ FASTENER_PRESETS: dict[str, dict] = {
     },
 }
 
-FASTENER_PRESET_ORDER = ["confirmat_3", "confirmat_128", "dowel_96", "confirmat_2"]
+FASTENER_PRESET_ORDER = [
+    SINGLE_FASTENER_PRESET_ID,
+    "confirmat_3",
+    "confirmat_128",
+    "dowel_96",
+    "confirmat_2",
+]
 
 _presets_enriched = False
 
@@ -389,7 +517,7 @@ def resolve_fastener(fastener=None, fastener_id: str | None = None):
     if fastener is not None:
         return fastener
     fid = (fastener_id or "").strip()
-    if not fid:
+    if not fid or fid.startswith("ctor_"):
         return None
     try:
         from core.catalog import CatalogService
@@ -966,6 +1094,19 @@ class JointRecord:
         if "center_offset" in raw_params and raw_params["center_offset"] is not None:
             raw_params["center_offset"] = float(raw_params["center_offset"])
 
+        if "position_t" in raw_params and raw_params["position_t"] is not None:
+            raw_params["position_t"] = float(raw_params["position_t"])
+
+        is_scheme = (
+            self.preset_id == JOINT_SCHEME_PRESET_ID
+            or isinstance(raw_params.get("scheme"), dict)
+            or bool(raw_params.get("scheme_id"))
+        )
+        if not is_scheme and (self.preset_id == SINGLE_FASTENER_PRESET_ID or bool(raw_params.get("single"))):
+            raw_params["single"] = True
+            raw_params["count"] = 1
+            raw_params["pitch"] = None
+
         self.params = raw_params
 
     @property
@@ -1027,6 +1168,16 @@ class JointRecord:
         self.params["count"] = int(c_val) if c_val is not None else None
         self.params["diameter"] = float(preset.get("diameter") or self.diameter)
         self.params["depth"] = float(preset.get("depth") or self.depth)
+        self.params.pop("scheme", None)
+        self.params.pop("scheme_id", None)
+        self.params.pop("scheme_name", None)
+        if self.preset_id == SINGLE_FASTENER_PRESET_ID or bool(preset.get("single")):
+            self.params["single"] = True
+            self.params["count"] = 1
+            self.params["pitch"] = None
+        else:
+            self.params.pop("single", None)
+            self.params.pop("position_t", None)
         return True
 
     def snapshot_state(self) -> dict[str, Any]:
@@ -1077,6 +1228,45 @@ class JointRecord:
             preset_id=str(data.get("preset_id") or "confirmat_3"),
             fastener_id=str(data.get("fastener_id") or ""),
             params=dict(data.get("params") or {}) if isinstance(data.get("params"), dict) else {},
+        )
+
+    @classmethod
+    def from_scheme(
+        cls,
+        scheme: Any,
+        panel_a_uid: str,
+        panel_b_uid: str,
+        *,
+        uid: str = "",
+    ) -> "JointRecord":
+        """Создаёт ``JointRecord`` из параметрической схемы стыка ``JointScheme``."""
+        from core.joint_schemes import JointScheme
+
+        sch = scheme if isinstance(scheme, JointScheme) else JointScheme.from_dict(scheme)
+        main_ref = sch.main_fastener
+        params: dict[str, Any] = {
+            "scheme_id": sch.id,
+            "scheme_name": sch.name,
+            "scheme": sch.to_dict(force_embed_model=True),
+            "margin": float(sch.edge_offset_mm),
+            "pitch": None,
+            "count": None,
+            "diameter": main_ref.effective_diameter(fallback=7.0),
+            "depth": main_ref.effective_depth(fallback=42.0),
+        }
+        if main_ref.drill_face_diameter is not None:
+            params["drill_face_diameter"] = float(main_ref.drill_face_diameter)
+        if main_ref.drill_edge_diameter is not None:
+            params["drill_edge_diameter"] = float(main_ref.drill_edge_diameter)
+        if main_ref.drill_edge_depth is not None:
+            params["drill_edge_depth"] = float(main_ref.drill_edge_depth)
+        return cls(
+            uid=uid,
+            panel_a_uid=panel_a_uid,
+            panel_b_uid=panel_b_uid,
+            preset_id=JOINT_SCHEME_PRESET_ID,
+            fastener_id=main_ref.fastener_id,
+            params=params,
         )
 
 
@@ -1166,12 +1356,154 @@ def extract_manual_holes(panel) -> list[tuple]:
     return manual
 
 
+def is_scheme_joint_record(record: JointRecord | None) -> bool:
+    """True, если запись стыка построена по схеме стыка (``JointScheme``)."""
+    if record is None:
+        return False
+    params = record.params if isinstance(record.params, dict) else {}
+    return (
+        str(getattr(record, "preset_id", "")) == JOINT_SCHEME_PRESET_ID
+        or isinstance(params.get("scheme"), dict)
+        or bool(params.get("scheme_id"))
+    )
+
+
+def resolve_joint_scheme(record: JointRecord | None):
+    """Возвращает ``JointScheme`` для записи стыка (из встроенного снимка или библиотеки)."""
+    if record is None or not is_scheme_joint_record(record):
+        return None
+    from core.joint_schemes import JointScheme, get_joint_scheme_by_id
+
+    params = record.params if isinstance(record.params, dict) else {}
+    raw_scheme = params.get("scheme")
+    if isinstance(raw_scheme, dict):
+        return JointScheme.from_dict(raw_scheme)
+    sid = str(params.get("scheme_id") or "").strip()
+    if sid:
+        return get_joint_scheme_by_id(sid)
+    return None
+
+
+def is_single_joint_record(record: JointRecord | None) -> bool:
+    """True, если запись стыка описывает одиночный перемещаемый крепёж (1 шт вдоль стыка)."""
+    if record is None or is_scheme_joint_record(record):
+        return False
+    params = record.params if isinstance(record.params, dict) else {}
+    if bool(params.get("single")) or str(getattr(record, "preset_id", "")) == SINGLE_FASTENER_PRESET_ID:
+        return True
+    return record.pitch is None and record.count == 1
+
+
+def update_single_joint_position_state(
+    record: JointRecord,
+    joint: Joint,
+    t_pos: float,
+) -> dict[str, Any]:
+    """Строит новое состояние ``JointRecord`` после перемещения одиночного крепежа вдоль стыка.
+
+    ``t_pos`` — координата вдоль ``joint.slide_dir`` (в координатах ``[t_min, t_max]``, мм).
+    Поперечная координата всегда остаётся в середине стыка.
+    """
+    params = record.params if isinstance(record.params, dict) else {}
+    diameter = float(params.get("diameter") or 7.0)
+    raw_margin = params.get("margin")
+    eff_margin = single_joint_edge_margin(
+        diameter=diameter,
+        margin=float(raw_margin) if raw_margin is not None else None,
+    )
+    t0 = float(joint.t_min) + eff_margin
+    t1 = float(joint.t_max) - eff_margin
+    if t1 < t0:
+        t_clamped = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    else:
+        t_clamped = min(max(float(t_pos), t0), t1)
+
+    mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    new_state = record.to_dict()
+    new_params = dict(new_state.get("params") or {})
+    new_params["single"] = True
+    new_params["count"] = 1
+    new_params["pitch"] = None
+    new_params["margin"] = float(eff_margin)
+    new_params["position_t"] = round(float(t_clamped - float(joint.t_min)), 2)
+    new_params["center_offset"] = round(float(t_clamped - mid_t), 2)
+    new_params.pop("center_ratio", None)
+    new_params.pop("center_t", None)
+    new_state["params"] = new_params
+    return new_state
+
+
+def get_joint_slot_overrides(record: JointRecord | None) -> dict[str, float]:
+    """Возвращает словарь ручных смещений отдельных крепежей стыка ``{slot_key: t_offset_mm}``."""
+    if record is None or not isinstance(record.params, dict):
+        return {}
+    raw = record.params.get("fastener_offsets")
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, float] = {}
+    for k, v in raw.items():
+        sk = str(k or "").strip()
+        if not sk:
+            continue
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(fv):
+            out[sk] = fv
+    return out
+
+
 def compute_joint_record_points(joint: Joint, record: JointRecord) -> list[np.ndarray]:
     """Вычисляет мировые точки сверления на стыке `joint` по параметрам `record`."""
+    if is_scheme_joint_record(record):
+        scheme = resolve_joint_scheme(record)
+        if scheme is None:
+            return []
+        from core.joint_schemes import evaluate_scheme_fasteners
+
+        return [
+            np.asarray(pl.point, dtype=float)
+            for pl in evaluate_scheme_fasteners(
+                joint, scheme, slot_overrides=get_joint_slot_overrides(record)
+            )
+        ]
+
     preset = get_fastener_preset(record.preset_id) if record.preset_id else {}
     params = record.params if isinstance(record.params, dict) else {}
 
     diameter = float(params.get("diameter") or preset.get("diameter") or 7.0)
+
+    # Одиночный крепёж: 1 точка строго по центру стыка (mid_s), свободно позиционируемая вдоль slide_dir
+    if is_single_joint_record(record):
+        raw_margin = params.get("margin")
+        eff_margin = single_joint_edge_margin(
+            diameter=diameter,
+            margin=float(raw_margin) if raw_margin is not None else None,
+        )
+        mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+        mid_s = 0.5 * (float(joint.s_min) + float(joint.s_max))
+        if params.get("position_t") is not None:
+            raw_t = float(joint.t_min) + float(params["position_t"])
+        elif params.get("center_t") is not None:
+            raw_t = float(params["center_t"])
+        elif params.get("center_offset") is not None:
+            raw_t = mid_t + float(params["center_offset"])
+        elif params.get("center_ratio") is not None:
+            ratio = min(max(float(params["center_ratio"]), 0.0), 1.0)
+            raw_t = float(joint.t_min) + ratio * float(joint.t_max - joint.t_min)
+        else:
+            raw_t = mid_t
+
+        t0 = float(joint.t_min) + eff_margin
+        t1 = float(joint.t_max) - eff_margin
+        t = mid_t if t1 < t0 else min(max(raw_t, t0), t1)
+        return [
+            np.asarray(joint.origin, dtype=float)
+            + float(t) * np.asarray(joint.slide_dir, dtype=float)
+            + mid_s * np.asarray(joint.slide_dir2, dtype=float)
+        ]
+
     p_margin = params.get("margin")
     pr_margin = preset.get("margin")
     margin = (
@@ -1195,7 +1527,7 @@ def compute_joint_record_points(joint: Joint, record: JointRecord) -> list[np.nd
         mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
         center_t = mid_t + float(params["center_offset"])
 
-    return joint_array_points(
+    pts = joint_array_points(
         joint,
         count=count,
         margin=margin,
@@ -1203,6 +1535,362 @@ def compute_joint_record_points(joint: Joint, record: JointRecord) -> list[np.nd
         center_t=center_t,
         pitch=pitch,
     )
+    overrides = get_joint_slot_overrides(record)
+    if not overrides:
+        return pts
+
+    origin = np.asarray(joint.origin, dtype=float)
+    sdir = np.asarray(joint.slide_dir, dtype=float)
+    sdir2 = np.asarray(joint.slide_dir2, dtype=float)
+    mid_s = 0.5 * (float(joint.s_min) + float(joint.s_max))
+    mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    safe_edge = single_joint_edge_margin(diameter=diameter)
+    t0 = float(joint.t_min) + safe_edge
+    t1 = float(joint.t_max) - safe_edge
+    shifted: list[np.ndarray] = []
+    for idx, pt in enumerate(pts, start=1):
+        sk = f"main:{idx}"
+        if sk in overrides:
+            t_val = mid_t if t1 < t0 else min(max(float(joint.t_min) + overrides[sk], t0), t1)
+            shifted.append(origin + float(t_val) * sdir + mid_s * sdir2)
+        else:
+            shifted.append(pt)
+    return shifted
+
+
+def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[dict[str, Any]]:
+    """Возвращает полный список позиций крепежа (с параметрами сверления) для записи ``record``.
+
+    Для схем стыков (``JointScheme``) возвращает как основную, так и дополнительную фурнитуру
+    со своими ``slot_key``, ``fastener_id``, диаметрами, глубинами, именами и артикулами.
+    """
+    if is_scheme_joint_record(record):
+        scheme = resolve_joint_scheme(record)
+        if scheme is None:
+            return []
+        from core.joint_schemes import evaluate_scheme_fasteners
+
+        return [
+            {
+                "role": pl.role,
+                "slot_key": str(pl.slot_key),
+                "point": np.asarray(pl.point, dtype=float),
+                "t": float(pl.t),
+                "main_index": int(pl.main_index),
+                "fastener_id": str(pl.fastener_id),
+                "name": str(pl.name),
+                "article": str(pl.article),
+                "diameter": float(pl.diameter),
+                "depth": float(pl.depth),
+                "face_diameter": pl.face_diameter,
+                "edge_diameter": pl.edge_diameter,
+                "edge_depth": pl.edge_depth,
+            }
+            for pl in evaluate_scheme_fasteners(
+                joint, scheme, slot_overrides=get_joint_slot_overrides(record)
+            )
+        ]
+
+    preset = get_fastener_preset(record.preset_id) if record.preset_id else {}
+    params = record.params if isinstance(record.params, dict) else {}
+    fastener_id = str(record.fastener_id or preset.get("fastener_id") or "")
+    diameter = float(params.get("diameter") or preset.get("diameter") or 7.0)
+    depth = float(params.get("depth") or preset.get("depth") or 42.0)
+    raw_face_dia = (
+        params.get("drill_face_diameter")
+        if params.get("drill_face_diameter") is not None
+        else params.get("d1")
+    )
+    raw_edge_dia = (
+        params.get("drill_edge_diameter")
+        if params.get("drill_edge_diameter") is not None
+        else params.get("d2")
+    )
+    raw_edge_dep = params.get("drill_edge_depth")
+    face_dia = float(raw_face_dia) if (raw_face_dia is not None and float(raw_face_dia) > 0) else None
+    edge_dia = float(raw_edge_dia) if (raw_edge_dia is not None and float(raw_edge_dia) > 0) else None
+    edge_dep = float(raw_edge_dep) if (raw_edge_dep is not None and float(raw_edge_dep) > 0) else None
+    base_name = _fastener_display_name(record)
+    article = str(params.get("article") or params.get("sku") or "").strip()
+
+    origin = np.asarray(joint.origin, dtype=float)
+    sdir = np.asarray(joint.slide_dir, dtype=float)
+    pts = compute_joint_record_points(joint, record)
+    out: list[dict[str, Any]] = []
+    for idx, pt in enumerate(pts, start=1):
+        pt_arr = np.asarray(pt, dtype=float)
+        t_val = float(np.dot(pt_arr - origin, sdir))
+        out.append(
+            {
+                "role": "main",
+                "slot_key": f"main:{idx}",
+                "point": pt_arr,
+                "t": t_val,
+                "main_index": idx,
+                "fastener_id": fastener_id,
+                "name": base_name,
+                "article": article,
+                "diameter": diameter,
+                "depth": depth,
+                "face_diameter": face_dia,
+                "edge_diameter": edge_dia,
+                "edge_depth": edge_dep,
+            }
+        )
+    return out
+
+
+def find_joint_placement_for_hole(
+    joint: Joint,
+    record: JointRecord,
+    panel,
+    hole: tuple,
+    *,
+    tol: float = 2.0,
+) -> dict[str, Any] | None:
+    """Находит позицию крепежа (включая ``slot_key``) в стыке ``record``, соответствующую отверстию ``hole``."""
+    if joint is None or record is None or panel is None or hole is None or len(hole) < 3:
+        return None
+    lx, ly, lz = float(hole[0]), float(hole[1]), float(hole[2])
+    if hasattr(panel, "local_to_world"):
+        world = np.asarray(panel.local_to_world(lx, ly, lz), dtype=float)
+    else:
+        world = np.array(
+            [
+                float(getattr(panel, "x", 0.0)) + lx,
+                float(getattr(panel, "y", 0.0)) + ly,
+                float(getattr(panel, "z", 0.0)) + lz,
+            ],
+            dtype=float,
+        )
+    origin = np.asarray(joint.origin, dtype=float)
+    sdir = np.asarray(joint.slide_dir, dtype=float)
+    t_hole = float(np.dot(world - origin, sdir))
+
+    placements = compute_joint_record_placements(joint, record)
+    best: dict[str, Any] | None = None
+    best_dist = float(tol) + 1e-6
+    for pl in placements:
+        dist = abs(float(pl.get("t", 0.0)) - t_hole)
+        if dist < best_dist:
+            best_dist = dist
+            best = pl
+    return best
+
+
+def clamp_joint_slot_position(
+    joint: Joint,
+    t_pos: float,
+    *,
+    diameter: float = 8.0,
+    margin: float | None = None,
+    other_slots: list[tuple[float, float]] | None = None,
+    fallback_t: float | None = None,
+) -> tuple[float, np.ndarray]:
+    """Ограничивает координату ``t_pos`` (мм вдоль ``joint.slide_dir``) границами стыка и соседними отверстиями.
+
+    ``other_slots`` — список пар ``(other_t, min_center_dist_mm)`` для остальных крепежей стыка.
+    Возвращает ``(t_clamped, world_point)`` строго на центральной линии стыка (середина по ``s``).
+    """
+    eff_margin = single_joint_edge_margin(diameter=float(diameter), margin=margin)
+    t0 = float(joint.t_min) + eff_margin
+    t1 = float(joint.t_max) - eff_margin
+    mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    cur_t = mid_t if fallback_t is None else float(fallback_t)
+
+    if t1 < t0:
+        t_clamped = mid_t
+    else:
+        t_desired = min(max(float(t_pos), t0), t1)
+        others = list(other_slots or [])
+
+        def _is_clear(cand: float) -> bool:
+            if cand < t0 - 1e-6 or cand > t1 + 1e-6:
+                return False
+            return all(abs(cand - ot) >= sep - 1e-6 for ot, sep in others)
+
+        if not others or _is_clear(t_desired):
+            t_clamped = t_desired
+        else:
+            # Ищем ближайшую допустимую границу свободного интервала рядом с t_desired
+            candidates: list[float] = [t0, t1]
+            for ot, sep in others:
+                candidates.append(ot - sep)
+                candidates.append(ot + sep)
+            valid = [c for c in candidates if _is_clear(c)]
+            if valid:
+                t_clamped = min(valid, key=lambda c: abs(c - t_desired))
+            else:
+                t_clamped = cur_t
+
+    mid_s = 0.5 * (float(joint.s_min) + float(joint.s_max))
+    origin = np.asarray(joint.origin, dtype=float)
+    sdir = np.asarray(joint.slide_dir, dtype=float)
+    sdir2 = np.asarray(joint.slide_dir2, dtype=float)
+    world_pt = origin + float(t_clamped) * sdir + mid_s * sdir2
+    return float(t_clamped), world_pt
+
+
+def update_joint_fastener_slot_state(
+    record: JointRecord,
+    joint: Joint,
+    slot_key: str,
+    t_pos: float,
+    *,
+    min_wall_mm: float = 2.0,
+) -> dict[str, Any]:
+    """Строит новое состояние ``JointRecord`` после независимого сдвига одного крепежа стыка ``slot_key``.
+
+    - Для одиночного крепежа делегирует в ``update_single_joint_position_state``.
+    - Для стыка со множеством крепежей (схема или массив) двигает **только** выбранный слот
+      вдоль оси стыка (поперечная координата зафиксирована в середине стыка), не сдвигая
+      остальные крепежи и не допуская выхода за края или наезда на соседние отверстия.
+    """
+    if is_single_joint_record(record):
+        return update_single_joint_position_state(record, joint, t_pos)
+
+    sk = str(slot_key or "").strip()
+    placements = compute_joint_record_placements(joint, record)
+    target = next((pl for pl in placements if str(pl.get("slot_key") or "") == sk), None)
+    if target is None:
+        return record.to_dict()
+
+    target_dia = float(target.get("diameter") or 8.0)
+    mid_t = 0.5 * (float(joint.t_min) + float(joint.t_max))
+    cur_t = float(target.get("t", mid_t))
+    others = [
+        (
+            float(pl.get("t", 0.0)),
+            0.5 * (target_dia + float(pl.get("diameter") or 8.0)) + max(0.0, float(min_wall_mm)),
+        )
+        for pl in placements
+        if str(pl.get("slot_key") or "") != sk
+    ]
+    t_clamped, _world_pt = clamp_joint_slot_position(
+        joint,
+        t_pos,
+        diameter=target_dia,
+        other_slots=others,
+        fallback_t=cur_t,
+    )
+
+    new_state = record.to_dict()
+    new_params = dict(new_state.get("params") or {})
+    offsets = get_joint_slot_overrides(record)
+    offsets[sk] = round(float(t_clamped - float(joint.t_min)), 2)
+    new_params["fastener_offsets"] = offsets
+    new_state["params"] = new_params
+    return new_state
+
+
+_UNSET = object()
+
+
+def build_joint_scheme_update_state(
+    record: JointRecord,
+    new_scheme: Any,
+    *,
+    reset_offsets: bool = True,
+) -> dict[str, Any]:
+    """Строит новое состояние ``JointRecord`` при замене схемы стыка на ``new_scheme`` (сохраняя uid и панели)."""
+    replaced = JointRecord.from_scheme(
+        new_scheme,
+        str(record.panel_a_uid),
+        str(record.panel_b_uid),
+        uid=str(record.uid),
+    )
+    new_state = replaced.to_dict()
+    if not reset_offsets:
+        old_offsets = get_joint_slot_overrides(record)
+        if old_offsets:
+            new_params = dict(new_state.get("params") or {})
+            new_params["fastener_offsets"] = old_offsets
+            new_state["params"] = new_params
+    return new_state
+
+
+def build_joint_property_update_state(
+    record: JointRecord,
+    *,
+    main_fastener: Any = _UNSET,
+    aux_fastener: Any = _UNSET,
+    edge_offset_mm: float | None = None,
+    step_multiple_mm: float | None = None,
+    aux_offset_mm: float | None = None,
+) -> dict[str, Any]:
+    """Строит новое состояние ``JointRecord`` после локальной правки свойств стыка в стиле БАЗИС.
+
+    Не изменяет пресет схемы в библиотеке ``JointSchemeLibrary`` — правит только снимок
+    конкретного экземпляра стыка на сцене.
+    """
+    from core.joint_schemes import (
+        FastenerRef,
+        JointScheme,
+        LengthCountRule,
+        default_constructor_fastener_ref,
+    )
+
+    scheme = resolve_joint_scheme(record)
+    if scheme is None:
+        # Для легаси-стыка создаём эквивалентную схему на базе текущих параметров
+        base_ref = default_constructor_fastener_ref()
+        params = record.params if isinstance(record.params, dict) else {}
+        legacy_count = max(1, int(record.count or 2))
+        raw_margin = params.get("margin")
+        edge_off = float(raw_margin) if raw_margin is not None else 50.0
+        scheme = JointScheme(
+            id=str(record.preset_id or "legacy_joint"),
+            name=str(params.get("scheme_name") or _fastener_display_name(record)),
+            main_fastener=base_ref,
+            edge_offset_mm=edge_off,
+            length_rules=[LengthCountRule(100000.0, legacy_count)],
+        )
+    else:
+        scheme = scheme.clone(new_id=False)
+
+    offsets = get_joint_slot_overrides(record)
+    reset_all_offsets = False
+    reset_aux_offsets = False
+
+    if main_fastener is not _UNSET:
+        parsed_main = FastenerRef.from_dict(main_fastener)
+        if parsed_main is not None:
+            scheme.main_fastener = parsed_main
+            scheme.save_model_in_scheme = True
+
+    if aux_fastener is not _UNSET:
+        scheme.aux_fastener = FastenerRef.from_dict(aux_fastener)
+        if scheme.aux_fastener is None:
+            reset_aux_offsets = True
+        else:
+            scheme.save_model_in_scheme = True
+
+    if edge_offset_mm is not None:
+        scheme.edge_offset_mm = max(0.0, float(edge_offset_mm))
+        scheme.edge_offset_percent = False
+        scheme.fix_edge_offset = True
+        reset_all_offsets = True
+
+    if step_multiple_mm is not None:
+        scheme.step_multiple_mm = max(0.0, float(step_multiple_mm))
+        reset_all_offsets = True
+
+    if aux_offset_mm is not None:
+        scheme.aux_offset_mm = max(0.0, float(aux_offset_mm))
+        reset_aux_offsets = True
+
+    new_state = build_joint_scheme_update_state(record, scheme, reset_offsets=True)
+    new_params = dict(new_state.get("params") or {})
+    if offsets and not reset_all_offsets:
+        kept = {
+            k: v
+            for k, v in offsets.items()
+            if not (reset_aux_offsets and k.startswith("aux:"))
+        }
+        if kept:
+            new_params["fastener_offsets"] = kept
+    new_state["params"] = new_params
+    return new_state
 
 
 def _resolve_joint_scene_blocks(block, all_blocks=None) -> list:
@@ -1289,40 +1977,20 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
         if joint is None:
             continue
 
-        preset = get_fastener_preset(jr.preset_id) if jr.preset_id else {}
-        params = jr.params if isinstance(jr.params, dict) else {}
-        fastener_id = str(jr.fastener_id or preset.get("fastener_id") or "")
-        diameter = float(params.get("diameter") or preset.get("diameter") or 7.0)
-        depth = float(params.get("depth") or preset.get("depth") or 42.0)
-        raw_face_dia = (
-            params.get("drill_face_diameter")
-            if params.get("drill_face_diameter") is not None
-            else params.get("d1")
-        )
-        raw_edge_dia = (
-            params.get("drill_edge_diameter")
-            if params.get("drill_edge_diameter") is not None
-            else params.get("d2")
-        )
-        raw_edge_dep = params.get("drill_edge_depth")
-        face_dia = float(raw_face_dia) if (raw_face_dia is not None and float(raw_face_dia) > 0) else None
-        edge_dia = float(raw_edge_dia) if (raw_edge_dia is not None and float(raw_edge_dia) > 0) else None
-        edge_dep = float(raw_edge_dep) if (raw_edge_dep is not None and float(raw_edge_dep) > 0) else None
-
-        pts = compute_joint_record_points(joint, jr)
+        placements = compute_joint_record_placements(joint, jr)
         holes_a_for_jr: list[tuple] = []
         holes_b_for_jr: list[tuple] = []
-        for pt in pts:
+        for pl in placements:
             ha, hb = make_joint_holes(
                 joint,
-                pt,
-                diameter=diameter,
-                depth=depth,
-                fastener_id=fastener_id or None,
+                pl["point"],
+                diameter=float(pl["diameter"]),
+                depth=float(pl["depth"]),
+                fastener_id=pl["fastener_id"] or None,
                 issues=all_issues,
-                face_diameter=face_dia,
-                edge_diameter=edge_dia,
-                edge_depth=edge_dep,
+                face_diameter=pl["face_diameter"],
+                edge_diameter=pl["edge_diameter"],
+                edge_depth=pl["edge_depth"],
             )
             ha_t = tag_joint_hole(ha, jr.uid)
             hb_t = tag_joint_hole(hb, jr.uid)
@@ -1405,24 +2073,36 @@ def get_joint_fastener_items(jr: JointRecord, blocks) -> list[dict]:
     params = jr.params if isinstance(jr.params, dict) else {}
     fastener_id = str(jr.fastener_id or preset.get("fastener_id") or "")
 
-    pts: list = []
+    placements: list[dict[str, Any]] = []
     if pa is not None and pb is not None and pa is not pb:
         joint = find_joint(pa, pb)
         if joint is None:
             joint = find_joint(pa, pb, tol=3.0)
         if joint is not None:
-            pts = compute_joint_record_points(joint, jr)
+            placements = compute_joint_record_placements(joint, jr)
 
-    if pts:
-        return [
-            {
-                "index": idx,
-                "name": f"{base_name} #{idx}",
-                "fastener_id": fastener_id,
-                "point": (float(pt[0]), float(pt[1]), float(pt[2])),
-            }
-            for idx, pt in enumerate(pts, start=1)
-        ]
+    if placements:
+        role_counters: dict[str, int] = {}
+        items: list[dict[str, Any]] = []
+        for idx, pl in enumerate(placements, start=1):
+            role = str(pl.get("role") or "main")
+            role_counters[role] = role_counters.get(role, 0) + 1
+            num = role_counters[role]
+            pt = pl["point"]
+            fname = str(pl.get("name") or base_name)
+            items.append(
+                {
+                    "index": idx,
+                    "slot_key": str(pl.get("slot_key") or f"{role}:{num}"),
+                    "name": f"{fname} #{num}",
+                    "fastener_id": str(pl.get("fastener_id") or fastener_id),
+                    "article": str(pl.get("article") or ""),
+                    "role": role,
+                    "t": float(pl.get("t", 0.0)),
+                    "point": (float(pt[0]), float(pt[1]), float(pt[2])),
+                }
+            )
+        return items
 
     # Фолбэк, если панели разошлись или стык временно не найден
     fallback_count = int(params.get("count") or preset.get("count") or 0)
@@ -1440,3 +2120,118 @@ def get_joint_fastener_items(jr: JointRecord, blocks) -> list[dict]:
     ]
 
 
+def get_single_fastener_info(jr: JointRecord, blocks=None) -> dict[str, Any]:
+    """Возвращает имя, артикул и мировые координаты одиночного крепежа ``jr``.
+
+    Используется панелями «Структура модели» и «Свойства» без привязки к Qt.
+    """
+    params = jr.params if isinstance(jr.params, dict) else {}
+    preset = get_fastener_preset(jr.preset_id) if jr.preset_id else {}
+    fastener_id = str(jr.fastener_id or preset.get("fastener_id") or "")
+    name = _fastener_display_name(jr)
+
+    article = str(params.get("article") or params.get("sku") or "").strip()
+    if not article and fastener_id:
+        fst = resolve_fastener(fastener_id=fastener_id)
+        if fst is not None:
+            article = str(getattr(fst, "sku", "") or "").strip()
+
+    point: tuple[float, float, float] | None = None
+    if blocks:
+        by_uid: dict[str, Any] = {}
+        for blk in blocks:
+            for p in getattr(blk, "panels", None) or []:
+                uid = str(getattr(p, "uid", "") or "")
+                if uid:
+                    by_uid[uid] = p
+        pa = by_uid.get(str(jr.panel_a_uid or ""))
+        pb = by_uid.get(str(jr.panel_b_uid or ""))
+        if pa is not None and pb is not None and pa is not pb:
+            joint = find_joint(pa, pb)
+            if joint is None:
+                joint = find_joint(pa, pb, tol=3.0)
+            if joint is not None:
+                pts = compute_joint_record_points(joint, jr)
+                if pts:
+                    pt0 = pts[0]
+                    point = (float(pt0[0]), float(pt0[1]), float(pt0[2]))
+
+    return {
+        "uid": str(jr.uid),
+        "name": name,
+        "article": article,
+        "fastener_id": fastener_id,
+        "point": point,
+        "panel_a_uid": str(jr.panel_a_uid or ""),
+        "panel_b_uid": str(jr.panel_b_uid or ""),
+    }
+
+
+def explain_empty_scheme_on_joint(joint: Joint, scheme: Any) -> str:
+    """Возвращает понятную причину, почему схема не поставила ни одного крепежа на стыке."""
+    joint_len = max(0.0, float(joint.t_max) - float(joint.t_min))
+    joint_width = abs(float(joint.s_max) - float(joint.s_min))
+    min_len = float(getattr(scheme, "min_joint_length_mm", 0.0) or 0.0)
+    min_w = float(getattr(scheme, "min_joint_width_mm", 0.0) or 0.0)
+    name = str(getattr(scheme, "name", "") or "Схема стыка")
+
+    if joint_len + 1e-6 < min_len:
+        return (
+            f"Схема «{name}»: длина стыка ({joint_len:.1f} мм) "
+            f"меньше минимальной ({min_len:.1f} мм)"
+        )
+    if min_w > 1e-6 and joint_width + 1e-6 < min_w:
+        return (
+            f"Схема «{name}»: ширина стыка ({joint_width:.1f} мм) "
+            f"меньше минимальной ({min_w:.1f} мм)"
+        )
+    return f"Схема «{name}»: нет подходящих правил для стыка длиной {joint_len:.1f} мм"
+
+
+def build_scheme_joint_commit(
+    joint: Joint,
+    scheme: Any,
+    *,
+    existing_uid: str = "",
+) -> tuple[JointRecord | None, list[Any], list[tuple], list[tuple], list]:
+    """Подготавливает запись стыка ``JointRecord`` и списки отверстий для применения схемы.
+
+    Возвращает ``(joint_record, placements, new_holes_a, new_holes_b, joint_issues)``.
+    Если схема не даёт ни одной позиции на данном стыке — ``joint_record`` равен ``None``.
+    """
+    from core.joint_schemes import evaluate_scheme_fasteners
+
+    placements = evaluate_scheme_fasteners(joint, scheme)
+    if not placements:
+        return None, [], list(joint.panel_a.holes), list(joint.panel_b.holes), []
+
+    pa_uid = str(getattr(joint.panel_a, "uid", "") or "")
+    pb_uid = str(getattr(joint.panel_b, "uid", "") or "")
+    joint_record = JointRecord.from_scheme(scheme, pa_uid, pb_uid, uid=existing_uid)
+
+    holes_a = [
+        h for h in joint.panel_a.holes
+        if not (existing_uid and hole_joint_uid(h) == existing_uid)
+    ]
+    holes_b = [
+        h for h in joint.panel_b.holes
+        if not (existing_uid and hole_joint_uid(h) == existing_uid)
+    ]
+
+    joint_issues: list = []
+    for pl in placements:
+        ha, hb = make_joint_holes(
+            joint,
+            pl.point,
+            diameter=float(pl.diameter),
+            depth=float(pl.depth),
+            fastener_id=pl.fastener_id or None,
+            issues=joint_issues,
+            face_diameter=pl.face_diameter,
+            edge_diameter=pl.edge_diameter,
+            edge_depth=pl.edge_depth,
+        )
+        holes_a.append(tag_joint_hole(ha, joint_record.uid))
+        holes_b.append(tag_joint_hole(hb, joint_record.uid))
+
+    return joint_record, placements, holes_a, holes_b, joint_issues

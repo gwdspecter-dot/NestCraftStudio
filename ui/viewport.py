@@ -128,7 +128,15 @@ from models.panel import (
     bind_scene_blocks,
     ensure_root_block,
 )
-from core.undo import UndoStack, DeleteItemsCommand, MovePanelCommand, PlaceJointFastenerCommand, ResizePanelCommand, PasteBlocksCommand
+from core.undo import (
+    UndoStack,
+    DeleteItemsCommand,
+    EditJointCommand,
+    MovePanelCommand,
+    PlaceJointFastenerCommand,
+    ResizePanelCommand,
+    PasteBlocksCommand,
+)
 from core.clipboard import (
     capture_selection,
     set_anchor,
@@ -137,9 +145,32 @@ from core.clipboard import (
     panel_dict_preview_corners,
 )
 from core.joint import (
-    find_joint, clamp_joint_point, make_joint_holes, joint_array_points,
-    FASTENER_PRESET_ORDER, JointRecord, get_fastener_preset,
-    tag_joint_hole, hole_joint_uid,
+    find_joint,
+    make_joint_holes,
+    joint_array_points,
+    FASTENER_PRESET_ORDER,
+    JOINT_SCHEME_PRESET_ID,
+    SINGLE_FASTENER_PRESET_ID,
+    JointRecord,
+    build_scheme_joint_commit,
+    explain_empty_scheme_on_joint,
+    get_fastener_preset,
+    tag_joint_hole,
+    hole_joint_uid,
+    clamp_joint_slot_position,
+    compute_joint_record_placements,
+    compute_joint_record_points,
+    find_joint_placement_for_hole,
+    is_single_joint_record,
+    project_ray_on_joint_axis,
+    resolve_fastener,
+    single_joint_edge_margin,
+    update_joint_fastener_slot_state,
+)
+from core.joint_schemes import (
+    JointScheme,
+    SchemeFastenerPlacement,
+    evaluate_scheme_fasteners,
 )
 from core.hole_nav import (
     HoleHit,
@@ -368,6 +399,7 @@ class Viewport3D(QOpenGLWidget):
     measurement_updated = pyqtSignal(str)
     hole_navigated = pyqtSignal(object, str, str, object)  # (block, kind, owner_uid, panel)
     hole_edit_requested = pyqtSignal(object, str, str, object)  # (block, kind, owner_uid, panel)
+    joint_delete_requested = pyqtSignal(object, str)  # (block, joint_uid)
     room_object_selected = pyqtSignal(str, str)  # (kind, uid)
     room_product_edit_requested = pyqtSignal(str)  # product_uid
 
@@ -451,21 +483,27 @@ class Viewport3D(QOpenGLWidget):
         self.selecting_rect: QRect | None = None
         self.selection_crossing = False
 
-        # Режим крепежа по стыку
+        # Режим крепежа по стыку (по умолчанию — одиночный крепёж по центру стыка)
         self.fastener_mode = False
-        self.fastener_pick_second = False
+        self.fastener_pick_stage = 0  # 0: выкл, 1: выбор 1-й панели, 2: выбор 2-й панели
+        self.fastener_pick_second = False  # совместимость: True когда fastener_pick_stage == 2
+        self._fastener_hover_panel: Panel | None = None
+        self.fastener_single_mode = True
         self.fastener_anchor = None
         self.fastener_joint = None
         self.fastener_preview = None
         self.fastener_diameter = 7.0
         self.fastener_depth = 42.0
-        # Массив крепежа вдоль стыка + пресет (шаг / отступы)
-        self.fastener_count = 3
-        self.fastener_margin = 50.0
-        self.fastener_pitch: float | None = None  # None = равномерно по count
-        self.fastener_preset_id = "confirmat_3"
+        # Массив / одиночный крепёж вдоль стыка + пресет
+        self.fastener_count = 1
+        self.fastener_margin = 10.0
+        self.fastener_pitch: float | None = None  # None = равномерно по count / одиночный
+        self.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
         self.fastener_preview_points: list | None = None
+        self.fastener_scheme: JointScheme | None = None
+        self.fastener_scheme_placements: list[SchemeFastenerPlacement] = []
         self._last_fastener_params: dict | None = None
+        self._joint_drag_state: dict | None = None
         self.assoc_preview_point: tuple[float, float, float] | None = None
         # Навигация от отверстия в 3D к стыку / ассоциации
         self._hovered_hole: HoleHit | None = None
@@ -1718,6 +1756,9 @@ class Viewport3D(QOpenGLWidget):
         else:
             focus_set = self._get_focus_panels_set() if self.ghost_others_mode else set()
             has_ghosts = bool(self.ghost_others_mode and focus_set)
+            hover_panel = (
+                self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
+            )
 
             if self.display_mode == "solid" and not self.wireframe_only:
                 glDepthMask(GL_TRUE)
@@ -1730,7 +1771,10 @@ class Viewport3D(QOpenGLWidget):
                         if has_ghosts and panel not in focus_set:
                             continue
                         is_selected = panel.selected or block.selected
-                        self._draw_panel_solid(panel, is_selected, alpha=1.0)
+                        is_hovered = panel is hover_panel
+                        self._draw_panel_solid(
+                            panel, is_selected, alpha=1.0, is_hovered=is_hovered
+                        )
                         opaque_panels.append((panel, is_selected))
 
                 # 1.5-й проход: «мясистая» stencil-заглушка среза с индивидуальной штриховкой каждой детали
@@ -1751,7 +1795,13 @@ class Viewport3D(QOpenGLWidget):
                         for panel in block.panels:
                             if panel in focus_set:
                                 continue
-                            self._draw_panel_solid(panel, False, alpha=self.ghost_alpha)
+                            is_hovered = panel is hover_panel
+                            self._draw_panel_solid(
+                                panel,
+                                False,
+                                alpha=max(self.ghost_alpha, 0.55) if is_hovered else self.ghost_alpha,
+                                is_hovered=is_hovered,
+                            )
                     glDepthMask(GL_TRUE)
                     glDisable(GL_BLEND)
 
@@ -1761,14 +1811,18 @@ class Viewport3D(QOpenGLWidget):
                 colliding_set = self._live_colliding_panels
                 for block in self.blocks:
                     for panel in block.panels:
+                        is_hovered = panel is hover_panel
                         if has_ghosts and panel not in focus_set:
-                            self._draw_panel_edges(panel, (0.72, 0.75, 0.80), include_features=False)
+                            edge_col = (0.12, 0.52, 0.96) if is_hovered else (0.72, 0.75, 0.80)
+                            self._draw_panel_edges(panel, edge_col, include_features=is_hovered)
                         else:
                             is_selected = panel.selected or block.selected
                             if panel in colliding_set:
                                 color = (0.98, 0.08, 0.16)
                             elif is_selected:
                                 color = (0.95, 0.1, 0.1)
+                            elif is_hovered:
+                                color = (0.12, 0.52, 0.96)
                             else:
                                 color = (0.15, 0.15, 0.15)
                             self._draw_panel_edges(panel, color, include_features=True)
@@ -1798,6 +1852,9 @@ class Viewport3D(QOpenGLWidget):
 
         if self.fastener_mode and self.fastener_joint is not None:
             self._draw_joint_and_preview()
+
+        if self._joint_drag_state is not None:
+            self._draw_joint_drag_preview()
 
         if self.assoc_preview_point is not None:
             self._draw_assoc_preview()
@@ -2797,7 +2854,13 @@ class Viewport3D(QOpenGLWidget):
         self._panel_gpu[key] = entry
         return entry
 
-    def _draw_panel_solid(self, p: Panel, is_selected: bool = False, alpha: float = 1.0):
+    def _draw_panel_solid(
+        self,
+        p: Panel,
+        is_selected: bool = False,
+        alpha: float = 1.0,
+        is_hovered: bool = False,
+    ):
         """Заливка панели (VBO). alpha < 1 — полупрозрачность (X-Ray)."""
         if p.mesh_data is None:
             p.rebuild_geometry()
@@ -2814,6 +2877,8 @@ class Viewport3D(QOpenGLWidget):
             col = (0.98, 0.42, 0.42) if is_selected else (0.96, 0.54, 0.54)
         elif is_selected:
             col = (0.95, 0.72, 0.68)
+        elif is_hovered:
+            col = (0.64, 0.82, 0.98)
         else:
             col = tuple(p.color)
         if getattr(p, "geometry_pending", False):
@@ -3324,13 +3389,22 @@ class Viewport3D(QOpenGLWidget):
                     self._draw_simple_mesh(p_mesh, (1.0, 1.0, 1.0), alpha=1.0)
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
 
+            hover_panel = (
+                self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
+            )
+
             # --- 2. Hidden edges (behind surface) — light grey ---
             glDepthFunc(GL_GREATER)
             glDepthMask(GL_FALSE)
             self._begin_line_batch()
             try:
                 for p, sel in panels:
-                    hidden = (0.90, 0.55, 0.52) if sel else (0.72, 0.72, 0.74)
+                    if sel:
+                        hidden = (0.90, 0.55, 0.52)
+                    elif p is hover_panel:
+                        hidden = (0.50, 0.72, 0.96)
+                    else:
+                        hidden = (0.72, 0.72, 0.74)
                     self._draw_panel_edges(p, hidden, include_features=True)
                 if room_data is not None:
                     self._draw_room_edge_batches(room_data, hidden_pass=True)
@@ -3342,7 +3416,12 @@ class Viewport3D(QOpenGLWidget):
             self._begin_line_batch()
             try:
                 for p, sel in panels:
-                    vis = (0.85, 0.15, 0.12) if sel else (0.12, 0.12, 0.14)
+                    if sel:
+                        vis = (0.85, 0.15, 0.12)
+                    elif p is hover_panel:
+                        vis = (0.12, 0.52, 0.96)
+                    else:
+                        vis = (0.12, 0.12, 0.14)
                     self._draw_panel_edges(p, vis, include_features=True)
                 if room_data is not None:
                     self._draw_room_edge_batches(room_data, hidden_pass=False)
@@ -3529,78 +3608,306 @@ class Viewport3D(QOpenGLWidget):
                     out.append(p)
         return out
 
-    def begin_fastener_pick(self, anchor_panel, diameter: float = 7.0, depth: float = 42.0) -> str:
-        """Старт: первая панель задана, ждём клик по второй."""
+    def begin_fastener_two_click_pick(
+        self,
+        diameter: float = 7.0,
+        depth: float = 42.0,
+        *,
+        single_mode: bool = True,
+    ) -> str:
+        """Двухкликовый выбор панелей для крепежа по стыку без Shift (1-я → 2-я панель)."""
         self.stop_fastener_mode()
-        self.fastener_anchor = anchor_panel
-        self.fastener_pick_second = True
-        self.fastener_diameter = diameter
-        self.fastener_depth = depth
+        if self.drag_mode:
+            self.cancel_drag_mode(quiet=True)
         for b in self.blocks:
+            b.selected = False
             for p in b.panels:
-                p.selected = (p is anchor_panel)
-        anchor_panel.selected = True
+                p.selected = False
+        self.fastener_pick_stage = 1
+        self.fastener_pick_second = False
+        self.fastener_anchor = None
+        self._fastener_hover_panel = None
+        self.fastener_single_mode = bool(single_mode)
+        self.fastener_diameter = float(diameter)
+        self.fastener_depth = float(depth)
+        if self.fastener_single_mode:
+            self.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
+            self.fastener_count = 1
+            self.fastener_pitch = None
+            self.fastener_margin = single_joint_edge_margin(self.fastener_diameter)
+        self.fastener_message.emit(
+            "Выбор панелей (1/2): наведите и кликните первую панель (Esc — отмена)"
+        )
         self.update()
         return "OK"
 
-    def start_fastener_mode(self, diameter: float = 7.0, depth: float = 42.0) -> str:
-        """Включить режим крепежа по стыку. Нужны 2 выделенные панели."""
-        panels = self.get_selected_panels()
-        if len(panels) < 2:
-            if len(panels) == 1:
-                return self.begin_fastener_pick(panels[0], diameter, depth)
-            return "Выделите панель, затем Ctrl+H и кликните вторую на стыке"
-        return self._activate_joint_mode(panels[0], panels[1], diameter, depth)
+    def begin_scheme_two_click_pick(self, scheme: JointScheme) -> str:
+        """Двухкликовый выбор панелей для расстановки схемы стыка (1-я → 2-я → превью → 3-й клик)."""
+        if scheme is None:
+            return "Схема стыка не выбрана"
+        self.stop_fastener_mode()
+        if self.drag_mode:
+            self.cancel_drag_mode(quiet=True)
+        for b in self.blocks:
+            b.selected = False
+            for p in b.panels:
+                p.selected = False
+        self.fastener_scheme = scheme.clone()
+        self.fastener_scheme_placements = []
+        self.fastener_single_mode = False
+        self.fastener_preset_id = JOINT_SCHEME_PRESET_ID
+        self.fastener_pick_stage = 1
+        self.fastener_pick_second = False
+        self.fastener_anchor = None
+        self._fastener_hover_panel = None
+        self.fastener_message.emit(
+            f"Схема «{self.fastener_scheme.name}» (1/2): наведите и кликните первую панель (Esc — выход)"
+        )
+        self.update()
+        return "OK"
 
-    def _activate_joint_mode(self, p1, p2, diameter: float = 7.0, depth: float = 42.0) -> str:
+    def start_scheme_placement(self, scheme: JointScheme) -> str:
+        """Запускает расстановку схемы стыка: сразу превью при 2 касающихся панелях или выбор 2 кликами."""
+        if scheme is None:
+            return "Схема стыка не выбрана"
+        panels = self.get_selected_panels()
+        if len(panels) >= 2:
+            self.stop_fastener_mode()
+            if self.drag_mode:
+                self.cancel_drag_mode(quiet=True)
+            self.fastener_scheme = scheme.clone()
+            self.fastener_single_mode = False
+            self.fastener_preset_id = JOINT_SCHEME_PRESET_ID
+            msg = self._activate_scheme_joint_preview(panels[0], panels[1])
+            if msg == "OK":
+                return "OK"
+        return self.begin_scheme_two_click_pick(scheme)
+
+    def _continue_scheme_pick_mode(self, message: str = "") -> None:
+        """Возвращает режим расстановки схемы на шаг 1/2 для следующей пары панелей (до Esc)."""
+        sch = self.fastener_scheme
+        if sch is None:
+            self.stop_fastener_mode()
+            return
+        self.fastener_mode = False
+        self.fastener_joint = None
+        self.fastener_preview = None
+        self.fastener_preview_points = None
+        self.fastener_scheme_placements = []
+        self.fastener_anchor = None
+        self._fastener_hover_panel = None
+        self.fastener_pick_stage = 1
+        self.fastener_pick_second = False
+        for b in self.blocks:
+            b.selected = False
+            for p in b.panels:
+                p.selected = False
+        self.fastener_message.emit(
+            message
+            or f"Схема «{sch.name}» (1/2): наведите и кликните первую панель (Esc — выход)"
+        )
+        self.update()
+
+    def _activate_scheme_joint_preview(self, p1, p2) -> str:
+        """Находит стык между двумя панелями и включает 3D-превью активной схемы стыка."""
+        sch = self.fastener_scheme
+        if sch is None:
+            return "Схема стыка не активна"
         joint = find_joint(p1, p2)
         if joint is None:
             joint = find_joint(p1, p2, tol=3.0)
         if joint is None:
             return "Стык не найден: панели не касаются (зазор > 3 мм)"
+
+        placements = evaluate_scheme_fasteners(joint, sch)
+        if not placements:
+            return explain_empty_scheme_on_joint(joint, sch)
+
+        self.fastener_pick_stage = 0
         self.fastener_pick_second = False
+        self._fastener_hover_panel = None
         self.fastener_anchor = p1
         self.fastener_mode = True
+        self.fastener_single_mode = False
+        self.fastener_preset_id = JOINT_SCHEME_PRESET_ID
         self.fastener_joint = joint
-        self.fastener_diameter = diameter
-        self.fastener_depth = depth
-        mid_t = 0.5 * (joint.t_min + joint.t_max)
-        mid_s = 0.5 * (joint.s_min + joint.s_max)
-        self.fastener_preview = joint.origin + mid_t * joint.slide_dir + mid_s * joint.slide_dir2
-        self._refresh_fastener_preview_points(center_t=mid_t)
+        self.fastener_scheme_placements = list(placements)
+        self.fastener_preview_points = [np.asarray(pl.point, dtype=float) for pl in placements]
+        self.fastener_preview = self.fastener_preview_points[0]
+        self.fastener_diameter = float(sch.main_fastener.effective_diameter(fallback=7.0))
+        self.fastener_depth = float(sch.main_fastener.effective_depth(fallback=42.0))
+
+        for b in self.blocks:
+            b.selected = False
+            for p in b.panels:
+                p.selected = p is p1 or p is p2
         p1.selected = True
         p2.selected = True
-        preset = get_fastener_preset(self.fastener_preset_id)
-        label = preset.get("label", f"×{self.fastener_count}")
+        try:
+            self.unsetCursor()
+        except Exception as exc:
+            _log.debug("Cursor reset failed in _activate_scheme_joint_preview: %s", exc)
+
+        n_main = sum(1 for pl in placements if pl.role == "main")
+        n_aux = sum(1 for pl in placements if pl.role == "aux")
+        joint_len = max(0.0, float(joint.t_max) - float(joint.t_min))
+        counts_txt = f"{n_main} осн. + {n_aux} доп." if n_aux else f"{n_main} осн."
         self.fastener_message.emit(
-            f"Крепёж: {label} | Tab — пресет, колесо — число, мышь — сдвиг, ЛКМ — поставить, Esc — выход"
+            f"Превью «{sch.name}» ({joint_len:.0f} мм): {counts_txt} | "
+            "ЛКМ/Enter — поставить стык, Backspace — другие панели, Esc — выход"
         )
         self.update()
         return "OK"
 
+    def begin_fastener_pick(
+        self,
+        anchor_panel,
+        diameter: float = 7.0,
+        depth: float = 42.0,
+        *,
+        single_mode: bool | None = None,
+    ) -> str:
+        """Старт: первая панель задана, ждём клик по второй."""
+        prev_single = self.fastener_single_mode
+        self.stop_fastener_mode()
+        self.fastener_single_mode = prev_single if single_mode is None else bool(single_mode)
+        self.fastener_anchor = anchor_panel
+        self.fastener_pick_stage = 2
+        self.fastener_pick_second = True
+        self._fastener_hover_panel = None
+        self.fastener_diameter = float(diameter)
+        self.fastener_depth = float(depth)
+        if self.fastener_single_mode:
+            self.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
+            self.fastener_count = 1
+            self.fastener_pitch = None
+            self.fastener_margin = single_joint_edge_margin(self.fastener_diameter)
+        for b in self.blocks:
+            b.selected = False
+            for p in b.panels:
+                p.selected = (p is anchor_panel)
+        anchor_panel.selected = True
+        self.fastener_message.emit(
+            f"Панель 1: {getattr(anchor_panel, 'name', 'Панель')} — "
+            "наведите и кликните вторую панель на стыке (Esc — отмена)"
+        )
+        self.update()
+        return "OK"
+
+    def start_fastener_mode(self, diameter: float = 7.0, depth: float = 42.0) -> str:
+        """Включить режим крепежа по стыку (0 панелей → выбор 2 кликами; 1 → выбор 2-й; 2 → стык)."""
+        panels = self.get_selected_panels()
+        if len(panels) < 2:
+            if len(panels) == 1:
+                return self.begin_fastener_pick(
+                    panels[0], diameter, depth, single_mode=self.fastener_single_mode
+                )
+            return self.begin_fastener_two_click_pick(
+                diameter=diameter, depth=depth, single_mode=self.fastener_single_mode
+            )
+        return self._activate_joint_mode(
+            panels[0], panels[1], diameter, depth, single_mode=self.fastener_single_mode
+        )
+
+    def _activate_joint_mode(
+        self,
+        p1,
+        p2,
+        diameter: float = 7.0,
+        depth: float = 42.0,
+        *,
+        single_mode: bool | None = None,
+    ) -> str:
+        joint = find_joint(p1, p2)
+        if joint is None:
+            joint = find_joint(p1, p2, tol=3.0)
+        if joint is None:
+            return "Стык не найден: панели не касаются (зазор > 3 мм)"
+        self.fastener_pick_stage = 0
+        self.fastener_pick_second = False
+        self._fastener_hover_panel = None
+        self.fastener_anchor = p1
+        self.fastener_mode = True
+        self.fastener_joint = joint
+        self.fastener_diameter = float(diameter)
+        self.fastener_depth = float(depth)
+        if single_mode is not None:
+            self.fastener_single_mode = bool(single_mode)
+        if self.fastener_single_mode:
+            self.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
+            self.fastener_count = 1
+            self.fastener_pitch = None
+            self.fastener_margin = single_joint_edge_margin(self.fastener_diameter)
+        mid_t = 0.5 * (joint.t_min + joint.t_max)
+        mid_s = 0.5 * (joint.s_min + joint.s_max)
+        self.fastener_preview = joint.origin + mid_t * joint.slide_dir + mid_s * joint.slide_dir2
+        self._refresh_fastener_preview_points(center_t=mid_t)
+        for b in self.blocks:
+            b.selected = False
+            for p in b.panels:
+                p.selected = p is p1 or p is p2
+        p1.selected = True
+        p2.selected = True
+        try:
+            self.unsetCursor()
+        except Exception as exc:
+            _log.debug("Cursor reset failed in _activate_joint_mode: %s", exc)
+        if self.fastener_single_mode:
+            self.fastener_message.emit(
+                f"Одиночный крепёж Ø{self.fastener_diameter:g}: водите вдоль стыка, "
+                "ЛКМ — поставить (можно несколько), Tab — массив, Esc — выход"
+            )
+        else:
+            preset = get_fastener_preset(self.fastener_preset_id)
+            label = preset.get("label", f"×{self.fastener_count}")
+            self.fastener_message.emit(
+                f"Крепёж: {label} | Tab — пресет, колесо — число, мышь — сдвиг, ЛКМ — поставить, Esc — выход"
+            )
+        self.update()
+        return "OK"
+
     def apply_fastener_preset(self, preset_id: str) -> None:
-        """Применяет пресет (диаметр, глубина, count/pitch, отступ) из каталога."""
+        """Применяет пресет (одиночный или массив: диаметр, глубина, count/pitch, отступ)."""
         preset = get_fastener_preset(preset_id)
         if not preset:
             return
         self.fastener_preset_id = preset_id
+        self.fastener_single_mode = (
+            preset_id == SINGLE_FASTENER_PRESET_ID or bool(preset.get("single"))
+        )
         custom = getattr(self, "_last_fastener_params", None)
-        if isinstance(custom, dict) and str(preset_id).startswith("confirmat"):
-            self.fastener_diameter = float(custom.get("d1", custom.get("diameter", preset["diameter"])))
+        if isinstance(custom, dict) and (
+            self.fastener_single_mode or str(preset_id).startswith("confirmat")
+        ):
+            self.fastener_diameter = float(
+                custom.get("d1", custom.get("diameter", preset["diameter"]))
+            )
             self.fastener_depth = float(custom.get("depth", preset["depth"]))
         else:
             self.fastener_diameter = float(preset["diameter"])
             self.fastener_depth = float(preset["depth"])
-        self.fastener_margin = float(preset.get("margin") or 50.0)
-        self.fastener_pitch = preset.get("pitch")
-        if preset.get("count"):
-            self.fastener_count = int(preset["count"])
+        if self.fastener_single_mode:
+            self.fastener_margin = single_joint_edge_margin(
+                self.fastener_diameter, preset.get("margin")
+            )
+            self.fastener_pitch = None
+            self.fastener_count = 1
+        else:
+            self.fastener_margin = float(preset.get("margin") or 50.0)
+            self.fastener_pitch = preset.get("pitch")
+            if preset.get("count"):
+                self.fastener_count = int(preset["count"])
         center_t = None
         if self.fastener_joint is not None and self.fastener_preview is not None:
             rel = self.fastener_preview - self.fastener_joint.origin
             center_t = float(np.dot(rel, self.fastener_joint.slide_dir))
         self._refresh_fastener_preview_points(center_t=center_t)
-        self.fastener_message.emit(f"Пресет: {preset['label']}")
+        if self.fastener_single_mode:
+            self.fastener_message.emit(
+                f"Одиночный крепёж Ø{self.fastener_diameter:g} | ЛКМ — поставить, Tab — массив, Esc — выход"
+            )
+        else:
+            self.fastener_message.emit(f"Пресет: {preset['label']}")
         self.update()
 
     def cycle_fastener_preset(self, direction: int = 1) -> None:
@@ -3617,6 +3924,24 @@ class Viewport3D(QOpenGLWidget):
         if j is None:
             self.fastener_preview_points = None
             return
+        if self.fastener_single_mode:
+            eff_margin = single_joint_edge_margin(
+                self.fastener_diameter, self.fastener_margin
+            )
+            mid_t = 0.5 * (float(j.t_min) + float(j.t_max))
+            mid_s = 0.5 * (float(j.s_min) + float(j.s_max))
+            raw_t = mid_t if center_t is None else float(center_t)
+            t0 = float(j.t_min) + eff_margin
+            t1 = float(j.t_max) - eff_margin
+            t = mid_t if t1 < t0 else min(max(raw_t, t0), t1)
+            pt = (
+                np.asarray(j.origin, dtype=float)
+                + float(t) * np.asarray(j.slide_dir, dtype=float)
+                + mid_s * np.asarray(j.slide_dir2, dtype=float)
+            )
+            self.fastener_preview = pt
+            self.fastener_preview_points = [pt]
+            return
         self.fastener_preview_points = joint_array_points(
             j,
             count=self.fastener_count,
@@ -3628,11 +3953,19 @@ class Viewport3D(QOpenGLWidget):
 
     def stop_fastener_mode(self):
         self.fastener_mode = False
+        self.fastener_pick_stage = 0
         self.fastener_pick_second = False
+        self._fastener_hover_panel = None
         self.fastener_anchor = None
         self.fastener_joint = None
         self.fastener_preview = None
         self.fastener_preview_points = None
+        self.fastener_scheme = None
+        self.fastener_scheme_placements = []
+        try:
+            self.unsetCursor()
+        except Exception as exc:
+            _log.debug("Cursor reset failed in stop_fastener_mode: %s", exc)
         self.update()
 
     def set_assoc_preview_point(self, point: tuple[float, float, float] | None) -> None:
@@ -3805,7 +4138,7 @@ class Viewport3D(QOpenGLWidget):
                     float(hit_pt[0]), float(hit_pt[1]), float(hit_pt[2]), plane
                 ):
                     continue
-                if has_ghosts and p not in focus_set and not self.fastener_pick_second:
+                if has_ghosts and p not in focus_set and not (self.fastener_pick_stage != 0 or self.fastener_pick_second):
                     if t_hit < min_t_ghost:
                         min_t_ghost = t_hit
                         closest_ghost = p
@@ -3850,12 +4183,72 @@ class Viewport3D(QOpenGLWidget):
         return not (
             self.drag_mode
             or self.fastener_mode
+            or self.fastener_pick_stage != 0
             or self.fastener_pick_second
+            or self._joint_drag_state is not None
             or self.measure_mode
             or self.resize_mode
             or self.paste_mode
             or self.clipboard_await_anchor
         )
+
+    def _find_draggable_joint_fastener(self, hit: HoleHit | None):
+        """Если ``hit`` указывает на крепёж любого стыка, возвращает ``(owner_block, JointRecord, Joint, placement)``."""
+        if hit is None or hit.kind != "joint" or not hit.owner_uid:
+            return None
+        target_uid = str(hit.owner_uid)
+        owner_blk = None
+        rec = None
+        search_blocks = []
+        if hit.block is not None:
+            search_blocks.append(hit.block)
+        for blk in self.blocks:
+            if blk is not None and blk not in search_blocks:
+                search_blocks.append(blk)
+        for blk in search_blocks:
+            for jr in getattr(blk, "joints", None) or []:
+                if str(getattr(jr, "uid", "")) == target_uid:
+                    owner_blk = blk
+                    rec = jr
+                    break
+            if rec is not None:
+                break
+        if owner_blk is None or rec is None:
+            return None
+
+        by_uid: dict[str, Panel] = {}
+        for blk in self.blocks:
+            for panel in getattr(blk, "panels", None) or []:
+                uid = str(getattr(panel, "uid", "") or "")
+                if uid:
+                    by_uid[uid] = panel
+        pa = by_uid.get(str(rec.panel_a_uid or ""))
+        pb = by_uid.get(str(rec.panel_b_uid or ""))
+        if pa is None or pb is None or pa is pb:
+            return None
+        joint = find_joint(pa, pb)
+        if joint is None:
+            joint = find_joint(pa, pb, tol=3.0)
+        if joint is None:
+            return None
+
+        placement = find_joint_placement_for_hole(joint, rec, hit.panel, hit.hole)
+        if placement is None and is_single_joint_record(rec):
+            placements = compute_joint_record_placements(joint, rec)
+            placement = placements[0] if placements else None
+        if placement is None:
+            return None
+        return owner_blk, rec, joint, placement
+
+    def _find_draggable_single_joint(self, hit: HoleHit | None):
+        """Обратно совместимая обёртка: возвращает ``(block, JointRecord, Joint)`` для одиночного крепежа."""
+        found = self._find_draggable_joint_fastener(hit)
+        if found is None:
+            return None
+        owner_blk, rec, joint, _placement = found
+        if not is_single_joint_record(rec):
+            return None
+        return owner_blk, rec, joint
 
     def _update_hole_hover(self, mx: int, my: int) -> None:
         if (
@@ -3886,9 +4279,11 @@ class Viewport3D(QOpenGLWidget):
         if changed:
             self._hovered_hole = hit
             try:
-                if hit is not None and hit.has_owner:
+                if hit is not None and self._find_draggable_joint_fastener(hit) is not None:
+                    self.setCursor(Qt.CursorShape.OpenHandCursor)
+                elif hit is not None and hit.has_owner:
                     self.setCursor(Qt.CursorShape.PointingHandCursor)
-                elif self._viewcube_hover is None:
+                elif self._viewcube_hover is None and self.fastener_pick_stage == 0:
                     self.unsetCursor()
             except Exception as exc:
                 _log.debug("Hole hover cursor update failed: %s", exc)
@@ -3916,7 +4311,17 @@ class Viewport3D(QOpenGLWidget):
         act_nav = None
         act_edit = None
         if hit.kind == "joint":
-            act_nav = menu.addAction("Перейти к стыку в панели «Свойства»")
+            is_single_hit = False
+            for blk in self.blocks:
+                for raw_jr in getattr(blk, "joints", None) or []:
+                    if str(getattr(raw_jr, "uid", "")) == str(hit.owner_uid):
+                        is_single_hit = is_single_joint_record(raw_jr)
+                        break
+                if is_single_hit:
+                    break
+            act_nav = menu.addAction(
+                "Свойства крепежа" if is_single_hit else "Перейти к стыку в панели «Свойства»"
+            )
         elif hit.kind == "assoc":
             act_nav = menu.addAction("Перейти к ассоциации в панели «Свойства»")
             act_edit = menu.addAction("Правка ассоциации…")
@@ -3958,6 +4363,42 @@ class Viewport3D(QOpenGLWidget):
             (0.1, 0.75, 0.3), 3.0,
         )
 
+        if self.fastener_scheme is not None and self.fastener_scheme_placements:
+            axis = j.drill_axis
+            d_vec = np.asarray(j.drill_dir, dtype=float)
+            dn = float(np.linalg.norm(d_vec))
+            has_dir = dn > 1e-9
+            if has_dir:
+                d_vec = d_vec / dn
+                u_vec = np.asarray(j.slide_dir, dtype=float)
+                v_vec = np.asarray(j.slide_dir2, dtype=float)
+            for pl in self.fastener_scheme_placements:
+                c = np.asarray(pl.point, dtype=float)
+                r = max(float(pl.diameter) / 2.0, 1.0)
+                depth = max(float(pl.depth), 8.0)
+                color = (0.15, 0.72, 1.0) if pl.role == "aux" else (1.0, 0.55, 0.05)
+                if has_dir:
+                    start = c - d_vec * depth
+                    self._draw_cylinder_wire(
+                        float(start[0]), float(start[1]), float(start[2]),
+                        r, 2.0 * depth, axis, segs=20, color=color,
+                        axis_vec=d_vec, u_vec=u_vec, v_vec=v_vec,
+                    )
+                elif axis == "X":
+                    self._draw_cylinder_wire(
+                        c[0] - depth, c[1], c[2], r, 2.0 * depth, "X", segs=20, color=color
+                    )
+                elif axis == "Y":
+                    self._draw_cylinder_wire(
+                        c[0], c[1] - depth, c[2], r, 2.0 * depth, "Y", segs=20, color=color
+                    )
+                else:
+                    self._draw_cylinder_wire(
+                        c[0], c[1], c[2] - depth, r, 2.0 * depth, "Z", segs=20, color=color
+                    )
+            glEnable(GL_DEPTH_TEST)
+            return
+
         pts = self.fastener_preview_points
         if not pts and self.fastener_preview is not None:
             pts = [self.fastener_preview]
@@ -3994,6 +4435,63 @@ class Viewport3D(QOpenGLWidget):
                                                  segs=20, color=color)
 
         glEnable(GL_DEPTH_TEST)
+
+    def _draw_joint_drag_preview(self) -> None:
+        """Отрисовка линии стыка и текущего положения перетаскиваемого крепежа стыка."""
+        st = self._joint_drag_state
+        if not st:
+            return
+        j = st.get("joint")
+        pt = st.get("current_pt")
+        if j is None or pt is None:
+            return
+        glDisable(GL_DEPTH_TEST)
+        try:
+            mid_s = 0.5 * (float(j.s_min) + float(j.s_max))
+            p0 = j.origin + j.t_min * j.slide_dir + mid_s * j.slide_dir2
+            p1 = j.origin + j.t_max * j.slide_dir + mid_s * j.slide_dir2
+            self._draw_lines(
+                np.asarray([p0, p1], dtype=np.float32),
+                (0.1, 0.75, 0.3),
+                3.0,
+            )
+            r = max(float(st.get("diameter", 7.0)) / 2.0, 1.0)
+            depth = float(st.get("depth", 42.0))
+            color = (0.15, 0.72, 0.98) if st.get("role") == "aux" else (1.0, 0.55, 0.05)
+            d_vec = np.asarray(j.drill_dir, dtype=float)
+            dn = float(np.linalg.norm(d_vec))
+            c = np.asarray(pt, dtype=float)
+            if dn > 1e-9:
+                d_vec = d_vec / dn
+                u_vec = np.asarray(j.slide_dir, dtype=float)
+                v_vec = np.asarray(j.slide_dir2, dtype=float)
+                start = c - d_vec * depth
+                self._draw_cylinder_wire(
+                    float(start[0]),
+                    float(start[1]),
+                    float(start[2]),
+                    r,
+                    2.0 * depth,
+                    j.drill_axis,
+                    segs=20,
+                    color=color,
+                    axis_vec=d_vec,
+                    u_vec=u_vec,
+                    v_vec=v_vec,
+                )
+            else:
+                self._draw_cylinder_wire(
+                    float(c[0]),
+                    float(c[1]),
+                    float(c[2]),
+                    r,
+                    2.0 * depth,
+                    j.drill_axis,
+                    segs=20,
+                    color=color,
+                )
+        finally:
+            glEnable(GL_DEPTH_TEST)
 
     # ------------------------------------------------------------------ Инструмент «Рулетка / Размерные линии и углы»
     def start_measure_mode(self):
@@ -4935,7 +5433,11 @@ class Viewport3D(QOpenGLWidget):
     def copy_selection(self) -> None:
         """Ctrl+C: снимок выделения → ждём клик точки привязки."""
         self.cancel_drag_mode(quiet=True)
-        if getattr(self, "fastener_mode", False) or getattr(self, "fastener_pick_second", False):
+        if (
+            getattr(self, "fastener_mode", False)
+            or getattr(self, "fastener_pick_stage", 0) != 0
+            or getattr(self, "fastener_pick_second", False)
+        ):
             self.stop_fastener_mode()
         payload = capture_selection(self.blocks)
         if payload is None:
@@ -5306,29 +5808,122 @@ class Viewport3D(QOpenGLWidget):
     def _update_fastener_preview(self, mx: int, my: int):
         if not self.fastener_mode or self.fastener_joint is None:
             return
-        j = self.fastener_joint
-        origin, direction = self._mouse_ray(mx, my)
-        n = j.drill_dir.astype(float)
-        nn = np.linalg.norm(n)
-        if nn < 1e-12:
+        if self.fastener_scheme is not None:
+            # В режиме схемы стыка позиции крепежа параметрические — мышью не сдвигаем
             return
-        n = n / nn
-        denom = float(np.dot(direction, n))
-        if abs(denom) < 1e-8:
-            hit = origin
+        j = self.fastener_joint
+        self._sync_viewport_matrices()
+        origin, direction = self._mouse_ray(mx, my)
+        eff_margin = (
+            single_joint_edge_margin(self.fastener_diameter, self.fastener_margin)
+            if self.fastener_single_mode
+            else float(self.fastener_margin)
+        )
+        t_pos, pt = project_ray_on_joint_axis(
+            j,
+            origin,
+            direction,
+            margin=eff_margin,
+            diameter=self.fastener_diameter,
+        )
+        self.fastener_preview = pt
+        if self.fastener_single_mode:
+            self.fastener_preview_points = [pt]
+            from_start = max(0.0, float(t_pos) - float(j.t_min))
+            from_end = max(0.0, float(j.t_max) - float(t_pos))
+            self.fastener_message.emit(
+                f"Одиночный крепёж по стыку: {from_start:.1f} мм от начала / "
+                f"{from_end:.1f} мм от конца | ЛКМ — поставить, Esc — выход"
+            )
         else:
-            t = float(np.dot(j.origin - origin, n)) / denom
-            hit = origin + t * direction
-        margin = float(self.fastener_margin)
-        self.fastener_preview = clamp_joint_point(j, hit, margin=margin)
-        rel = self.fastener_preview - j.origin
-        center_t = float(np.dot(rel, j.slide_dir))
-        self._refresh_fastener_preview_points(center_t=center_t)
+            self._refresh_fastener_preview_points(center_t=t_pos)
         self.update()
+
+    def _place_scheme_at_preview(self) -> bool:
+        """Подтверждает установку активной схемы стыка и остаётся в режиме выбора следующих панелей."""
+        if not self.fastener_mode or self.fastener_joint is None or self.fastener_scheme is None:
+            return False
+        j = self.fastener_joint
+        sch = self.fastener_scheme
+
+        bind_scene_blocks(self.blocks)
+        block_a = getattr(j.panel_a, "_block", None)
+        block_b = getattr(j.panel_b, "_block", None)
+        if block_a is None or block_b is None:
+            for b in self.blocks:
+                if block_a is None and j.panel_a in b.panels:
+                    block_a = b
+                if block_b is None and j.panel_b in b.panels:
+                    block_b = b
+
+        pa_uid = str(getattr(j.panel_a, "uid", "") or "")
+        pb_uid = str(getattr(j.panel_b, "uid", "") or "")
+
+        existing_uid = ""
+        existing_block = None
+        if pa_uid and pb_uid:
+            for b in self.blocks:
+                for existing in getattr(b, "joints", None) or []:
+                    ea = str(getattr(existing, "panel_a_uid", ""))
+                    eb = str(getattr(existing, "panel_b_uid", ""))
+                    if {ea, eb} == {pa_uid, pb_uid} and not is_single_joint_record(existing):
+                        existing_uid = str(getattr(existing, "uid", ""))
+                        existing_block = b
+                        break
+                if existing_block is not None:
+                    break
+
+        if existing_block is not None:
+            target_block = existing_block
+        elif (
+            block_a is not None
+            and block_a is block_b
+            and not getattr(block_a, "is_root", False)
+        ):
+            target_block = block_a
+        else:
+            target_block = ensure_root_block(self.blocks, name=getattr(self, "title", "Изделие"))
+            bind_scene_blocks(self.blocks)
+
+        joint_record, placements, holes_a, holes_b, joint_issues = build_scheme_joint_commit(
+            j, sch, existing_uid=existing_uid
+        )
+        if joint_record is None or not placements:
+            self.fastener_message.emit(explain_empty_scheme_on_joint(j, sch))
+            return False
+
+        n_main = sum(1 for pl in placements if pl.role == "main")
+        n_aux = sum(1 for pl in placements if pl.role == "aux")
+        counts_txt = f"{n_main} осн. + {n_aux} доп." if n_aux else f"{n_main} осн."
+        cmd = PlaceJointFastenerCommand(
+            j.panel_a, list(j.panel_a.holes), holes_a,
+            j.panel_b, list(j.panel_b.holes), holes_b,
+            f"Схема стыка «{sch.name}» ({counts_txt})",
+            block=target_block,
+            joint_record=joint_record,
+        )
+        self.undo_stack.push(cmd, execute=True)
+        self.scene_structure_changed.emit()
+
+        if joint_issues:
+            warn_txt = "; ".join(iss.format_line() for iss in joint_issues)
+            done_msg = (
+                f"Поставлен стык «{sch.name}» ({counts_txt}) | {warn_txt} — "
+                "выберите следующую пару панелей (1/2) или Esc для выхода"
+            )
+        else:
+            done_msg = (
+                f"Поставлен стык «{sch.name}» ({counts_txt}) — "
+                "выберите следующую пару панелей (1/2) или Esc для выхода"
+            )
+        self._continue_scheme_pick_mode(done_msg)
+        return True
 
     def _place_fastener_at_preview(self) -> bool:
         if not self.fastener_mode or self.fastener_joint is None:
             return False
+        if self.fastener_scheme is not None:
+            return self._place_scheme_at_preview()
         j = self.fastener_joint
         pts = self.fastener_preview_points
         if not pts and self.fastener_preview is not None:
@@ -5346,27 +5941,51 @@ class Viewport3D(QOpenGLWidget):
                 if block_b is None and j.panel_b in b.panels:
                     block_b = b
 
-        preset_id = getattr(self, "fastener_preset_id", "") or "confirmat_3"
+        is_single = bool(self.fastener_single_mode)
+        preset_id = (
+            SINGLE_FASTENER_PRESET_ID
+            if is_single
+            else (getattr(self, "fastener_preset_id", "") or "confirmat_3")
+        )
         preset = get_fastener_preset(preset_id)
         fastener_id = str(preset.get("fastener_id") or "") if preset else ""
 
-        center_offset = 0.0
-        if self.fastener_preview is not None:
-            rel = self.fastener_preview - j.origin
-            center_t = float(np.dot(rel, j.slide_dir))
-            mid_t = 0.5 * (float(j.t_min) + float(j.t_max))
-            center_offset = center_t - mid_t
+        pt_main = np.asarray(pts[0], dtype=float)
+        rel_main = pt_main - np.asarray(j.origin, dtype=float)
+        t_pos = float(np.dot(rel_main, np.asarray(j.slide_dir, dtype=float)))
+        mid_t = 0.5 * (float(j.t_min) + float(j.t_max))
+        center_offset = t_pos - mid_t
+        position_t = t_pos - float(j.t_min)
 
         pa_uid = str(getattr(j.panel_a, "uid", "") or "")
         pb_uid = str(getattr(j.panel_b, "uid", "") or "")
-        existing_uid = ""
-        existing_block = None
-        if pa_uid and pb_uid:
+
+        # В одиночном режиме проверяем защиту от случайного двойного клика в ту же точку,
+        # но НЕ перезаписываем существующие одиночные крепежи — на стыке их может быть несколько.
+        if is_single and pa_uid and pb_uid:
+            min_sep = max(2.0, float(self.fastener_diameter) * 0.6)
             for b in self.blocks:
                 for existing in getattr(b, "joints", None) or []:
                     ea = str(getattr(existing, "panel_a_uid", ""))
                     eb = str(getattr(existing, "panel_b_uid", ""))
-                    if {ea, eb} == {pa_uid, pb_uid}:
+                    if {ea, eb} != {pa_uid, pb_uid} or not is_single_joint_record(existing):
+                        continue
+                    ex_pts = compute_joint_record_points(j, existing)
+                    for ept in ex_pts:
+                        if float(np.linalg.norm(np.asarray(ept, dtype=float) - pt_main)) < min_sep:
+                            self.fastener_message.emit(
+                                "В этой точке уже стоит крепёж — сдвиньте вдоль стыка (Esc — выход)"
+                            )
+                            return False
+
+        existing_uid = ""
+        existing_block = None
+        if not is_single and pa_uid and pb_uid:
+            for b in self.blocks:
+                for existing in getattr(b, "joints", None) or []:
+                    ea = str(getattr(existing, "panel_a_uid", ""))
+                    eb = str(getattr(existing, "panel_b_uid", ""))
+                    if {ea, eb} == {pa_uid, pb_uid} and not is_single_joint_record(existing):
                         existing_uid = str(getattr(existing, "uid", ""))
                         existing_block = b
                         break
@@ -5390,14 +6009,22 @@ class Viewport3D(QOpenGLWidget):
         face_dia: float | None = None
         edge_dia: float | None = None
         edge_dep: float | None = None
+        eff_margin = (
+            single_joint_edge_margin(self.fastener_diameter, self.fastener_margin)
+            if is_single
+            else float(self.fastener_margin)
+        )
         record_params: dict = {
             "diameter": float(self.fastener_diameter),
             "depth": float(self.fastener_depth),
-            "margin": float(self.fastener_margin),
-            "count": int(self.fastener_count),
-            "pitch": float(self.fastener_pitch) if self.fastener_pitch is not None else None,
-            "center_offset": float(center_offset),
+            "margin": float(eff_margin),
+            "count": 1 if is_single else int(self.fastener_count),
+            "pitch": None if is_single else (float(self.fastener_pitch) if self.fastener_pitch is not None else None),
+            "center_offset": round(float(center_offset), 2),
         }
+        if is_single:
+            record_params["single"] = True
+            record_params["position_t"] = round(float(position_t), 2)
         if use_custom and custom is not None:
             face_dia = float(custom.get("drill_face_diameter", custom.get("d1", self.fastener_diameter)))
             edge_dia = float(custom.get("drill_edge_diameter", custom.get("d2", 5.0)))
@@ -5414,6 +6041,13 @@ class Viewport3D(QOpenGLWidget):
                     "custom_name": str(custom.get("name") or ""),
                 }
             )
+            custom_article = str(custom.get("article") or custom.get("sku") or "").strip()
+            if custom_article:
+                record_params["article"] = custom_article
+        if is_single and not str(record_params.get("article") or "").strip() and fastener_id:
+            fst_obj = resolve_fastener(fastener_id=fastener_id)
+            if fst_obj is not None and getattr(fst_obj, "sku", ""):
+                record_params["article"] = str(fst_obj.sku).strip()
 
         joint_record = JointRecord(
             uid=existing_uid,
@@ -5446,10 +6080,15 @@ class Viewport3D(QOpenGLWidget):
             holes_a.append(tag_joint_hole(ha, joint_record.uid))
             holes_b.append(tag_joint_hole(hb, joint_record.uid))
         n = len(pts)
+        cmd_desc = (
+            f"Одиночный крепёж Ø{self.fastener_diameter:g} на стыке ({position_t:.0f} мм)"
+            if is_single
+            else f"Крепёж ×{n} Ø{self.fastener_diameter:.0f} на стыке"
+        )
         cmd = PlaceJointFastenerCommand(
             j.panel_a, list(j.panel_a.holes), holes_a,
             j.panel_b, list(j.panel_b.holes), holes_b,
-            f"Крепёж ×{n} Ø{self.fastener_diameter:.0f} на стыке",
+            cmd_desc,
             block=target_block,
             joint_record=joint_record,
         )
@@ -5458,7 +6097,12 @@ class Viewport3D(QOpenGLWidget):
         if joint_issues:
             warn_txt = "; ".join(iss.format_line() for iss in joint_issues)
             self.fastener_message.emit(
-                f"Поставлено крепежей: {n} (Ø{self.fastener_diameter:.0f}) | {warn_txt}"
+                f"Поставлено крепежей: {n} (Ø{self.fastener_diameter:g}) | {warn_txt}"
+            )
+        elif is_single:
+            self.fastener_message.emit(
+                f"Поставлен крепёж Ø{self.fastener_diameter:g} ({position_t:.1f} мм от начала) — "
+                "кликните следующую точку на стыке или Esc для выхода"
             )
         else:
             self.fastener_message.emit(f"Поставлено крепежей: {n} (Ø{self.fastener_diameter:.0f})")
@@ -6096,7 +6740,7 @@ class Viewport3D(QOpenGLWidget):
           — тот же стиль, что у угловых точек и Ctrl-магнита;
         - Оранжевые ромбы углов панели с подсветкой прилегающих рабочих граней и векторов вытягивания.
         """
-        if self.drag_mode or self.fastener_mode or self.measure_mode:
+        if self.drag_mode or self.fastener_mode or self.fastener_pick_stage != 0 or self.measure_mode:
             return
         panels = self.get_selected_panels()
         if not panels:
@@ -6289,7 +6933,13 @@ class Viewport3D(QOpenGLWidget):
                 return
 
             # Вытягивание торца в 3D (Push-Pull) или растягивание за угол выделенной панели
-            if not self.drag_mode and not self.fastener_mode and not self.measure_mode and not self.paste_mode:
+            if (
+                not self.drag_mode
+                and not self.fastener_mode
+                and self.fastener_pick_stage == 0
+                and not self.measure_mode
+                and not self.paste_mode
+            ):
                 picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
                 if picked is not None:
                     kind, payload = picked
@@ -6327,7 +6977,96 @@ class Viewport3D(QOpenGLWidget):
                         )
                         self.update()
                         return
-            if self.is_ortho and not self.drag_mode:
+
+                # Перетаскивание любого крепежа внутри стыка (одиночного, схемы или массива) вдоль оси стыка
+                mods = event.modifiers()
+                if (
+                    self._can_pick_hole_in_current_mode()
+                    and not (
+                        mods
+                        & (
+                            Qt.KeyboardModifier.AltModifier
+                            | Qt.KeyboardModifier.ControlModifier
+                            | Qt.KeyboardModifier.ShiftModifier
+                        )
+                    )
+                ):
+                    hole_hit = self.pick_hole_at_screen(event.pos().x(), event.pos().y())
+                    draggable = self._find_draggable_joint_fastener(hole_hit)
+                    if draggable is not None:
+                        blk, rec, joint, placement = draggable
+                        is_single = is_single_joint_record(rec)
+                        slot_key = str(placement.get("slot_key") or "main:1")
+                        role = str(placement.get("role") or "main")
+                        fname = str(placement.get("name") or "Крепёж")
+                        dia = float(placement.get("diameter") or rec.diameter or 7.0)
+                        depth = float(placement.get("depth") or rec.depth or 42.0)
+                        init_pt = np.asarray(
+                            placement.get("point", hole_hit.world_mid),
+                            dtype=float,
+                        )
+                        t_start = float(
+                            placement.get(
+                                "t",
+                                float(
+                                    np.dot(
+                                        init_pt - np.asarray(joint.origin, dtype=float),
+                                        np.asarray(joint.slide_dir, dtype=float),
+                                    )
+                                ),
+                            )
+                        )
+                        raw_margin = (
+                            rec.params.get("margin")
+                            if (is_single and isinstance(rec.params, dict))
+                            else None
+                        )
+                        eff_margin = single_joint_edge_margin(
+                            dia,
+                            float(raw_margin) if raw_margin is not None else None,
+                        )
+                        other_slots: list[tuple[float, float]] = []
+                        if not is_single:
+                            for pl in compute_joint_record_placements(joint, rec):
+                                if str(pl.get("slot_key") or "") != slot_key:
+                                    other_dia = float(pl.get("diameter") or 8.0)
+                                    other_slots.append(
+                                        (
+                                            float(pl.get("t", 0.0)),
+                                            0.5 * (dia + other_dia) + 2.0,
+                                        )
+                                    )
+                        self._joint_drag_state = {
+                            "block": blk,
+                            "record": rec,
+                            "joint": joint,
+                            "slot_key": slot_key,
+                            "is_single": is_single,
+                            "role": role,
+                            "name": fname,
+                            "other_slots": other_slots,
+                            "old_state": rec.to_dict(),
+                            "start_t": t_start,
+                            "current_t": t_start,
+                            "current_pt": init_pt,
+                            "moved": False,
+                            "diameter": dia,
+                            "depth": depth,
+                            "margin": float(eff_margin),
+                        }
+                        self._active_hole_owner = (blk, "joint", rec.uid)
+                        self.selecting_rect = None
+                        try:
+                            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                        except Exception as exc:
+                            _log.debug("Cursor update failed on joint drag start: %s", exc)
+                        self.fastener_message.emit(
+                            f"Перемещение «{fname}» по стыку: тяните вдоль стыка (Esc — отмена)"
+                        )
+                        self.update()
+                        return
+
+            if self.is_ortho and not self.drag_mode and self.fastener_pick_stage == 0:
                 self.selecting_rect = QRect(event.pos(), event.pos())
 
     def mouseMoveEvent(self, event):
@@ -6361,9 +7100,66 @@ class Viewport3D(QOpenGLWidget):
             self.last_mouse_pos = event.pos()
             return
 
+        # Активное перетаскивание крепежа вдоль оси стыка (одиночного или элемента стыка)
+        if self._joint_drag_state is not None:
+            if event.buttons() & Qt.MouseButton.LeftButton:
+                st = self._joint_drag_state
+                joint = st["joint"]
+                self._sync_viewport_matrices()
+                origin, direction = self._mouse_ray(event.pos().x(), event.pos().y())
+                raw_t, _raw_pt = project_ray_on_joint_axis(
+                    joint,
+                    origin,
+                    direction,
+                    margin=float(st["margin"]),
+                    diameter=float(st["diameter"]),
+                )
+                t_pos, pt = clamp_joint_slot_position(
+                    joint,
+                    raw_t,
+                    diameter=float(st["diameter"]),
+                    margin=float(st["margin"]),
+                    other_slots=st.get("other_slots"),
+                    fallback_t=float(st["current_t"]),
+                )
+                st["current_t"] = float(t_pos)
+                st["current_pt"] = pt
+                if abs(float(t_pos) - float(st["start_t"])) > 0.25:
+                    st["moved"] = True
+                from_start = max(0.0, float(t_pos) - float(joint.t_min))
+                from_end = max(0.0, float(joint.t_max) - float(t_pos))
+                fname = str(st.get("name") or "Крепёж")
+                self.fastener_message.emit(
+                    f"Перемещение «{fname}»: {from_start:.1f} мм от начала / "
+                    f"{from_end:.1f} мм от конца (Esc — отмена)"
+                )
+                self.is_dragging = True
+                self.last_mouse_pos = event.pos()
+                self.update()
+                return
+
         # Hover ViewCube (без зажатых кнопок)
         if not event.buttons():
             self._update_viewcube_hover(event.pos().x(), event.pos().y())
+
+        # Подсветка панели при наведении во время двухкликового выбора панелей (без Shift)
+        if self.fastener_pick_stage in (1, 2) and not event.buttons():
+            self._sync_viewport_matrices()
+            hovered = self._pick_panel_raycast(event.pos().x(), event.pos().y())
+            if self.fastener_pick_stage == 2 and hovered is self.fastener_anchor:
+                hovered = None
+            if hovered is not self._fastener_hover_panel:
+                self._fastener_hover_panel = hovered
+                try:
+                    if hovered is not None:
+                        self.setCursor(Qt.CursorShape.PointingHandCursor)
+                    elif self._viewcube_hover is None:
+                        self.unsetCursor()
+                except Exception as exc:
+                    _log.debug("Fastener hover cursor update failed: %s", exc)
+                self.update()
+            self.last_mouse_pos = event.pos()
+            return
 
         if event.buttons() & Qt.MouseButton.MiddleButton:
             if abs(dx) > 2 or abs(dy) > 2:
@@ -6402,7 +7198,12 @@ class Viewport3D(QOpenGLWidget):
             return
 
         # Hover ручек торцов (Push-Pull) и углов размера
-        if not self.drag_mode and not self.fastener_mode and not self.measure_mode:
+        if (
+            not self.drag_mode
+            and not self.fastener_mode
+            and self.fastener_pick_stage == 0
+            and not self.measure_mode
+        ):
             picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
             if picked is not None:
                 kind, payload = picked
@@ -6509,7 +7310,7 @@ class Viewport3D(QOpenGLWidget):
 
         if event.buttons() & Qt.MouseButton.LeftButton:
             self.is_dragging = True
-            if self.fastener_mode or self.measure_mode or self.drag_mode:
+            if (self.fastener_mode and self.fastener_scheme is None) or self.measure_mode or self.drag_mode:
                 self.last_mouse_pos = event.pos()
                 return
             if self.is_ortho and self.selecting_rect is not None:
@@ -6637,6 +7438,41 @@ class Viewport3D(QOpenGLWidget):
             if not was_drag and hit is not None:
                 self._apply_viewcube_hit(hit)
             self.is_dragging = False
+            return
+
+        if event.button() == Qt.MouseButton.LeftButton and self._joint_drag_state is not None:
+            st = self._joint_drag_state
+            self._joint_drag_state = None
+            try:
+                self.unsetCursor()
+            except Exception as exc:
+                _log.debug("Cursor restore failed on joint drag release: %s", exc)
+            if st.get("moved"):
+                slot_key = str(st.get("slot_key") or "main:1")
+                new_state = update_joint_fastener_slot_state(
+                    st["record"], st["joint"], slot_key, float(st["current_t"])
+                )
+                if new_state != st["old_state"]:
+                    cmd = EditJointCommand(
+                        st["block"],
+                        st["record"].uid,
+                        st["old_state"],
+                        new_state,
+                        "Перемещение крепежа по стыку",
+                    )
+                    self.undo_stack.push(cmd, execute=True)
+                    self.scene_structure_changed.emit()
+                    new_params = new_state.get("params") or {}
+                    if st.get("is_single"):
+                        pos_mm = float(new_params.get("position_t", 0.0))
+                    else:
+                        pos_mm = float((new_params.get("fastener_offsets") or {}).get(slot_key, 0.0))
+                    fname = str(st.get("name") or "Крепёж")
+                    self.fastener_message.emit(
+                        f"«{fname}» перемещён по стыку ({pos_mm:.1f} мм от начала)"
+                    )
+            self.is_dragging = False
+            self.update()
             return
 
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -6793,11 +7629,12 @@ class Viewport3D(QOpenGLWidget):
                 return
 
             if self.fastener_mode and self.fastener_joint is not None:
-                self._place_fastener_at_preview()
+                if self.fastener_scheme is None or is_click or not self.is_dragging:
+                    self._place_fastener_at_preview()
                 self.is_dragging = False
                 return
 
-            if self.is_ortho and self.selecting_rect is not None and not self.fastener_pick_second:
+            if self.is_ortho and self.selecting_rect is not None and self.fastener_pick_stage == 0 and not self.fastener_pick_second:
                 r = self.selecting_rect.normalized()
                 # Рамка ≥ 8px — рамочное выделение; иначе обычный клик
                 if not is_click and (r.width() >= 8 or r.height() >= 8):
@@ -6811,7 +7648,7 @@ class Viewport3D(QOpenGLWidget):
                 self.selection_crossing = False
 
             # is_click: даже если is_dragging=True из-за дрожания мыши — выделяем кликом
-            if is_click or not self.is_dragging or self.fastener_pick_second:
+            if is_click or not self.is_dragging:
                 # Alt+клик ЛКМ по отверстию — мгновенный переход к стыку / ассоциации
                 if (
                     is_click
@@ -6827,18 +7664,61 @@ class Viewport3D(QOpenGLWidget):
                 self._sync_viewport_matrices()
                 clicked_panel = self._pick_panel_raycast(event.pos().x(), event.pos().y())
 
-                if self.fastener_pick_second and self.fastener_anchor is not None:
-                    if clicked_panel is not None and clicked_panel is not self.fastener_anchor:
-                        msg = self._activate_joint_mode(
-                            self.fastener_anchor, clicked_panel,
-                            self.fastener_diameter, self.fastener_depth,
-                        )
-                        if msg != "OK":
-                            self.fastener_message.emit(msg)
+                # Двухкликовый выбор панелей для крепежа / схемы стыка (без Shift)
+                if self.fastener_pick_stage == 1:
+                    if clicked_panel is not None:
+                        for b in self.blocks:
+                            b.selected = False
+                            for p in b.panels:
+                                p.selected = p is clicked_panel
+                        clicked_panel.selected = True
+                        self.fastener_anchor = clicked_panel
+                        self.fastener_pick_stage = 2
+                        self.fastener_pick_second = True
+                        self._fastener_hover_panel = None
+                        self.panel_clicked.emit(clicked_panel)
+                        if self.fastener_scheme is not None:
+                            self.fastener_message.emit(
+                                f"Схема «{self.fastener_scheme.name}» (2/2): панель 1 «{clicked_panel.name}» — "
+                                "наведите и кликните вторую панель (Esc — выход)"
+                            )
                         else:
                             self.fastener_message.emit(
-                                "Крепёж: водите мышью по стыку, ЛКМ — поставить, Esc — выход"
+                                f"Панель 1: {clicked_panel.name} — "
+                                "наведите и кликните вторую панель на стыке (Esc — отмена)"
                             )
+                        self.is_dragging = False
+                        self.update()
+                        return
+                    self.is_dragging = False
+                    return
+
+                if (
+                    (self.fastener_pick_stage == 2 or self.fastener_pick_second)
+                    and self.fastener_anchor is not None
+                ):
+                    if clicked_panel is self.fastener_anchor and self.fastener_scheme is not None:
+                        self._continue_scheme_pick_mode(
+                            f"Схема «{self.fastener_scheme.name}» (1/2): выберите первую панель (Esc — выход)"
+                        )
+                        self.is_dragging = False
+                        return
+                    if clicked_panel is not None and clicked_panel is not self.fastener_anchor:
+                        if self.fastener_scheme is not None:
+                            msg = self._activate_scheme_joint_preview(
+                                self.fastener_anchor,
+                                clicked_panel,
+                            )
+                        else:
+                            msg = self._activate_joint_mode(
+                                self.fastener_anchor,
+                                clicked_panel,
+                                self.fastener_diameter,
+                                self.fastener_depth,
+                                single_mode=self.fastener_single_mode,
+                            )
+                        if msg != "OK":
+                            self.fastener_message.emit(msg)
                         self.panel_clicked.emit(clicked_panel)
                         self.is_dragging = False
                         self.update()
@@ -7039,7 +7919,7 @@ class Viewport3D(QOpenGLWidget):
                     float(hit_pt[0]), float(hit_pt[1]), float(hit_pt[2]), plane
                 ):
                     continue
-                if has_ghosts and p not in focus_set and not self.fastener_pick_second:
+                if has_ghosts and p not in focus_set and not (self.fastener_pick_stage != 0 or self.fastener_pick_second):
                     if t_hit < min_t_ghost:
                         min_t_ghost = t_hit
                         closest_ghost = p
@@ -7165,10 +8045,34 @@ class Viewport3D(QOpenGLWidget):
                 else:
                     self.stop_measure_mode()
                 return
-            if self.fastener_mode or self.fastener_pick_second:
+            if self._joint_drag_state is not None:
+                self._joint_drag_state = None
+                try:
+                    self.unsetCursor()
+                except Exception as exc:
+                    _log.debug("Cursor reset failed on Esc during joint drag: %s", exc)
+                self.fastener_message.emit("Перемещение крепежа отменено")
+                self.update()
+                return
+            if self.fastener_mode or self.fastener_pick_stage != 0 or self.fastener_pick_second:
+                was_scheme = self.fastener_scheme is not None
                 self.stop_fastener_mode()
+                self.fastener_message.emit(
+                    "Режим расстановки схемы стыка завершён"
+                    if was_scheme
+                    else "Режим крепежа завершён"
+                )
+                return
+        if event.key() == Qt.Key.Key_Backspace:
+            if self.fastener_scheme is not None and (
+                self.fastener_mode or self.fastener_pick_stage == 2
+            ):
+                self._continue_scheme_pick_mode()
                 return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.fastener_mode and self.fastener_scheme is not None and self.fastener_joint is not None:
+                self._place_scheme_at_preview()
+                return
             if self.measure_mode and self.measure_pt2 is not None:
                 self.measure_pt1 = None
                 self.measure_pt2 = None
@@ -7218,12 +8122,19 @@ class Viewport3D(QOpenGLWidget):
                 self.fastener_message.emit("Свободное перемещение (все оси)")
                 self.update()
                 return
-        # Крепёж: Tab — пресет; 2/3/4 — число точек (сбрасывает pitch)
-        if self.fastener_mode and self.fastener_joint is not None:
+        # Крепёж: Tab — пресет; 1 — одиночный; 2/3/4 — число точек массива (сбрасывает pitch)
+        if self.fastener_mode and self.fastener_joint is not None and self.fastener_scheme is None:
             if event.key() == Qt.Key.Key_Tab:
                 self.cycle_fastener_preset(1 if not (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else -1)
                 return
+            if event.key() == Qt.Key.Key_1:
+                self.apply_fastener_preset(SINGLE_FASTENER_PRESET_ID)
+                return
             if event.key() in (Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_4):
+                self.fastener_single_mode = False
+                if self.fastener_preset_id == SINGLE_FASTENER_PRESET_ID:
+                    self.fastener_preset_id = "confirmat_3"
+                    self.fastener_margin = 50.0
                 self.fastener_count = int(event.text() or "3")
                 self.fastener_pitch = None  # равномерно
                 center_t = None
@@ -7248,6 +8159,14 @@ class Viewport3D(QOpenGLWidget):
                 return
 
         if event.key() == Qt.Key.Key_Delete:
+            has_selected_items = bool(self.get_selected_panels()) or any(
+                getattr(b, "selected", False) for b in self.blocks
+            )
+            if not has_selected_items and self._active_hole_owner is not None:
+                owner_blk, owner_kind, owner_uid = self._active_hole_owner
+                if owner_kind == "joint" and owner_blk is not None and owner_uid:
+                    self.joint_delete_requested.emit(owner_blk, str(owner_uid))
+                    return
             self.delete_selected()
             return
 
@@ -7341,27 +8260,28 @@ class Viewport3D(QOpenGLWidget):
             self.set_section_ratio(self.section_ratio + step)
             return
 
-        # Крепёж: колесо — число точек (равномерно); Shift+колесо — цикл пресетов
-        if self.fastener_mode and self.fastener_joint is not None:
+        # Крепёж: в режиме массива колесо меняет число точек; в одиночном и схемном режимах колесо зумит сцену
+        if self.fastener_mode and self.fastener_joint is not None and self.fastener_scheme is None:
             if mods & Qt.KeyboardModifier.ShiftModifier:
                 self.cycle_fastener_preset(1 if delta > 0 else -1)
                 return
-            if delta > 0:
-                self.fastener_count = min(6, self.fastener_count + 1)
-            else:
-                self.fastener_count = max(2, self.fastener_count - 1)
-            self.fastener_pitch = None
-            center_t = None
-            if self.fastener_preview is not None:
-                j = self.fastener_joint
-                rel = self.fastener_preview - j.origin
-                center_t = float(np.dot(rel, j.slide_dir))
-            self._refresh_fastener_preview_points(center_t=center_t)
-            self.fastener_message.emit(
-                f"Крепёж: ×{self.fastener_count}, отступ {self.fastener_margin:.0f} мм | Shift+колесо — пресет"
-            )
-            self.update()
-            return
+            if not self.fastener_single_mode:
+                if delta > 0:
+                    self.fastener_count = min(6, self.fastener_count + 1)
+                else:
+                    self.fastener_count = max(2, self.fastener_count - 1)
+                self.fastener_pitch = None
+                center_t = None
+                if self.fastener_preview is not None:
+                    j = self.fastener_joint
+                    rel = self.fastener_preview - j.origin
+                    center_t = float(np.dot(rel, j.slide_dir))
+                self._refresh_fastener_preview_points(center_t=center_t)
+                self.fastener_message.emit(
+                    f"Крепёж: ×{self.fastener_count}, отступ {self.fastener_margin:.0f} мм | Shift+колесо — пресет"
+                )
+                self.update()
+                return
 
         self.makeCurrent()
         self._sync_viewport_matrices()

@@ -256,7 +256,13 @@ except ImportError:  # Headless / тестовый режим без PyQt6
         def value(self) -> int:
             return self._val
 
-from core.joint import FASTENER_PRESET_ORDER, JointRecord, get_fastener_preset
+from core.joint import (
+    FASTENER_PRESET_ORDER,
+    JointRecord,
+    get_fastener_preset,
+    is_scheme_joint_record,
+    is_single_joint_record,
+)
 
 
 class JointsPanelWidget(QWidget):
@@ -393,6 +399,20 @@ class JointsPanelWidget(QWidget):
         name_b = by_uid.get(jr.panel_b_uid, jr.panel_b_uid[:8])
         preset = get_fastener_preset(jr.preset_id)
         preset_lbl = preset.get("label", jr.preset_id) if preset else (jr.preset_id or "Крепёж")
+        if is_scheme_joint_record(jr):
+            scheme_name = str(
+                jr.params.get("scheme_name")
+                or (jr.params.get("scheme") or {}).get("name")
+                or "Схема стыка"
+            ).strip()
+            return f"{name_a} ↔ {name_b} [{scheme_name}]"
+        if is_single_joint_record(jr):
+            custom_name = str(jr.params.get("custom_name") or "").strip()
+            lbl = custom_name or preset_lbl
+            pos_t = jr.params.get("position_t")
+            if pos_t is not None:
+                return f"{name_a} ↔ {name_b} [{lbl}, поз. {float(pos_t):.0f} мм]"
+            return f"{name_a} ↔ {name_b} [{lbl}, одиночный]"
         pitch = jr.params.get("pitch")
         margin = float(jr.params.get("margin", 50.0) or 50.0)
         count = int(jr.params.get("count", 3) or 3)
@@ -423,6 +443,8 @@ class JointsPanelWidget(QWidget):
             for b in self.blocks_ref:
                 for jr in getattr(b, "joints", None) or []:
                     rec = jr if isinstance(jr, JointRecord) else JointRecord.from_dict(jr)
+                    if is_single_joint_record(rec):
+                        continue
                     txt = self._format_joint_item(b, rec, all_panels_by_uid=all_by_uid)
                     broken = False
                     pa = all_by_uid.get(str(rec.panel_a_uid or ""))
@@ -518,10 +540,16 @@ class JointsPanelWidget(QWidget):
             idx = self.preset_combo.findData(rec.preset_id)
             if idx >= 0:
                 self.preset_combo.setCurrentIndex(idx)
+            is_single = is_single_joint_record(rec)
             pitch = rec.params.get("pitch")
             self.pitch_spin.setValue(float(pitch) if pitch is not None and float(pitch) > 0 else 0.0)
-            self.margin_spin.setValue(float(rec.params.get("margin", 50.0) or 50.0))
-            self.count_spin.setValue(max(1, int(rec.params.get("count", 3) or 3)))
+            self.margin_spin.setValue(
+                float(rec.params.get("margin", 10.0 if is_single else 50.0) or (10.0 if is_single else 50.0))
+            )
+            self.count_spin.setValue(1 if is_single else max(1, int(rec.params.get("count", 3) or 3)))
+            if is_single:
+                self.pitch_spin.setEnabled(False)
+                self.count_spin.setEnabled(False)
         finally:
             self._updating_ui = False
 

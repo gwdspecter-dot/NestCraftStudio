@@ -22,7 +22,13 @@ import numpy as np
 
 from core import glmath
 from core.assoc import AssocRef, evaluate_assoc_ref, hole_assoc_uid
-from core.joint import JointRecord, get_fastener_preset, hole_joint_uid
+from core.joint import (
+    JointRecord,
+    get_fastener_preset,
+    get_single_fastener_info,
+    hole_joint_uid,
+    is_single_joint_record,
+)
 from core.logging_setup import get_logger
 
 _log = get_logger("hole_nav")
@@ -453,21 +459,42 @@ def describe_hole_hit(
 
     if hit.kind == "joint":
         rec = _find_joint_record(hit.block, hit.owner_uid, blocks=scene_blocks)
+        is_single = is_single_joint_record(rec)
         if rec is not None:
             pa = by_uid.get(str(rec.panel_a_uid), "?")
             pb = by_uid.get(str(rec.panel_b_uid), "?")
-            preset = get_fastener_preset(rec.preset_id) or {}
-            plabel = str(preset.get("label") or rec.preset_id or "Стык")
-            if compact:
-                base = f"Стык: {plabel} · {dim_str}"
+            if is_single:
+                info = get_single_fastener_info(rec, scene_blocks)
+                fname = str(info.get("name") or "Крепёж")
+                if compact:
+                    base = f"{fname} · {dim_str}"
+                else:
+                    base = f"{fname} ({pa} ↔ {pb}) · {dim_str}"
             else:
-                base = f"Стык: {pa} ↔ {pb} ({plabel}) · {dim_str}"
+                preset = get_fastener_preset(rec.preset_id) or {}
+                scheme_name = str(
+                    (rec.params or {}).get("scheme_name")
+                    or ((rec.params or {}).get("scheme") or {}).get("name")
+                    or ""
+                ).strip()
+                plabel = scheme_name or str(preset.get("label") or rec.preset_id or "Стык")
+                if compact:
+                    base = f"Стык: {plabel} · {dim_str}"
+                else:
+                    base = f"Стык: {pa} ↔ {pb} ({plabel}) · {dim_str}"
         else:
             if compact:
                 base = f"Стык · {dim_str}"
             else:
                 base = f"Стык [{hit.owner_uid[:8]}] на «{panel_name}» · {dim_str}"
-        return base + ("  [ЛКМ×2 / ПКМ]" if include_hint else "")
+        if include_hint:
+            hint = (
+                "  [ЛКМ-тянуть / ЛКМ×2 / ПКМ]"
+                if rec is not None
+                else "  [ЛКМ×2 / ПКМ]"
+            )
+            return base + hint
+        return base
 
     if hit.kind == "assoc":
         ref = _find_assoc_record(hit.block, hit.owner_uid, blocks=scene_blocks)
