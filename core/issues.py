@@ -443,6 +443,34 @@ def _segments_distance_3d(p0, p1, q0, q1) -> float:
     return math.sqrt(dx * dx + dy * dy + dz * dz)
 
 
+def _is_intentional_joint_hole_pair(h1: tuple, h2: tuple, *, align_tol_mm: float = 1.0) -> bool:
+    """True для конструктивно пересекающихся перпендикулярных отверстий одного крепежа.
+
+    Пример: канал штока (ось X) и чашка эксцентрика (ось Y) в одной эксцентриковой стяжке
+    (одиночной или в схеме/массиве стыка). У такой пары:
+    1) одинаковый непустой ``joint_uid`` (не ассоциация ``a:*``),
+    2) ортогональные оси сверления (``axis1 != axis2``),
+    3) центры совпадают по третьей (продольной) оси стыка в пределах ``align_tol_mm``.
+
+    Параллельные пересечения (например, два штока, две чашки, или шкант, наехавший на шток),
+    а также смещённый шкант, задевший чашку эксцентрика по продольной оси, по-прежнему
+    остаются предупреждениями.
+    """
+    if len(h1) < 7 or len(h2) < 7:
+        return False
+    uid1 = str(h1[6] or "").strip()
+    uid2 = str(h2[6] or "").strip()
+    if not uid1 or uid1 != uid2 or uid1.startswith("a:"):
+        return False
+    ax1 = str(h1[5] or "X").upper()
+    ax2 = str(h2[5] or "X").upper()
+    if ax1 == ax2 or ax1 not in ("X", "Y", "Z") or ax2 not in ("X", "Y", "Z"):
+        return False
+    # Третья ось — направление вдоль линии стыка: у сопряжённых отверстий одного крепежа координаты совпадают
+    other_idx = {"X": 0, "Y": 1, "Z": 2}[({"X", "Y", "Z"} - {ax1, ax2}).pop()]
+    return abs(float(h1[other_idx]) - float(h2[other_idx])) <= float(align_tol_mm)
+
+
 def check_holes_intersection_in_blocks(blocks) -> list[Issue]:
     """Проверяет пересечение отверстий между собой внутри одной детали (п. 2.2, 3.8)."""
     out: list[Issue] = []
@@ -452,11 +480,14 @@ def check_holes_intersection_in_blocks(blocks) -> list[Issue]:
             continue
         pname = str(getattr(p, "name", "") or "Панель")
         puid = str(getattr(p, "uid", "") or "")
-        geom = [_hole_segment_and_aabb(h) for h in holes if len(h) >= 6]
+        valid_holes = [h for h in holes if len(h) >= 6]
+        geom = [_hole_segment_and_aabb(h) for h in valid_holes]
         n = len(geom)
         for i in range(n):
             p0, p1, r1, mn1, mx1 = geom[i]
             for j in range(i + 1, n):
+                if _is_intentional_joint_hole_pair(valid_holes[i], valid_holes[j]):
+                    continue
                 q0, q1, r2, mn2, mx2 = geom[j]
                 if not (
                     mn1[0] < mx2[0] - 1e-6 and mx1[0] > mn2[0] + 1e-6 and

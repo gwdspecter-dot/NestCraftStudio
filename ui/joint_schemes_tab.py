@@ -102,12 +102,19 @@ def _collect_available_fasteners(
     for idx, raw in enumerate(raw_items, start=1):
         if not isinstance(raw, dict):
             continue
-        name = str(raw.get("name") or f"Конфирмат {idx}").strip()
+        ftype = str(raw.get("fastener_type") or raw.get("type") or "").strip().lower()
+        name = str(raw.get("name") or f"Крепёж {idx}").strip()
         fid = str(raw.get("fastener_id") or f"ctor_conf_{idx}").strip()
-        source = str(raw.get("source") or "Параметрическая").strip()
+        source = str(raw.get("type_label") or raw.get("source") or "Параметрическая").strip()
         d1 = float(raw.get("drill_face_diameter", raw.get("d1", raw.get("diameter", 8.0))) or 8.0)
-        d2 = float(raw.get("drill_edge_diameter", raw.get("d2", 5.0)) or 5.0)
+        h1_face = raw.get("drill_face_depth")
+        d_edge = float(raw.get("drill_edge_diameter", raw.get("d", raw.get("d2", 5.0))) or 5.0)
         h_edge = float(raw.get("drill_edge_depth", raw.get("depth", 38.0)) or 38.0)
+        cam_d = raw.get("cam_diameter")
+        cam_h = raw.get("cam_depth")
+        cam_x = raw.get("cam_offset_x")
+        edge_y = raw.get("edge_offset_y")
+        face_a = raw.get("face_offset_a")
         ref = FastenerRef(
             fastener_id=fid,
             name=name,
@@ -115,13 +122,26 @@ def _collect_available_fasteners(
             diameter=d1,
             depth=h_edge,
             drill_face_diameter=d1,
-            drill_edge_diameter=d2,
+            drill_face_depth=h1_face,
+            drill_edge_diameter=d_edge,
             drill_edge_depth=h_edge,
+            cam_diameter=cam_d,
+            cam_depth=cam_h,
+            cam_offset_x=cam_x,
+            edge_offset_y=edge_y,
+            face_offset_a=face_a,
         )
         key = (ref.fastener_id, ref.name)
         if key not in seen_keys:
             seen_keys.add(key)
-            params = f"D1={d1:g} / D2={d2:g} / H1={h_edge:g} мм"
+            if ftype == "minifix" or (cam_d is not None and float(cam_d or 0.0) > 0):
+                h1_s = f"{float(h1_face):g}" if h1_face is not None else "—"
+                d2_s = f"{float(cam_d):g}" if cam_d is not None else "0"
+                h2_s = f"{float(cam_h):g}" if cam_h is not None else "0"
+                x_s = f"{float(cam_x):g}" if cam_x is not None else "0"
+                params = f"D1={d1:g}×{h1_s} / D={d_edge:g}×{h_edge:g} / D2={d2_s}×{h2_s} / X={x_s} мм"
+            else:
+                params = f"D1={d1:g} / D2={d_edge:g} / H1={h_edge:g} мм"
             items.append((source, ref, params))
 
     return items

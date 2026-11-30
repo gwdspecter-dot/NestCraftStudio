@@ -669,19 +669,21 @@ def _hole_dims_for_fastener(
     issues: list | None = None,
     *,
     face_diameter: float | None = None,
+    face_depth: float | None = None,
     edge_diameter: float | None = None,
     edge_depth: float | None = None,
 ):
     """Диаметр и глубина сверления для одной панели (пласть / торец).
 
     Приоритет:
-    1) Явные переопределения конструктора крепежа (face_diameter / d1, edge_diameter / d2, edge_depth);
+    1) Явные переопределения конструктора крепежа (face_diameter / face_depth / edge_diameter / edge_depth);
     2) Правила Fastener из каталога (drill_face_* / drill_edge_* / drill_through);
     3) Legacy-эвристика по диаметру.
     """
     is_face = is_face_drilling(panel, axis)
     thickness = _panel_thickness(panel)
     f_dia_override = float(face_diameter) if (face_diameter is not None and float(face_diameter) > 0) else None
+    f_dep_override = float(face_depth) if (face_depth is not None and float(face_depth) > 0) else None
     e_dia_override = float(edge_diameter) if (edge_diameter is not None and float(edge_diameter) > 0) else None
     e_dep_override = float(edge_depth) if (edge_depth is not None and float(edge_depth) > 0) else None
 
@@ -717,7 +719,9 @@ def _hole_dims_for_fastener(
                 or getattr(fastener, "diameter_mm", 0)
                 or diameter
             )
-            if getattr(fastener, "drill_through", False) or f_dia_override is not None:
+            if f_dep_override is not None:
+                dep = min(f_dep_override, thickness)
+            elif getattr(fastener, "drill_through", False) or f_dia_override is not None:
                 dep = thickness
             else:
                 face_d = float(getattr(fastener, "drill_face_depth", 0) or 0)
@@ -736,9 +740,15 @@ def _hole_dims_for_fastener(
             dep = edge_d if edge_d > 0 else float(depth)
         return dia, float(dep)
 
-    if f_dia_override is not None or e_dia_override is not None or e_dep_override is not None:
+    if (
+        f_dia_override is not None
+        or f_dep_override is not None
+        or e_dia_override is not None
+        or e_dep_override is not None
+    ):
         if is_face:
-            return float(f_dia_override if f_dia_override is not None else diameter), thickness
+            dep = min(f_dep_override, thickness) if f_dep_override is not None else thickness
+            return float(f_dia_override if f_dia_override is not None else diameter), float(dep)
         return (
             float(e_dia_override if e_dia_override is not None else diameter),
             float(e_dep_override if e_dep_override is not None else depth),
@@ -873,6 +883,7 @@ def make_joint_holes(
     issues: list | None = None,
     *,
     face_diameter: float | None = None,
+    face_depth: float | None = None,
     edge_diameter: float | None = None,
     edge_depth: float | None = None,
 ):
@@ -880,7 +891,7 @@ def make_joint_holes(
     Парные отверстия от плоскости стыка внутрь каждой панели.
 
     Правила сверления:
-    - явные параметры конструктора (face_diameter / d1, edge_diameter / d2, edge_depth), если переданы;
+    - явные параметры конструктора (face_diameter / face_depth / edge_diameter / edge_depth), если переданы;
     - объект Fastener из каталога (или fastener_id);
     - diameter/depth — fallback, если каталог недоступен.
 
@@ -902,6 +913,18 @@ def make_joint_holes(
             ly = float(world[1] - panel.y)
             lz = float(world[2] - panel.z)
         loc_axis = _panel_local_drill_axis(panel, drill_dir, axis)
+        is_face = is_face_drilling(panel, loc_axis)
+        # Явный 0 в параметрах конструктора отключает соответствующее отверстие (например D=0, H=0 для VB20)
+        if is_face:
+            if (face_diameter is not None and float(face_diameter) <= 1e-6) or (
+                face_depth is not None and float(face_depth) <= 1e-6
+            ):
+                return None
+        else:
+            if (edge_diameter is not None and float(edge_diameter) <= 1e-6) or (
+                edge_depth is not None and float(edge_depth) <= 1e-6
+            ):
+                return None
         actual_dia, actual_depth = _hole_dims_for_fastener(
             panel,
             loc_axis,
@@ -910,9 +933,12 @@ def make_joint_holes(
             fastener=fst,
             issues=issues,
             face_diameter=face_diameter,
+            face_depth=face_depth,
             edge_diameter=edge_diameter,
             edge_depth=edge_depth,
         )
+        if actual_dia <= 1e-6 or actual_depth <= 1e-6:
+            return None
         radius = actual_dia / 2.0
         lx, ly, lz, d = _place_hole_along_axis(panel, loc_axis, lx, ly, lz, radius, actual_depth)
         return (lx, ly, lz, radius, d, loc_axis)
@@ -920,6 +946,12 @@ def make_joint_holes(
     pa, pb = joint.panel_a, joint.panel_b
     hole_a = build_raw(pa, pt)
     hole_b = build_raw(pb, pt)
+    if hole_a is None and hole_b is None:
+        return None, None
+    if hole_a is None:
+        return None, _avoid_grooves(pb, hole_b)
+    if hole_b is None:
+        return _avoid_grooves(pa, hole_a), None
 
     # Защита от паза: считаем желаемый мировой сдвиг поперечных координат
     # и применяем его к исходной world-точке, затем перестраиваем ОБЕ дырки.
@@ -989,6 +1021,207 @@ def make_joint_holes(
                 hole_b = (mid_x - pb.x, mid_y - pb.y, hole_b[2], hole_b[3], hole_b[4], hole_b[5])
 
     return hole_a, hole_b
+
+
+def make_joint_eccentric_cam_hole(
+    joint: Joint,
+    world_pt,
+    *,
+    cam_diameter: float,
+    cam_depth: float,
+    cam_offset_x: float,
+) -> tuple[str | None, tuple | None]:
+    """Строит перпендикулярное отверстие под чашку эксцентрика ``D2 × H2`` на расстоянии ``X`` от торца.
+
+    Возвращает ``("a" | "b", (lx, ly, lz, radius, depth, cam_axis))`` для торцевой детали стыка
+    или ``(None, None)``, если чашка не задана (``cam_diameter <= 0`` или ``cam_depth <= 0``)
+    либо стык не является Т-образным (пласть ↔ торец).
+    """
+    dia = float(cam_diameter or 0.0)
+    dep = float(cam_depth or 0.0)
+    off_x = float(cam_offset_x or 0.0)
+    if dia <= 1e-6 or dep <= 1e-6 or off_x <= 1e-6:
+        return None, None
+
+    axis = joint.drill_axis
+    drill_dir = getattr(joint, "drill_dir", None)
+    pa, pb = joint.panel_a, joint.panel_b
+    loc_a = _panel_local_drill_axis(pa, drill_dir, axis)
+    loc_b = _panel_local_drill_axis(pb, drill_dir, axis)
+    face_a = is_face_drilling(pa, loc_a)
+    face_b = is_face_drilling(pb, loc_b)
+
+    if face_a and not face_b:
+        target = "b"
+        edge_panel = pb
+        edge_axis = loc_b
+    elif face_b and not face_a:
+        target = "a"
+        edge_panel = pa
+        edge_axis = loc_a
+    else:
+        return None, None
+
+    pt = np.asarray(world_pt, dtype=float)
+    if hasattr(edge_panel, "world_to_local") and getattr(edge_panel, "has_rotation", lambda: False)():
+        lx, ly, lz = edge_panel.world_to_local(float(pt[0]), float(pt[1]), float(pt[2]))
+    else:
+        lx = float(pt[0] - edge_panel.x)
+        ly = float(pt[1] - edge_panel.y)
+        lz = float(pt[2] - edge_panel.z)
+
+    radius = dia * 0.5
+    dims = {"X": float(edge_panel.width), "Y": float(edge_panel.height), "Z": float(edge_panel.depth)}
+    # Смещаем центр чашки вглубь торцевой панели на точное расстояние X от плоскости стыка.
+    # Для стяжек типа VB20 (X=9.5, D2=20, R=10) чашка штатно выходит на кромку, поэтому не
+    # сдвигаем её искусственно на radius + 1.0 вдоль edge_axis.
+    if edge_axis == "X":
+        if abs(lx - dims["X"]) <= abs(lx - 0.0):
+            lx = dims["X"] - off_x
+        else:
+            lx = off_x
+        lx = float(np.clip(lx, 0.5, max(0.5, dims["X"] - 0.5)))
+    elif edge_axis == "Y":
+        if abs(ly - dims["Y"]) <= abs(ly - 0.0):
+            ly = dims["Y"] - off_x
+        else:
+            ly = off_x
+        ly = float(np.clip(ly, 0.5, max(0.5, dims["Y"] - 0.5)))
+    else:
+        if abs(lz - dims["Z"]) <= abs(lz - 0.0):
+            lz = dims["Z"] - off_x
+        else:
+            lz = off_x
+        lz = float(np.clip(lz, 0.5, max(0.5, dims["Z"] - 0.5)))
+
+    # Ось сверления чашки — ось толщины торцевой панели (перпендикулярно плоскости детали)
+    t_axis = str(getattr(edge_panel, "thickness_axis", "") or "").upper()
+    if t_axis not in dims or t_axis == edge_axis:
+        other_axes = [ax for ax in ("X", "Y", "Z") if ax != edge_axis]
+        t_axis = min(other_axes, key=lambda ax: dims[ax])
+    cam_axis = t_axis
+    actual_depth = min(dep, max(2.0, dims[cam_axis]))
+
+    # Чашка сверлится с базовой пласти (локальный 0 вдоль оси толщины) внутрь детали на глубину H2;
+    # клип radius + 1.0 применяем только по продольной оси стыка (третьей оси), не трогая edge_axis.
+    coords = {"X": float(lx), "Y": float(ly), "Z": float(lz)}
+    coords[cam_axis] = 0.0
+    slide_axes = [ax for ax in ("X", "Y", "Z") if ax not in (cam_axis, edge_axis)]
+    for sax in slide_axes:
+        coords[sax] = float(
+            np.clip(coords[sax], radius + 1.0, max(radius + 1.0, dims[sax] - radius - 1.0))
+        )
+
+    return target, (coords["X"], coords["Y"], coords["Z"], float(radius), float(actual_depth), cam_axis)
+
+
+def _hole_local_to_world_cylinder(panel, hole: tuple, part: str) -> dict[str, Any]:
+    """Преобразует локальное отверстие панели ``(lx, ly, lz, r, depth, axis)`` в мировой цилиндр превью."""
+    lx, ly, lz = float(hole[0]), float(hole[1]), float(hole[2])
+    radius = float(hole[3])
+    length = float(hole[4])
+    loc_axis = str(hole[5] or "X").upper()
+
+    if loc_axis == "X":
+        ax_l, u_l, v_l = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+    elif loc_axis == "Y":
+        ax_l, u_l, v_l = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+    else:
+        ax_l, u_l, v_l = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+
+    has_rot = hasattr(panel, "has_rotation") and panel.has_rotation()
+    if has_rot and hasattr(panel, "local_to_world") and hasattr(panel, "rotate_vector"):
+        start = np.asarray(panel.local_to_world(lx, ly, lz), dtype=float)
+        axis_vec = np.asarray(panel.rotate_vector(*ax_l), dtype=float)
+        u_vec = np.asarray(panel.rotate_vector(*u_l), dtype=float)
+        v_vec = np.asarray(panel.rotate_vector(*v_l), dtype=float)
+    else:
+        start = np.array(
+            [
+                float(getattr(panel, "x", 0.0)) + lx,
+                float(getattr(panel, "y", 0.0)) + ly,
+                float(getattr(panel, "z", 0.0)) + lz,
+            ],
+            dtype=float,
+        )
+        axis_vec = np.asarray(ax_l, dtype=float)
+        u_vec = np.asarray(u_l, dtype=float)
+        v_vec = np.asarray(v_l, dtype=float)
+
+    return {
+        "part": part,
+        "start": start,
+        "axis_vec": axis_vec,
+        "u_vec": u_vec,
+        "v_vec": v_vec,
+        "radius": radius,
+        "length": length,
+        "axis": loc_axis,
+    }
+
+
+def build_fastener_preview_cylinders(
+    joint: Joint,
+    world_pt,
+    *,
+    diameter: float = 7.0,
+    depth: float = 42.0,
+    fastener_id: str | None = None,
+    face_diameter: float | None = None,
+    face_depth: float | None = None,
+    edge_diameter: float | None = None,
+    edge_depth: float | None = None,
+    cam_diameter: float | None = None,
+    cam_depth: float | None = None,
+    cam_offset_x: float | None = None,
+) -> list[dict[str, Any]]:
+    """Строит точный набор 3D-цилиндров (мировые координаты) для превью крепежа на стыке.
+
+    Использует ту же геометрию сверления, что и ``make_joint_holes`` / ``make_joint_eccentric_cam_hole``:
+    - для конфирмата: ступенчатое отверстие в пласть ØD1×t и в торец ØD2×H1;
+    - для эксцентриковой стяжки: шпилька ØD1×H1 в пласть, шток ØD×H в торец и чашка ØD2×H2 на X;
+    - для VB20 (D=0, H=0): только шпилька ØD1×H1 и чашка ØD2×H2 без торцевого штока.
+    """
+    if joint is None or world_pt is None:
+        return []
+    ha, hb = make_joint_holes(
+        joint,
+        world_pt,
+        float(diameter),
+        float(depth),
+        fastener_id=fastener_id or None,
+        face_diameter=face_diameter,
+        face_depth=face_depth,
+        edge_diameter=edge_diameter,
+        edge_depth=edge_depth,
+    )
+    out: list[dict[str, Any]] = []
+    if ha is not None:
+        part_a = "face" if is_face_drilling(joint.panel_a, str(ha[5])) else "edge"
+        out.append(_hole_local_to_world_cylinder(joint.panel_a, ha, part_a))
+    if hb is not None:
+        part_b = "face" if is_face_drilling(joint.panel_b, str(hb[5])) else "edge"
+        out.append(_hole_local_to_world_cylinder(joint.panel_b, hb, part_b))
+
+    if (
+        cam_diameter is not None
+        and cam_depth is not None
+        and cam_offset_x is not None
+        and float(cam_diameter) > 1e-6
+        and float(cam_depth) > 1e-6
+        and float(cam_offset_x) > 1e-6
+    ):
+        cam_side, cam_hole = make_joint_eccentric_cam_hole(
+            joint,
+            world_pt,
+            cam_diameter=float(cam_diameter),
+            cam_depth=float(cam_depth),
+            cam_offset_x=float(cam_offset_x),
+        )
+        if cam_hole is not None and cam_side in ("a", "b"):
+            cam_panel = joint.panel_a if cam_side == "a" else joint.panel_b
+            out.append(_hole_local_to_world_cylinder(cam_panel, cam_hole, "cam"))
+    return out
 
 
 # ── Параметрические стыки (ревизия 2, п. 3.1) ─────────────────
@@ -1583,8 +1816,14 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "diameter": float(pl.diameter),
                 "depth": float(pl.depth),
                 "face_diameter": pl.face_diameter,
+                "face_depth": getattr(pl, "face_depth", None),
                 "edge_diameter": pl.edge_diameter,
                 "edge_depth": pl.edge_depth,
+                "cam_diameter": getattr(pl, "cam_diameter", None),
+                "cam_depth": getattr(pl, "cam_depth", None),
+                "cam_offset_x": getattr(pl, "cam_offset_x", None),
+                "edge_offset_y": getattr(pl, "edge_offset_y", None),
+                "face_offset_a": getattr(pl, "face_offset_a", None),
             }
             for pl in evaluate_scheme_fasteners(
                 joint, scheme, slot_overrides=get_joint_slot_overrides(record)
@@ -1601,15 +1840,23 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
         if params.get("drill_face_diameter") is not None
         else params.get("d1")
     )
+    raw_face_dep = params.get("drill_face_depth")
     raw_edge_dia = (
         params.get("drill_edge_diameter")
         if params.get("drill_edge_diameter") is not None
         else params.get("d2")
     )
     raw_edge_dep = params.get("drill_edge_depth")
-    face_dia = float(raw_face_dia) if (raw_face_dia is not None and float(raw_face_dia) > 0) else None
-    edge_dia = float(raw_edge_dia) if (raw_edge_dia is not None and float(raw_edge_dia) > 0) else None
-    edge_dep = float(raw_edge_dep) if (raw_edge_dep is not None and float(raw_edge_dep) > 0) else None
+    face_dia = max(0.0, float(raw_face_dia)) if raw_face_dia is not None else None
+    face_dep = max(0.0, float(raw_face_dep)) if raw_face_dep is not None else None
+    edge_dia = max(0.0, float(raw_edge_dia)) if raw_edge_dia is not None else None
+    edge_dep = max(0.0, float(raw_edge_dep)) if raw_edge_dep is not None else None
+    raw_cam_d = params.get("cam_diameter")
+    raw_cam_h = params.get("cam_depth")
+    raw_cam_x = params.get("cam_offset_x")
+    cam_dia = float(raw_cam_d) if (raw_cam_d is not None and float(raw_cam_d) > 0) else None
+    cam_dep = float(raw_cam_h) if (raw_cam_h is not None and float(raw_cam_h) > 0) else None
+    cam_off_x = float(raw_cam_x) if (raw_cam_x is not None and float(raw_cam_x) > 0) else None
     base_name = _fastener_display_name(record)
     article = str(params.get("article") or params.get("sku") or "").strip()
 
@@ -1633,8 +1880,12 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "diameter": diameter,
                 "depth": depth,
                 "face_diameter": face_dia,
+                "face_depth": face_dep,
                 "edge_diameter": edge_dia,
                 "edge_depth": edge_dep,
+                "cam_diameter": cam_dia,
+                "cam_depth": cam_dep,
+                "cam_offset_x": cam_off_x,
             }
         )
     return out
@@ -1989,17 +2240,43 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
                 fastener_id=pl["fastener_id"] or None,
                 issues=all_issues,
                 face_diameter=pl["face_diameter"],
+                face_depth=pl.get("face_depth"),
                 edge_diameter=pl["edge_diameter"],
                 edge_depth=pl["edge_depth"],
             )
-            ha_t = tag_joint_hole(ha, jr.uid)
-            hb_t = tag_joint_hole(hb, jr.uid)
-            holes_a_for_jr.append(ha_t)
-            holes_b_for_jr.append(hb_t)
-            if not _contains_hole(pa.holes, ha_t):
-                pa.holes.append(ha_t)
-            if not _contains_hole(pb.holes, hb_t):
-                pb.holes.append(hb_t)
+            if ha is not None:
+                ha_t = tag_joint_hole(ha, jr.uid)
+                holes_a_for_jr.append(ha_t)
+                if not _contains_hole(pa.holes, ha_t):
+                    pa.holes.append(ha_t)
+            if hb is not None:
+                hb_t = tag_joint_hole(hb, jr.uid)
+                holes_b_for_jr.append(hb_t)
+                if not _contains_hole(pb.holes, hb_t):
+                    pb.holes.append(hb_t)
+
+            # Перпендикулярная чашка эксцентриковой стяжки D2 × H2 на расстоянии X от торца
+            cam_d = pl.get("cam_diameter")
+            cam_h = pl.get("cam_depth")
+            cam_x = pl.get("cam_offset_x")
+            if cam_d and cam_h and cam_x:
+                cam_side, cam_h_raw = make_joint_eccentric_cam_hole(
+                    joint,
+                    pl["point"],
+                    cam_diameter=float(cam_d),
+                    cam_depth=float(cam_h),
+                    cam_offset_x=float(cam_x),
+                )
+                if cam_side is not None and cam_h_raw is not None:
+                    cam_t = tag_joint_hole(cam_h_raw, jr.uid)
+                    if cam_side == "a":
+                        holes_a_for_jr.append(cam_t)
+                        if not _contains_hole(pa.holes, cam_t):
+                            pa.holes.append(cam_t)
+                    else:
+                        holes_b_for_jr.append(cam_t)
+                        if not _contains_hole(pb.holes, cam_t):
+                            pb.holes.append(cam_t)
 
         pa.joint_hole_map.setdefault(jr.uid, []).extend(holes_a_for_jr)
         pb.joint_hole_map.setdefault(jr.uid, []).extend(holes_b_for_jr)
@@ -2228,10 +2505,30 @@ def build_scheme_joint_commit(
             fastener_id=pl.fastener_id or None,
             issues=joint_issues,
             face_diameter=pl.face_diameter,
+            face_depth=getattr(pl, "face_depth", None),
             edge_diameter=pl.edge_diameter,
             edge_depth=pl.edge_depth,
         )
-        holes_a.append(tag_joint_hole(ha, joint_record.uid))
-        holes_b.append(tag_joint_hole(hb, joint_record.uid))
+        if ha is not None:
+            holes_a.append(tag_joint_hole(ha, joint_record.uid))
+        if hb is not None:
+            holes_b.append(tag_joint_hole(hb, joint_record.uid))
+        cam_d = getattr(pl, "cam_diameter", None)
+        cam_h = getattr(pl, "cam_depth", None)
+        cam_x = getattr(pl, "cam_offset_x", None)
+        if cam_d and cam_h and cam_x:
+            cam_side, cam_hole = make_joint_eccentric_cam_hole(
+                joint,
+                pl.point,
+                cam_diameter=float(cam_d),
+                cam_depth=float(cam_h),
+                cam_offset_x=float(cam_x),
+            )
+            if cam_hole is not None:
+                tagged_cam = tag_joint_hole(cam_hole, joint_record.uid)
+                if cam_side == "a":
+                    holes_a.append(tagged_cam)
+                elif cam_side == "b":
+                    holes_b.append(tagged_cam)
 
     return joint_record, placements, holes_a, holes_b, joint_issues

@@ -147,11 +147,13 @@ from core.clipboard import (
 from core.joint import (
     find_joint,
     make_joint_holes,
+    make_joint_eccentric_cam_hole,
     joint_array_points,
     FASTENER_PRESET_ORDER,
     JOINT_SCHEME_PRESET_ID,
     SINGLE_FASTENER_PRESET_ID,
     JointRecord,
+    build_fastener_preview_cylinders,
     build_scheme_joint_commit,
     explain_empty_scheme_on_joint,
     get_fastener_preset,
@@ -3880,7 +3882,7 @@ class Viewport3D(QOpenGLWidget):
             self.fastener_single_mode or str(preset_id).startswith("confirmat")
         ):
             self.fastener_diameter = float(
-                custom.get("d1", custom.get("diameter", preset["diameter"]))
+                custom.get("diameter", custom.get("d1", preset["diameter"]))
             )
             self.fastener_depth = float(custom.get("depth", preset["depth"]))
         else:
@@ -4350,6 +4352,77 @@ class Viewport3D(QOpenGLWidget):
                 f"Фокус на отверстие ({hit.world_mid[0]:.0f}, {hit.world_mid[1]:.0f}, {hit.world_mid[2]:.0f}) мм"
             )
 
+    def _draw_fastener_preview_parts(
+        self,
+        joint,
+        world_pt,
+        *,
+        diameter: float,
+        depth: float,
+        color: tuple[float, float, float],
+        fastener_id: str = "",
+        face_diameter: float | None = None,
+        face_depth: float | None = None,
+        edge_diameter: float | None = None,
+        edge_depth: float | None = None,
+        cam_diameter: float | None = None,
+        cam_depth: float | None = None,
+        cam_offset_x: float | None = None,
+    ) -> bool:
+        """Отрисовывает реальную многокомпонентную 3D-геометрию крепежа в точке стыка.
+
+        Показывает ступенчатый конфирмат (пласть ØD1×t + торец ØD2×H1), эксцентриковую
+        стяжку (шпилька ØD1×H1 + шток ØD×H + чашка ØD2×H2 на X) или VB20 без торцевого
+        отверстия (только шпилька + чашка). Отключённые через 0 отверстия не рисуются.
+        """
+        cyls = build_fastener_preview_cylinders(
+            joint,
+            world_pt,
+            diameter=float(diameter),
+            depth=float(depth),
+            fastener_id=fastener_id or None,
+            face_diameter=face_diameter,
+            face_depth=face_depth,
+            edge_diameter=edge_diameter,
+            edge_depth=edge_depth,
+            cam_diameter=cam_diameter,
+            cam_depth=cam_depth,
+            cam_offset_x=cam_offset_x,
+        )
+        if not cyls:
+            return False
+        is_aux = float(color[2]) > float(color[0])
+        for cyl in cyls:
+            part = str(cyl.get("part") or "edge")
+            if part == "cam":
+                part_color = (0.28, 0.94, 0.98) if is_aux else (1.0, 0.86, 0.14)
+                segs = 24
+                width = 2.2
+            elif part == "face":
+                part_color = (0.35, 0.84, 1.0) if is_aux else (1.0, 0.72, 0.16)
+                segs = 20
+                width = 2.0
+            else:
+                part_color = color
+                segs = 20
+                width = 2.0
+            start = cyl["start"]
+            self._draw_cylinder_wire(
+                float(start[0]),
+                float(start[1]),
+                float(start[2]),
+                float(cyl["radius"]),
+                float(cyl["length"]),
+                str(cyl.get("axis") or joint.drill_axis),
+                segs=segs,
+                color=part_color,
+                axis_vec=cyl["axis_vec"],
+                u_vec=cyl["u_vec"],
+                v_vec=cyl["v_vec"],
+                width=width,
+            )
+        return True
+
     def _draw_joint_and_preview(self):
         j = self.fastener_joint
         if j is None:
@@ -4364,38 +4437,23 @@ class Viewport3D(QOpenGLWidget):
         )
 
         if self.fastener_scheme is not None and self.fastener_scheme_placements:
-            axis = j.drill_axis
-            d_vec = np.asarray(j.drill_dir, dtype=float)
-            dn = float(np.linalg.norm(d_vec))
-            has_dir = dn > 1e-9
-            if has_dir:
-                d_vec = d_vec / dn
-                u_vec = np.asarray(j.slide_dir, dtype=float)
-                v_vec = np.asarray(j.slide_dir2, dtype=float)
             for pl in self.fastener_scheme_placements:
-                c = np.asarray(pl.point, dtype=float)
-                r = max(float(pl.diameter) / 2.0, 1.0)
-                depth = max(float(pl.depth), 8.0)
                 color = (0.15, 0.72, 1.0) if pl.role == "aux" else (1.0, 0.55, 0.05)
-                if has_dir:
-                    start = c - d_vec * depth
-                    self._draw_cylinder_wire(
-                        float(start[0]), float(start[1]), float(start[2]),
-                        r, 2.0 * depth, axis, segs=20, color=color,
-                        axis_vec=d_vec, u_vec=u_vec, v_vec=v_vec,
-                    )
-                elif axis == "X":
-                    self._draw_cylinder_wire(
-                        c[0] - depth, c[1], c[2], r, 2.0 * depth, "X", segs=20, color=color
-                    )
-                elif axis == "Y":
-                    self._draw_cylinder_wire(
-                        c[0], c[1] - depth, c[2], r, 2.0 * depth, "Y", segs=20, color=color
-                    )
-                else:
-                    self._draw_cylinder_wire(
-                        c[0], c[1], c[2] - depth, r, 2.0 * depth, "Z", segs=20, color=color
-                    )
+                self._draw_fastener_preview_parts(
+                    j,
+                    pl.point,
+                    diameter=float(pl.diameter),
+                    depth=float(pl.depth),
+                    color=color,
+                    fastener_id=str(pl.fastener_id or ""),
+                    face_diameter=pl.face_diameter,
+                    face_depth=getattr(pl, "face_depth", None),
+                    edge_diameter=pl.edge_diameter,
+                    edge_depth=pl.edge_depth,
+                    cam_diameter=getattr(pl, "cam_diameter", None),
+                    cam_depth=getattr(pl, "cam_depth", None),
+                    cam_offset_x=getattr(pl, "cam_offset_x", None),
+                )
             glEnable(GL_DEPTH_TEST)
             return
 
@@ -4403,36 +4461,57 @@ class Viewport3D(QOpenGLWidget):
         if not pts and self.fastener_preview is not None:
             pts = [self.fastener_preview]
         if pts:
-            r = max(self.fastener_diameter / 2.0, 1.0)
-            axis = j.drill_axis
-            depth = float(self.fastener_depth)
             color = (1.0, 0.55, 0.05)
-            d_vec = np.asarray(j.drill_dir, dtype=float)
-            dn = float(np.linalg.norm(d_vec))
-            if dn > 1e-9:
-                d_vec = d_vec / dn
-                u_vec = np.asarray(j.slide_dir, dtype=float)
-                v_vec = np.asarray(j.slide_dir2, dtype=float)
-                for c in pts:
-                    c = np.asarray(c, dtype=float)
-                    start = c - d_vec * depth
-                    self._draw_cylinder_wire(
-                        float(start[0]), float(start[1]), float(start[2]),
-                        r, 2.0 * depth, axis, segs=20, color=color,
-                        axis_vec=d_vec, u_vec=u_vec, v_vec=v_vec,
-                    )
-            else:
-                for c in pts:
-                    c = np.asarray(c, dtype=float)
-                    if axis == "X":
-                        self._draw_cylinder_wire(c[0] - depth, c[1], c[2], r, 2.0 * depth, "X",
-                                                 segs=20, color=color)
-                    elif axis == "Y":
-                        self._draw_cylinder_wire(c[0], c[1] - depth, c[2], r, 2.0 * depth, "Y",
-                                                 segs=20, color=color)
-                    else:
-                        self._draw_cylinder_wire(c[0], c[1], c[2] - depth, r, 2.0 * depth, "Z",
-                                                 segs=20, color=color)
+            preset = get_fastener_preset(self.fastener_preset_id) or {}
+            fastener_id = str(preset.get("fastener_id") or "")
+            custom = getattr(self, "_last_fastener_params", None)
+            use_custom = isinstance(custom, dict) and not str(self.fastener_preset_id).startswith("dowel")
+            face_dia: float | None = None
+            face_dep: float | None = None
+            edge_dia: float | None = None
+            edge_dep: float | None = None
+            cam_dia: float | None = None
+            cam_dep: float | None = None
+            cam_x: float | None = None
+            if use_custom and custom is not None:
+                if custom.get("fastener_id"):
+                    fastener_id = str(custom["fastener_id"])
+                if custom.get("drill_face_diameter") is not None:
+                    face_dia = max(0.0, float(custom["drill_face_diameter"]))
+                elif custom.get("d1") is not None:
+                    face_dia = max(0.0, float(custom["d1"]))
+                if custom.get("drill_face_depth") is not None:
+                    face_dep = max(0.0, float(custom["drill_face_depth"]))
+                if custom.get("drill_edge_diameter") is not None:
+                    edge_dia = max(0.0, float(custom["drill_edge_diameter"]))
+                elif custom.get("d2") is not None:
+                    edge_dia = max(0.0, float(custom["d2"]))
+                if custom.get("drill_edge_depth") is not None:
+                    edge_dep = max(0.0, float(custom["drill_edge_depth"]))
+                elif custom.get("depth") is not None:
+                    edge_dep = max(0.0, float(custom["depth"]))
+                if custom.get("cam_diameter") is not None and float(custom["cam_diameter"]) > 0:
+                    cam_dia = float(custom["cam_diameter"])
+                if custom.get("cam_depth") is not None and float(custom["cam_depth"]) > 0:
+                    cam_dep = float(custom["cam_depth"])
+                if custom.get("cam_offset_x") is not None and float(custom["cam_offset_x"]) > 0:
+                    cam_x = float(custom["cam_offset_x"])
+            for c in pts:
+                self._draw_fastener_preview_parts(
+                    j,
+                    c,
+                    diameter=float(self.fastener_diameter),
+                    depth=float(self.fastener_depth),
+                    color=color,
+                    fastener_id=fastener_id,
+                    face_diameter=face_dia,
+                    face_depth=face_dep,
+                    edge_diameter=edge_dia,
+                    edge_depth=edge_dep,
+                    cam_diameter=cam_dia,
+                    cam_depth=cam_dep,
+                    cam_offset_x=cam_x,
+                )
 
         glEnable(GL_DEPTH_TEST)
 
@@ -4455,41 +4534,22 @@ class Viewport3D(QOpenGLWidget):
                 (0.1, 0.75, 0.3),
                 3.0,
             )
-            r = max(float(st.get("diameter", 7.0)) / 2.0, 1.0)
-            depth = float(st.get("depth", 42.0))
             color = (0.15, 0.72, 0.98) if st.get("role") == "aux" else (1.0, 0.55, 0.05)
-            d_vec = np.asarray(j.drill_dir, dtype=float)
-            dn = float(np.linalg.norm(d_vec))
-            c = np.asarray(pt, dtype=float)
-            if dn > 1e-9:
-                d_vec = d_vec / dn
-                u_vec = np.asarray(j.slide_dir, dtype=float)
-                v_vec = np.asarray(j.slide_dir2, dtype=float)
-                start = c - d_vec * depth
-                self._draw_cylinder_wire(
-                    float(start[0]),
-                    float(start[1]),
-                    float(start[2]),
-                    r,
-                    2.0 * depth,
-                    j.drill_axis,
-                    segs=20,
-                    color=color,
-                    axis_vec=d_vec,
-                    u_vec=u_vec,
-                    v_vec=v_vec,
-                )
-            else:
-                self._draw_cylinder_wire(
-                    float(c[0]),
-                    float(c[1]),
-                    float(c[2]),
-                    r,
-                    2.0 * depth,
-                    j.drill_axis,
-                    segs=20,
-                    color=color,
-                )
+            self._draw_fastener_preview_parts(
+                j,
+                pt,
+                diameter=float(st.get("diameter", 7.0)),
+                depth=float(st.get("depth", 42.0)),
+                color=color,
+                fastener_id=str(st.get("fastener_id") or ""),
+                face_diameter=st.get("face_diameter"),
+                face_depth=st.get("face_depth"),
+                edge_diameter=st.get("edge_diameter"),
+                edge_depth=st.get("edge_depth"),
+                cam_diameter=st.get("cam_diameter"),
+                cam_depth=st.get("cam_depth"),
+                cam_offset_x=st.get("cam_offset_x"),
+            )
         finally:
             glEnable(GL_DEPTH_TEST)
 
@@ -6007,8 +6067,12 @@ class Viewport3D(QOpenGLWidget):
         custom = getattr(self, "_last_fastener_params", None)
         use_custom = isinstance(custom, dict) and not str(preset_id).startswith("dowel")
         face_dia: float | None = None
+        face_dep: float | None = None
         edge_dia: float | None = None
         edge_dep: float | None = None
+        cam_dia: float | None = None
+        cam_dep: float | None = None
+        cam_x: float | None = None
         eff_margin = (
             single_joint_edge_margin(self.fastener_diameter, self.fastener_margin)
             if is_single
@@ -6026,13 +6090,34 @@ class Viewport3D(QOpenGLWidget):
             record_params["single"] = True
             record_params["position_t"] = round(float(position_t), 2)
         if use_custom and custom is not None:
-            face_dia = float(custom.get("drill_face_diameter", custom.get("d1", self.fastener_diameter)))
-            edge_dia = float(custom.get("drill_edge_diameter", custom.get("d2", 5.0)))
-            edge_dep = float(custom.get("drill_edge_depth", custom.get("depth", self.fastener_depth)))
+            raw_face_dia = custom.get("drill_face_diameter")
+            if raw_face_dia is None:
+                raw_face_dia = custom.get("d1", self.fastener_diameter)
+            face_dia = max(0.0, float(raw_face_dia))
+            raw_edge_dia = custom.get("drill_edge_diameter")
+            if raw_edge_dia is None:
+                raw_edge_dia = custom.get("d2", 5.0)
+            edge_dia = max(0.0, float(raw_edge_dia))
+            raw_edge_dep = custom.get("drill_edge_depth")
+            if raw_edge_dep is None:
+                raw_edge_dep = custom.get("depth", self.fastener_depth)
+            edge_dep = max(0.0, float(raw_edge_dep))
+            raw_face_dep = custom.get("drill_face_depth")
+            if raw_face_dep is not None:
+                face_dep = max(0.0, float(raw_face_dep))
+            raw_cam_dia = custom.get("cam_diameter")
+            raw_cam_dep = custom.get("cam_depth")
+            raw_cam_x = custom.get("cam_offset_x")
+            if raw_cam_dia is not None and float(raw_cam_dia) > 0:
+                cam_dia = float(raw_cam_dia)
+            if raw_cam_dep is not None and float(raw_cam_dep) > 0:
+                cam_dep = float(raw_cam_dep)
+            if raw_cam_x is not None and float(raw_cam_x) > 0:
+                cam_x = float(raw_cam_x)
             record_params.update(
                 {
                     "d1": face_dia,
-                    "d2": edge_dia,
+                    "d2": float(custom.get("d2", edge_dia)),
                     "h": float(custom.get("h", 50.0)),
                     "h1": float(custom.get("h1", 0.0)),
                     "drill_face_diameter": face_dia,
@@ -6041,6 +6126,20 @@ class Viewport3D(QOpenGLWidget):
                     "custom_name": str(custom.get("name") or ""),
                 }
             )
+            if custom.get("type"):
+                record_params["fastener_type"] = str(custom.get("type"))
+            if face_dep is not None:
+                record_params["drill_face_depth"] = face_dep
+            if cam_dia is not None:
+                record_params["cam_diameter"] = cam_dia
+            if cam_dep is not None:
+                record_params["cam_depth"] = cam_dep
+            if cam_x is not None:
+                record_params["cam_offset_x"] = cam_x
+            if custom.get("edge_offset_y") is not None:
+                record_params["edge_offset_y"] = float(custom["edge_offset_y"])
+            if custom.get("face_offset_a") is not None:
+                record_params["face_offset_a"] = float(custom["face_offset_a"])
             custom_article = str(custom.get("article") or custom.get("sku") or "").strip()
             if custom_article:
                 record_params["article"] = custom_article
@@ -6074,11 +6173,27 @@ class Viewport3D(QOpenGLWidget):
                 fastener_id=fastener_id or None,
                 issues=joint_issues,
                 face_diameter=face_dia,
+                face_depth=face_dep,
                 edge_diameter=edge_dia,
                 edge_depth=edge_dep,
             )
-            holes_a.append(tag_joint_hole(ha, joint_record.uid))
-            holes_b.append(tag_joint_hole(hb, joint_record.uid))
+            if ha is not None:
+                holes_a.append(tag_joint_hole(ha, joint_record.uid))
+            if hb is not None:
+                holes_b.append(tag_joint_hole(hb, joint_record.uid))
+            if cam_dia is not None and cam_dep is not None and cam_x is not None:
+                cam_side, cam_hole = make_joint_eccentric_cam_hole(
+                    j, pt,
+                    cam_diameter=cam_dia,
+                    cam_depth=cam_dep,
+                    cam_offset_x=cam_x,
+                )
+                if cam_hole is not None:
+                    tagged_cam = tag_joint_hole(cam_hole, joint_record.uid)
+                    if cam_side == "a":
+                        holes_a.append(tagged_cam)
+                    elif cam_side == "b":
+                        holes_b.append(tagged_cam)
         n = len(pts)
         cmd_desc = (
             f"Одиночный крепёж Ø{self.fastener_diameter:g} на стыке ({position_t:.0f} мм)"
@@ -7053,6 +7168,14 @@ class Viewport3D(QOpenGLWidget):
                             "diameter": dia,
                             "depth": depth,
                             "margin": float(eff_margin),
+                            "fastener_id": str(placement.get("fastener_id") or rec.fastener_id or ""),
+                            "face_diameter": placement.get("face_diameter"),
+                            "face_depth": placement.get("face_depth"),
+                            "edge_diameter": placement.get("edge_diameter"),
+                            "edge_depth": placement.get("edge_depth"),
+                            "cam_diameter": placement.get("cam_diameter"),
+                            "cam_depth": placement.get("cam_depth"),
+                            "cam_offset_x": placement.get("cam_offset_x"),
                         }
                         self._active_hole_owner = (blk, "joint", rec.uid)
                         self.selecting_rect = None

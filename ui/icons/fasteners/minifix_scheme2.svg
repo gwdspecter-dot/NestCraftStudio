@@ -1,0 +1,55 @@
+<svg width="224" height="148" viewBox="0 0 224 148" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Тела панелей (вариант со смещением оси A и увеличенным гнездом D1×H1 в пласти) -->
+  <path d="M48 26H88V50H60V110H88V126H48V26Z" fill="#1E293B"/>
+  <path d="M88 46H184V92H88V78H160V60H88V46Z" fill="#1E293B"/>
+  <!-- Вырезы отверстий -->
+  <rect x="60" y="50" width="28" height="60" fill="#0F141C"/>
+  <rect x="88" y="60" width="72" height="18" fill="#0F141C"/>
+
+  <!-- Контуры панелей и отверстий -->
+  <path d="M48 26V126M88 26V126" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M88 50H60V110H88" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M88 46H184M88 92H184" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M88 60H160V78H88" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Две параллельные осевые линии (ось штока y=69 и ось гнезда D1 y=80, разность = A) -->
+  <path d="M30 69H172" stroke="#F43F5E" stroke-opacity="0.85" stroke-width="1.3" stroke-dasharray="10 3 2 3"/>
+  <path d="M30 80H96" stroke="#F43F5E" stroke-opacity="0.85" stroke-width="1.3" stroke-dasharray="10 3 2 3"/>
+
+  <!-- Размер D1 (диаметр гнезда в пласть) -->
+  <path d="M60 50H8M60 110H8" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M14 50V110" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M11.5 55L14 50L16.5 55M11.5 105L14 110L16.5 105" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14 50V18H28" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <text x="19" y="13" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">D1</text>
+
+  <!-- Размер A (смещение осей — выделен янтарным) -->
+  <path d="M34 55V69M34 94V80" stroke="#FBBF24" stroke-width="1.5"/>
+  <path d="M34 69V80" stroke="#FBBF24" stroke-opacity="0.85" stroke-width="1.2"/>
+  <path d="M31.5 64L34 69L36.5 64M31.5 85L34 80L36.5 85" stroke="#FBBF24" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="34" y="106" fill="#FDE68A" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">A</text>
+
+  <!-- Размер H1 (глубина гнезда в пласть) -->
+  <path d="M60 50V14M88 26V14" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M60 18H88" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M65 15.5L60 18L65 20.5M83 15.5L88 18L83 20.5" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="74" y="13" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">H1</text>
+
+  <!-- Размер D (диаметр отверстия в торец) -->
+  <path d="M128 60V18M128 78V88" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M125.5 55L128 60L130.5 55M125.5 83L128 78L130.5 83" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="128" y="13" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">D</text>
+
+  <!-- Размер H (глубина отверстия в торец) -->
+  <path d="M88 126V140M160 78V140" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M88 136H160" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M93 133.5L88 136L93 138.5M155 133.5L160 136L155 138.5" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="124" y="132" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">H</text>
+
+  <!-- Размер Y (от нижней пласти до оси штока) -->
+  <path d="M172 69H212M184 92H212" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M206 69V92" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M203.5 74L206 69L208.5 74M203.5 87L206 92L208.5 87" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M206 92V116H192" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <text x="199" y="129" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">Y</text>
+</svg>

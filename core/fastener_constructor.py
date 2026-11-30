@@ -23,10 +23,35 @@ FASTENER_FIELD_LABELS: dict[str, str] = {
     "h1": "H1",
 }
 FASTENER_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
-    "d1": (0.1, 100.0),
-    "d2": (0.1, 100.0),
-    "h": (1.0, 500.0),
+    "d1": (0.0, 100.0),
+    "d2": (0.0, 100.0),
+    "h": (0.0, 500.0),
     "h1": (0.0, 500.0),
+}
+
+# Эксцентриковая стяжка: порядок полей согласован с конфирматом (D1/H1 → D/H → D2/H2 → X/Y/A)
+ECCENTRIC_FORMULA_FIELDS: tuple[str, ...] = ("d1", "h1", "d", "h", "d2", "h2", "x", "y", "a")
+ECCENTRIC_FIELD_LABELS: dict[str, str] = {
+    "d1": "D1",
+    "h1": "H1",
+    "d": "D",
+    "h": "H",
+    "d2": "D2",
+    "h2": "H2",
+    "x": "X",
+    "y": "Y",
+    "a": "A",
+}
+ECCENTRIC_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
+    "d1": (0.0, 100.0),
+    "h1": (0.0, 200.0),
+    "d": (0.0, 100.0),
+    "h": (0.0, 500.0),
+    "d2": (0.0, 100.0),
+    "h2": (0.0, 200.0),
+    "x": (0.0, 500.0),
+    "y": (0.0, 200.0),
+    "a": (-100.0, 100.0),
 }
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _REL_PREFIXES = ("+=", "-=", "*=", "/=")
@@ -57,8 +82,12 @@ def normalize_fastener_formula(raw: str) -> str:
     return s
 
 
-def extract_formula_deps(expr: str) -> set[str]:
-    """Возвращает множество полей конструктора (``d1/d2/h/h1``), на которые ссылается формула."""
+def extract_formula_deps(
+    expr: str,
+    *,
+    fields: tuple[str, ...] = FASTENER_FORMULA_FIELDS,
+) -> set[str]:
+    """Возвращает множество полей конструктора из ``fields``, на которые ссылается формула."""
     norm = normalize_fastener_formula(expr)
     if not norm:
         return set()
@@ -77,7 +106,7 @@ def extract_formula_deps(expr: str) -> set[str]:
     if tree is None:
         return set()
     deps: set[str] = set()
-    field_set = set(FASTENER_FORMULA_FIELDS)
+    field_set = set(fields)
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
             name = node.id.lower()
@@ -86,13 +115,17 @@ def extract_formula_deps(expr: str) -> set[str]:
     return deps
 
 
-def detect_formula_cycle(formulas: dict[str, str]) -> list[str] | None:
+def detect_formula_cycle(
+    formulas: dict[str, str],
+    *,
+    fields: tuple[str, ...] = FASTENER_FORMULA_FIELDS,
+) -> list[str] | None:
     """Обнаруживает цикл в зависимостях формул (включая самоссылку). Возвращает путь цикла или None."""
     graph: dict[str, set[str]] = {}
     for fld, expr in (formulas or {}).items():
         key = str(fld).lower()
-        if key in FASTENER_FORMULA_FIELDS and str(expr or "").strip():
-            graph[key] = extract_formula_deps(str(expr))
+        if key in fields and str(expr or "").strip():
+            graph[key] = extract_formula_deps(str(expr), fields=fields)
 
     state: dict[str, int] = {}  # 0 = unvisited, 1 = visiting, 2 = done
     stack: list[str] = []
@@ -117,7 +150,7 @@ def detect_formula_cycle(formulas: dict[str, str]) -> list[str] | None:
         state[node] = 2
         return None
 
-    for fld in FASTENER_FORMULA_FIELDS:
+    for fld in fields:
         if fld in graph and state.get(fld, 0) == 0:
             cyc = _dfs(fld)
             if cyc is not None:
@@ -125,9 +158,13 @@ def detect_formula_cycle(formulas: dict[str, str]) -> list[str] | None:
     return None
 
 
-def _topological_formula_order(formulas: dict[str, str]) -> list[str]:
+def _topological_formula_order(
+    formulas: dict[str, str],
+    *,
+    fields: tuple[str, ...] = FASTENER_FORMULA_FIELDS,
+) -> list[str]:
     """Возвращает порядок вычисления формульных полей (зависимости раньше зависимых)."""
-    active = [f for f in FASTENER_FORMULA_FIELDS if f in formulas and str(formulas[f]).strip()]
+    active = [f for f in fields if f in formulas and str(formulas[f]).strip()]
     active_set = set(active)
     visited: set[str] = set()
     order: list[str] = []
@@ -136,7 +173,7 @@ def _topological_formula_order(formulas: dict[str, str]) -> list[str]:
         if node in visited or node in trail:
             return
         trail.add(node)
-        for dep in sorted(extract_formula_deps(formulas[node])):
+        for dep in sorted(extract_formula_deps(formulas[node], fields=fields)):
             if dep in active_set and dep != node:
                 _visit(dep, trail)
         trail.discard(node)
@@ -221,8 +258,9 @@ class ConfirmatParams:
         if resolved.formulas:
             recalculate_confirmat_row(resolved, panel_thickness=panel_thickness)
         d = resolved.to_dict()
-        edep = resolved.edge_depth(panel_thickness=panel_thickness)
-        d["diameter"] = float(resolved.d1)
+        edep = resolved.edge_depth(panel_thickness=panel_thickness) if resolved.d2 > 0 else 0.0
+        eff_dia = float(resolved.d1) if resolved.d1 > 0 else float(resolved.d2)
+        d["diameter"] = eff_dia
         d["depth"] = float(edep)
         d["drill_face_diameter"] = float(resolved.d1)
         d["drill_edge_diameter"] = float(resolved.d2)
@@ -239,9 +277,9 @@ class ConfirmatParams:
         formulas = raw_formulas if isinstance(raw_formulas, dict) else {}
         obj = cls(
             name=str(data.get("name") or "Конфирмат 7×50 мм, Zn"),
-            d1=max(0.1, float(data.get("d1", 8.0))),
-            d2=max(0.1, float(data.get("d2", 5.0))),
-            h=max(1.0, float(data.get("h", 50.0))),
+            d1=max(0.0, float(data.get("d1", 8.0))),
+            d2=max(0.0, float(data.get("d2", 5.0))),
+            h=max(0.0, float(data.get("h", 50.0))),
             h1=max(0.0, float(data.get("h1", 0.0))),
             formulas=formulas,
         )
@@ -400,32 +438,329 @@ def validate_confirmat_row(
 ) -> list[str]:
     """Возвращает список инженерных предупреждений для строки конфирмата (не блокирующих сохранение)."""
     warnings: list[str] = []
-    if row.d2 > row.d1:
+    if row.d1 <= 0 and row.d2 <= 0:
+        warnings.append("Все отверстия отключены (D1=0 и D2=0)")
+        return warnings
+    if row.d1 > 0 and row.d2 > 0 and row.d2 > row.d1:
         warnings.append(f"D2 ({row.d2:g} мм) больше D1 ({row.d1:g} мм)")
-    eff_depth = row.edge_depth(panel_thickness=panel_thickness)
-    if row.h1 > 0 and row.h1 > row.h:
-        warnings.append(f"Глубина H1 ({row.h1:g} мм) превышает длину H ({row.h:g} мм)")
-    elif eff_depth > row.h:
-        warnings.append(f"Глубина в торец ({eff_depth:g} мм) превышает длину H ({row.h:g} мм)")
+    if row.d2 > 0 and row.h > 0:
+        eff_depth = row.edge_depth(panel_thickness=panel_thickness)
+        if row.h1 > 0 and row.h1 > row.h:
+            warnings.append(f"Глубина H1 ({row.h1:g} мм) превышает длину H ({row.h:g} мм)")
+        elif eff_depth > row.h:
+            warnings.append(f"Глубина в торец ({eff_depth:g} мм) превышает длину H ({row.h:g} мм)")
+    return warnings
+
+
+@dataclass
+class EccentricParams:
+    """Параметры эксцентриковой стяжки (Rastex / Minifix / Rafix).
+
+    Единицы измерения — мм:
+    - ``d1``, ``h1`` — диаметр и глубина отверстия в пласть вертикальной детали (под дюбель/шток или чашку);
+    - ``d``, ``h`` — диаметр и глубина отверстия в торец горизонтальной детали (под шток);
+    - ``d2``, ``h2`` — диаметр и глубина отверстия в пласть горизонтальной детали (под чашку эксцентрика; 0 = без чашки);
+    - ``x`` — расстояние от торца до оси чашки эксцентрика ``D2``;
+    - ``y`` — расстояние от базовой пласти горизонтальной детали до оси отверстия ``D``;
+    - ``a`` — смещение оси отверстия ``D1`` относительно оси ``D`` (для вариантов со смещённой чашкой в пласти).
+    """
+
+    name: str = "Стяжка Rastex (Twister)"
+    d1: float = 5.0
+    h1: float = 13.0
+    d: float = 8.0
+    h: float = 34.0
+    d2: float = 15.0
+    h2: float = 13.0
+    x: float = 34.0
+    y: float = 8.0
+    a: float = 0.0
+    formulas: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        clean: dict[str, str] = {}
+        if isinstance(self.formulas, dict):
+            for k, v in self.formulas.items():
+                key = str(k).lower().strip()
+                norm = normalize_fastener_formula(str(v or ""))
+                if key in ECCENTRIC_FORMULA_FIELDS and norm:
+                    clean[key] = norm
+        self.formulas = clean
+
+    def clone(self) -> "EccentricParams":
+        return EccentricParams(
+            name=str(self.name),
+            d1=float(self.d1),
+            h1=float(self.h1),
+            d=float(self.d),
+            h=float(self.h),
+            d2=float(self.d2),
+            h2=float(self.h2),
+            x=float(self.x),
+            y=float(self.y),
+            a=float(self.a),
+            formulas=dict(self.formulas),
+        )
+
+    def has_formula(self, field_name: str) -> bool:
+        return str(field_name).lower() in self.formulas
+
+    def formula_for(self, field_name: str) -> str:
+        return self.formulas.get(str(field_name).lower(), "")
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "name": str(self.name),
+            "d1": float(self.d1),
+            "h1": float(self.h1),
+            "d": float(self.d),
+            "h": float(self.h),
+            "d2": float(self.d2),
+            "h2": float(self.h2),
+            "x": float(self.x),
+            "y": float(self.y),
+            "a": float(self.a),
+            "type": "minifix",
+        }
+        if self.formulas:
+            out["formulas"] = {k: self.formulas[k] for k in ECCENTRIC_FORMULA_FIELDS if k in self.formulas}
+        return out
+
+    def to_selected_fastener_dict(self, panel_thickness: float = 16.0) -> dict[str, Any]:
+        """Словарь параметров эксцентриковой стяжки для Viewport3D, JointRecord и make_joint_holes."""
+        resolved = self.clone()
+        if resolved.formulas:
+            recalculate_eccentric_row(resolved, panel_thickness=panel_thickness)
+        out = resolved.to_dict()
+        # Основной диаметр для отступов от краёв стыка берём из первого активного отверстия
+        eff_dia = (
+            float(resolved.d1)
+            if resolved.d1 > 0
+            else (float(resolved.d2) if resolved.d2 > 0 else float(resolved.d))
+        )
+        eff_dep = (
+            float(resolved.h)
+            if (resolved.d > 0 and resolved.h > 0)
+            else (float(resolved.h1) if (resolved.d1 > 0 and resolved.h1 > 0) else float(resolved.h2))
+        )
+        out["diameter"] = eff_dia
+        out["depth"] = eff_dep
+        out["drill_face_diameter"] = float(resolved.d1)
+        out["drill_face_depth"] = float(resolved.h1)
+        out["drill_edge_diameter"] = float(resolved.d)
+        out["drill_edge_depth"] = float(resolved.h)
+        out["drill_through"] = False
+        out["cam_diameter"] = float(resolved.d2)
+        out["cam_depth"] = float(resolved.h2)
+        out["cam_offset_x"] = float(resolved.x)
+        out["edge_offset_y"] = float(resolved.y)
+        out["face_offset_a"] = float(resolved.a)
+        out["fastener_type"] = "minifix"
+        return out
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "EccentricParams":
+        if isinstance(data, cls):
+            return data.clone()
+        raw_formulas = data.get("formulas")
+        formulas = raw_formulas if isinstance(raw_formulas, dict) else {}
+        obj = cls(
+            name=str(data.get("name") or "Стяжка Rastex (Twister)"),
+            d1=max(0.0, float(data.get("d1", 5.0))),
+            h1=max(0.0, float(data.get("h1", 13.0))),
+            d=max(0.0, float(data.get("d", 8.0))),
+            h=max(0.0, float(data.get("h", 34.0))),
+            d2=max(0.0, float(data.get("d2", 15.0))),
+            h2=max(0.0, float(data.get("h2", 13.0))),
+            x=max(0.0, float(data.get("x", 34.0))),
+            y=max(0.0, float(data.get("y", 8.0))),
+            a=float(data.get("a", 0.0)),
+            formulas=formulas,
+        )
+        if obj.formulas:
+            recalculate_eccentric_row(obj, panel_thickness=16.0)
+        return obj
+
+
+def eccentric_formula_vars(
+    row: EccentricParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> dict[str, float]:
+    """Словарь переменных для вычисления формул в строке эксцентриковой стяжки."""
+    return {
+        "d1": float(row.d1),
+        "h1": float(row.h1),
+        "d": float(row.d),
+        "h": float(row.h),
+        "d2": float(row.d2),
+        "h2": float(row.h2),
+        "x": float(row.x),
+        "y": float(row.y),
+        "a": float(row.a),
+        "t": max(1.0, float(panel_thickness)),
+    }
+
+
+def recalculate_eccentric_row(
+    row: EccentricParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> dict[str, str]:
+    """Пересчитывает формульные поля строки ``EccentricParams`` в топологическом порядке."""
+    if not row.formulas:
+        return {}
+
+    cycle = detect_formula_cycle(row.formulas, fields=ECCENTRIC_FORMULA_FIELDS)
+    if cycle is not None:
+        chain = " → ".join(ECCENTRIC_FIELD_LABELS.get(c, c.upper()) for c in cycle)
+        msg = f"Циклическая зависимость формул: {chain}"
+        return {c: msg for c in cycle[:-1]}
+
+    errors: dict[str, str] = {}
+    order = _topological_formula_order(row.formulas, fields=ECCENTRIC_FORMULA_FIELDS)
+    for fld in order:
+        expr = row.formulas.get(fld, "")
+        if not expr:
+            continue
+        env = eccentric_formula_vars(row, panel_thickness=panel_thickness)
+        cur_val = float(getattr(row, fld))
+        try:
+            val = eval_math_expression(expr, current_value=cur_val, variables=env)
+        except ValueError as exc:
+            errors[fld] = f"{ECCENTRIC_FIELD_LABELS[fld]}: ошибка формулы «{expr}» ({exc})"
+            continue
+        lo, hi = ECCENTRIC_FIELD_BOUNDS[fld]
+        if val < lo or val > hi:
+            errors[fld] = (
+                f"{ECCENTRIC_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+            )
+            continue
+        setattr(row, fld, round(float(val), 3))
+    return errors
+
+
+def apply_eccentric_cell_input(
+    row: EccentricParams,
+    field_name: str,
+    raw: str,
+    *,
+    panel_thickness: float = 16.0,
+) -> tuple[bool, str]:
+    """Применяет ввод пользователя (число, формулу или +=/-=) к полю строки ``EccentricParams``."""
+    fld = str(field_name).lower().strip()
+    if fld not in ECCENTRIC_FORMULA_FIELDS:
+        return False, f"Неизвестное поле: {field_name}"
+
+    text = str(raw or "").strip()
+    backup = row.clone()
+
+    def _rollback(msg: str) -> tuple[bool, str]:
+        row.name = backup.name
+        for key in ECCENTRIC_FORMULA_FIELDS:
+            setattr(row, key, getattr(backup, key))
+        row.formulas = dict(backup.formulas)
+        return False, msg
+
+    if not text:
+        setattr(row, fld, 0.0)
+        row.formulas.pop(fld, None)
+        errs = recalculate_eccentric_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    lo, hi = ECCENTRIC_FIELD_BOUNDS[fld]
+    env = eccentric_formula_vars(row, panel_thickness=panel_thickness)
+    cur_val = float(getattr(row, fld))
+
+    if text.startswith(_REL_PREFIXES):
+        try:
+            val = eval_math_expression(text, current_value=cur_val, variables=env)
+        except ValueError as exc:
+            return _rollback(f"{ECCENTRIC_FIELD_LABELS[fld]}: ошибка выражения «{text}» ({exc})")
+        if val < lo or val > hi:
+            return _rollback(
+                f"{ECCENTRIC_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+            )
+        row.formulas.pop(fld, None)
+        setattr(row, fld, round(float(val), 3))
+        errs = recalculate_eccentric_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    if is_fastener_formula(text):
+        norm = normalize_fastener_formula(text)
+        if not norm:
+            return _rollback(f"{ECCENTRIC_FIELD_LABELS[fld]}: пустая формула")
+        row.formulas[fld] = norm
+        errs = recalculate_eccentric_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    try:
+        val = eval_math_expression(text, current_value=cur_val, variables=env)
+    except ValueError as exc:
+        return _rollback(f"{ECCENTRIC_FIELD_LABELS[fld]}: неверное число «{text}» ({exc})")
+    if val < lo or val > hi:
+        return _rollback(
+            f"{ECCENTRIC_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+        )
+    row.formulas.pop(fld, None)
+    setattr(row, fld, round(float(val), 3))
+    errs = recalculate_eccentric_row(row, panel_thickness=panel_thickness)
+    if errs:
+        return _rollback(next(iter(errs.values())))
+    return True, ""
+
+
+def validate_eccentric_row(
+    row: EccentricParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> list[str]:
+    """Инженерные предупреждения для строки эксцентриковой стяжки (не блокирующие сохранение)."""
+    warnings: list[str] = []
+    t = max(1.0, float(panel_thickness))
+    has_face = row.d1 > 0 and row.h1 > 0
+    has_edge = row.d > 0 and row.h > 0
+    has_cam = row.d2 > 0 and row.h2 > 0
+    if not (has_face or has_edge or has_cam):
+        warnings.append("Все отверстия отключены (диаметр или глубина равны 0)")
+        return warnings
+    if has_face and row.h1 >= t:
+        warnings.append(f"Глубина H1 ({row.h1:g} мм) ≥ толщины плиты t ({t:g} мм) — сквозной выход")
+    if has_cam and row.h2 >= t:
+        warnings.append(f"Глубина чашки H2 ({row.h2:g} мм) ≥ толщины плиты t ({t:g} мм) — сквозной выход")
+    if has_edge and has_cam and row.x > 0 and row.h < row.x - row.d2 * 0.5:
+        warnings.append(f"Канал штока H ({row.h:g} мм) не доходит до чашки D2 (X={row.x:g} мм)")
+    if has_edge and row.y > 0 and (row.y - row.d * 0.5 < 0.5 or row.y + row.d * 0.5 > t - 0.5):
+        warnings.append(f"Ось штока Y ({row.y:g} мм) при ØD={row.d:g} мм выходит к границе плиты t={t:g} мм")
     return warnings
 
 
 def compute_rows_dirty_state(
-    current_rows: list[ConfirmatParams],
-    saved_rows: list[ConfirmatParams],
+    current_rows: list[Any],
+    saved_rows: list[Any],
     *,
     panel_thickness: float = 16.0,
 ) -> tuple[bool, set[int]]:
     """Сравнивает текущий список строк с последним сохранённым снимком.
 
+    Поддерживает ``ConfirmatParams`` и ``EccentricParams``.
     Возвращает ``(is_dirty, dirty_row_indices)`` для отображения статуса ``*`` в заголовке и таблице.
     При сравнении формульные строки приводятся к одной толщине ``panel_thickness``, чтобы смена
     толщины плиты в предпросмотре не помечала неизменённые строки как несохранённые.
     """
-    def _canonical(row: ConfirmatParams) -> dict[str, Any]:
+    def _canonical(row: Any) -> dict[str, Any]:
         c = row.clone()
         if c.formulas:
-            recalculate_confirmat_row(c, panel_thickness=panel_thickness)
+            if isinstance(c, EccentricParams):
+                recalculate_eccentric_row(c, panel_thickness=panel_thickness)
+            else:
+                recalculate_confirmat_row(c, panel_thickness=panel_thickness)
         return c.to_dict()
 
     dirty_indices: set[int] = set()
@@ -540,30 +875,168 @@ def reset_confirmat_rows(custom_path: Path | None = None) -> None:
             _log.debug("Could not remove fastener_constructor_rows.json", exc_info=True)
 
 
+def default_eccentric_rows() -> list[EccentricParams]:
+    """Предустановленные эксцентриковые стяжки (Rastex Twister и Rapid S)."""
+    return [
+        EccentricParams(
+            name="Стяжка Rastex (Twister)",
+            d1=5.0,
+            h1=13.0,
+            d=8.0,
+            h=34.0,
+            d2=15.0,
+            h2=13.0,
+            x=34.0,
+            y=8.0,
+            a=0.0,
+        ),
+        EccentricParams(
+            name="Стяжка Rastex (Rapid S)",
+            d1=8.0,
+            h1=13.0,
+            d=8.0,
+            h=34.0,
+            d2=15.0,
+            h2=13.0,
+            x=34.0,
+            y=8.0,
+            a=0.0,
+        ),
+    ]
+
+
+_SESSION_ECCENTRIC_ROWS: list[EccentricParams] | None = None
+_SESSION_ECCENTRIC_SELECTED_INDEX: int = 0
+
+
+def _eccentric_storage_file(custom_path: Path | None = None) -> Path:
+    if custom_path is not None:
+        return Path(custom_path)
+    return user_data_dir() / "fastener_constructor_eccentric_rows.json"
+
+
+def load_eccentric_rows(
+    custom_path: Path | None = None,
+) -> tuple[list[EccentricParams], int]:
+    """Загружает сохранённые строки конструктора эксцентриковых стяжек и индекс выбранной строки."""
+    global _SESSION_ECCENTRIC_ROWS, _SESSION_ECCENTRIC_SELECTED_INDEX
+    target = _eccentric_storage_file(custom_path)
+    if target.is_file():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            raw_rows = raw.get("rows") if isinstance(raw, dict) else None
+            if isinstance(raw_rows, list) and raw_rows:
+                rows = [
+                    EccentricParams.from_dict(item)
+                    for item in raw_rows
+                    if isinstance(item, dict)
+                ]
+                if rows:
+                    sel = int(raw.get("selected_index", 0) or 0)
+                    sel = max(0, min(sel, len(rows) - 1))
+                    if custom_path is None:
+                        _SESSION_ECCENTRIC_ROWS = [r.clone() for r in rows]
+                        _SESSION_ECCENTRIC_SELECTED_INDEX = sel
+                    return rows, sel
+        except Exception:  # noqa: BLE001 — граница JSON I/O
+            _log.debug("Could not load fastener_constructor_eccentric_rows.json", exc_info=True)
+
+    if custom_path is None and _SESSION_ECCENTRIC_ROWS:
+        sel = max(0, min(_SESSION_ECCENTRIC_SELECTED_INDEX, len(_SESSION_ECCENTRIC_ROWS) - 1))
+        return [r.clone() for r in _SESSION_ECCENTRIC_ROWS], sel
+
+    return default_eccentric_rows(), 0
+
+
+def save_eccentric_rows(
+    rows: list[EccentricParams],
+    selected_index: int = 0,
+    custom_path: Path | None = None,
+) -> None:
+    """Сохраняет строки конструктора эксцентриковых стяжек в память и на диск."""
+    global _SESSION_ECCENTRIC_ROWS, _SESSION_ECCENTRIC_SELECTED_INDEX
+    clean = [r.clone() for r in (rows or [])] or default_eccentric_rows()
+    sel = max(0, min(int(selected_index or 0), len(clean) - 1))
+    if custom_path is None:
+        _SESSION_ECCENTRIC_ROWS = [r.clone() for r in clean]
+        _SESSION_ECCENTRIC_SELECTED_INDEX = sel
+
+    target = _eccentric_storage_file(custom_path)
+    payload = {
+        "selected_index": sel,
+        "rows": [r.to_dict() for r in clean],
+    }
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001 — граница JSON I/O
+        _log.debug("Could not save fastener_constructor_eccentric_rows.json", exc_info=True)
+
+
+def reset_eccentric_rows(custom_path: Path | None = None) -> None:
+    """Сбрасывает пользовательские строки эксцентриковых стяжек к значениям по умолчанию."""
+    global _SESSION_ECCENTRIC_ROWS, _SESSION_ECCENTRIC_SELECTED_INDEX
+    if custom_path is None:
+        _SESSION_ECCENTRIC_ROWS = None
+        _SESSION_ECCENTRIC_SELECTED_INDEX = 0
+    target = _eccentric_storage_file(custom_path)
+    if target.is_file():
+        try:
+            target.unlink()
+        except OSError:
+            _log.debug("Could not remove fastener_constructor_eccentric_rows.json", exc_info=True)
+
+
 def list_constructor_fasteners(
     *,
     custom_path: Path | None = None,
     panel_thickness: float = 16.0,
     confirmat_rows: list[ConfirmatParams] | None = None,
+    eccentric_rows: list[EccentricParams] | None = None,
+    eccentric_custom_path: Path | None = None,
+    include_eccentric: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Возвращает единый список параметрической фурнитуры Конструктора (без Библиотеки материалов).
 
-    Сейчас источником служат параметрические конфирматы; в дальнейшем сюда же будут
-    подключаться новые параметрические типы и пользовательская фурнитура.
+    Включает параметрические конфирматы (``ctor_conf_*``) и эксцентриковые стяжки (``ctor_ecc_*``).
+    Если явно передан только ``confirmat_rows`` без ``eccentric_rows`` и ``include_eccentric``,
+    возвращает только переданные конфирматы для обратной совместимости точечных вызовов.
     """
     if confirmat_rows is not None:
-        rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
+        c_rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
     else:
-        rows, _ = load_confirmat_rows(custom_path=custom_path)
+        c_rows, _ = load_confirmat_rows(custom_path=custom_path)
 
     items: list[dict[str, Any]] = []
-    for idx, row in enumerate(rows, start=1):
+    for idx, row in enumerate(c_rows, start=1):
         d = row.to_selected_fastener_dict(panel_thickness=panel_thickness)
         d["fastener_id"] = f"ctor_conf_{idx}"
         d["source"] = "Параметрическая"
         d["type_label"] = "Конфирмат"
         d["article"] = ""
         items.append(d)
+
+    want_eccentric = (
+        bool(include_eccentric)
+        if include_eccentric is not None
+        else (eccentric_rows is not None or confirmat_rows is None)
+    )
+    if want_eccentric:
+        if eccentric_rows is not None:
+            e_rows = [r.clone() for r in eccentric_rows] or default_eccentric_rows()
+        else:
+            e_rows, _ = load_eccentric_rows(custom_path=eccentric_custom_path)
+        for idx, e_row in enumerate(e_rows, start=1):
+            ed = e_row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+            ed["fastener_id"] = f"ctor_ecc_{idx}"
+            ed["source"] = "Параметрическая"
+            ed["type_label"] = "Эксцентриковая стяжка"
+            ed["article"] = ""
+            items.append(ed)
+
     return items
 
 

@@ -8,7 +8,7 @@
   │ ки │  таблица параметров │                  │
   │    │  [+] [×] [копия]    │                  │
   └────┴─────────────────────┴──────────────────┘
-Пока реализован только тип «Конфирмат»; остальные кнопки-заглушки.
+Пока реализованы типы «Конфирмат» и «Эксцентриковая стяжка»; остальные кнопки-заглушки.
 """
 
 from __future__ import annotations
@@ -44,16 +44,23 @@ from PyQt6.QtWidgets import (
 
 from core.fastener_constructor import (
     ConfirmatParams,
+    ECCENTRIC_FIELD_LABELS,
+    EccentricParams,
     FASTENER_FIELD_LABELS,
+    apply_eccentric_cell_input,
     apply_fastener_cell_input,
     compute_rows_dirty_state,
     format_constructor_title,
     format_row_number_label,
     list_constructor_fasteners,
     load_confirmat_rows,
+    load_eccentric_rows,
     recalculate_confirmat_row,
+    recalculate_eccentric_row,
     save_confirmat_rows,
+    save_eccentric_rows,
     validate_confirmat_row,
+    validate_eccentric_row,
 )
 from core.joint_schemes import JointScheme
 from ui.icon_utils import render_svg_icon
@@ -68,9 +75,43 @@ _COL_TO_FIELD: dict[int, str] = {
     5: "h1",
 }
 _FIELD_TO_COL: dict[str, int] = {v: k for k, v in _COL_TO_FIELD.items()}
+_CONFIRMAT_HEADERS: list[str] = ["№", "Наименование", "D1", "D2", "H", "H1"]
+
+# Колонки «Эксцентриковая стяжка»: все поля кроме «Цвет», отсортированы по аналогии с конфирматом
+_ECCENTRIC_COL_TO_FIELD: dict[int, str] = {
+    2: "d1",
+    3: "h1",
+    4: "d",
+    5: "h",
+    6: "d2",
+    7: "h2",
+    8: "x",
+    9: "y",
+    10: "a",
+}
+_ECCENTRIC_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _ECCENTRIC_COL_TO_FIELD.items()}
+_ECCENTRIC_HEADERS: list[str] = [
+    "№",
+    "Наименование",
+    "D1",
+    "H1",
+    "D",
+    "H",
+    "D2",
+    "H2",
+    "X",
+    "Y",
+    "A",
+]
+
 _FORMULA_ROLE = Qt.ItemDataRole.UserRole + 1
 
 _ICONS = Path(__file__).resolve().parent / "icons" / "fasteners"
+
+_SCHEME_FILES_BY_TYPE: dict[str, tuple[str, ...]] = {
+    "confirmat": ("group.svg", "group2.svg"),
+    "minifix": ("minifix_scheme1.svg", "minifix_scheme2.svg"),
+}
 
 # Типы в левой панели (порядок = как в макете)
 _TYPE_BUTTONS: list[tuple[str, str, str]] = [
@@ -85,7 +126,7 @@ _TYPE_BUTTONS: list[tuple[str, str, str]] = [
 ]
 
 # Реализованные типы
-_IMPLEMENTED_TYPES = {"confirmat"}
+_IMPLEMENTED_TYPES = {"confirmat", "minifix"}
 
 
 
@@ -179,14 +220,23 @@ def _themed_fastener_icon(svg_path: Path, size: int = 48) -> QIcon:
 
 
 class _SchemeWidget(QWidget):
-    """Некликабельные схемы с размерными линиями (SVG group / group2)."""
+    """Некликабельные схемы с размерными линиями (SVG конфирмата или эксцентрика)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumHeight(160)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._fastener_type: str = "confirmat"
         self._renderers: list[QSvgRenderer] = []
         self._theme_name: str = ""
+        self.refresh_theme()
+
+    def set_fastener_type(self, type_id: str) -> None:
+        """Переключает набор отображаемых SVG-схем под выбранный тип фурнитуры."""
+        target = type_id if type_id in _SCHEME_FILES_BY_TYPE else "confirmat"
+        if target == self._fastener_type and self._renderers:
+            return
+        self._fastener_type = target
         self.refresh_theme()
 
     def refresh_theme(self) -> None:
@@ -194,8 +244,9 @@ class _SchemeWidget(QWidget):
         c = current_theme()
         self._theme_name = c.name
         for_dark = c.name == "dark"
+        files = _SCHEME_FILES_BY_TYPE.get(self._fastener_type, ("group.svg", "group2.svg"))
         renderers: list[QSvgRenderer] = []
-        for name in ("group.svg", "group2.svg"):
+        for name in files:
             path = _ICONS / name
             if not path.is_file():
                 continue
@@ -253,7 +304,7 @@ class ConfirmatPreview3D(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip("ЛКМ — вращать · колесо — масштаб · двойной клик — сброс")
 
-        self._params = ConfirmatParams()
+        self._params: ConfirmatParams | EccentricParams = ConfirmatParams()
         self._panel_thickness = 16.0
         # Камера: углы в градусах, zoom
         self._yaw = 35.0
@@ -263,7 +314,12 @@ class ConfirmatPreview3D(QWidget):
         self._theme_name: str = ""
         self._apply_theme_colors()
 
-    def set_params(self, p: ConfirmatParams, *, panel_thickness: float | None = None) -> None:
+    def set_params(
+        self,
+        p: ConfirmatParams | EccentricParams,
+        *,
+        panel_thickness: float | None = None,
+    ) -> None:
         self._params = p
         if panel_thickness is not None:
             self._panel_thickness = max(4.0, float(panel_thickness))
@@ -385,27 +441,7 @@ class ConfirmatPreview3D(QWidget):
         base_scale = min(w, h) / 160.0
 
         pr = self._params
-        d1 = max(pr.d1, 1.0)   # Ø пласть (сквозное)
-        d2 = max(pr.d2, 0.5)   # Ø торец (глухое)
-        length = max(pr.h, 5.0)  # общая длина конфирмата
-
-        # ── Геометрия как в make_joint_holes / каталоге ──────────────
-        # Панель A (пласть): сквозное ØD1 через толщину
-        # Панель B (торец): глухое ØD2 в середину торца
-        # Ось сверления — X, точка стыка в центре торца B (y=0, z=0)
         t = max(4.0, float(self._panel_thickness))  # толщина панелей, мм
-        face_h = 56.0            # высота/ширина куска панели в превью
-        half = face_h * 0.5
-        # Глубина глухого в торец (единая формула с selected_fastener / make_joint_holes)
-        edge_depth = pr.edge_depth(t)
-
-        # A: вертикальная, толщина по X, грань стыка x=0 (пласть)
-        #    x ∈ [-t, 0], y ∈ [-half, half], z ∈ [-half, half]
-        panel_a = (-t, -half, -half, t, face_h, face_h)
-        # B: «полка», торец к стыку; толщина по Z, длина по X
-        #    торец в плоскости x=0, центр торца (0, 0, 0)
-        panel_b_len = max(edge_depth + 18.0, 40.0)
-        panel_b = (0.0, -half, -t * 0.5, panel_b_len, face_h, t)
 
         faces: list[tuple[float, list[tuple[float, float]], QColor, QColor]] = []
 
@@ -461,6 +497,8 @@ class ConfirmatPreview3D(QWidget):
 
         def add_cylinder(x0, y0, z0, length_mm, radius, fill, edge, n=14) -> None:
             """Цилиндр вдоль +X, ось в (y0,z0)."""
+            if length_mm <= 0.01 or radius <= 0.05:
+                return
             rings = []
             for end in (0.0, length_mm):
                 ring = []
@@ -494,6 +532,43 @@ class ConfirmatPreview3D(QWidget):
                 col = QColor(fill).lighter(108)
                 faces.append((depth, pts2, col, edge))
 
+        def add_cylinder_y(cx0, y0, z0, length_y, radius, fill, edge, n=16) -> None:
+            """Вертикальный цилиндр вдоль +Y (корпус эксцентрика D2×H2), ось в (cx0, z0)."""
+            if length_y <= 0.01 or radius <= 0.05:
+                return
+            rings = []
+            for end in (0.0, length_y):
+                ring = []
+                for i in range(n):
+                    a = 2 * math.pi * i / n
+                    xx = cx0 + radius * math.cos(a)
+                    zz = z0 + radius * math.sin(a)
+                    ring.append(self._project(xx, y0 + end, zz, cx, cy, base_scale))
+                rings.append(ring)
+            for i in range(n):
+                j = (i + 1) % n
+                r0, r1 = rings[0], rings[1]
+                pts2 = [
+                    (r0[i][0], r0[i][1]),
+                    (r0[j][0], r0[j][1]),
+                    (r1[j][0], r1[j][1]),
+                    (r1[i][0], r1[i][1]),
+                ]
+                depth = (r0[i][2] + r0[j][2] + r1[j][2] + r1[i][2]) / 4.0
+                shade = 0.58 + 0.42 * abs(math.cos(2 * math.pi * i / n - 0.6))
+                col = QColor(
+                    min(255, int(fill.red() * shade)),
+                    min(255, int(fill.green() * shade)),
+                    min(255, int(fill.blue() * shade)),
+                    fill.alpha(),
+                )
+                faces.append((depth, pts2, col, edge))
+            for ring in rings:
+                pts2 = [(pt[0], pt[1]) for pt in ring]
+                depth = sum(pt[2] for pt in ring) / len(ring)
+                col = QColor(fill).lighter(110)
+                faces.append((depth, pts2, col, edge))
+
         def add_cone(x0, y0, z0, length_mm, radius, fill, edge, n=12) -> None:
             tip = self._project(x0 + length_mm, y0, z0, cx, cy, base_scale)
             ring = []
@@ -519,10 +594,6 @@ class ConfirmatPreview3D(QWidget):
                 )
                 faces.append((depth, pts2, col, edge))
 
-        # Панели
-        add_box(*panel_a, self._panel, self._panel_edge)
-        add_box(*panel_b, self._panel, self._panel_edge)
-
         # Отверстия: чуть темнее / контрастнее панелей (вырезы)
         hole_fill = QColor(self._bg)
         if hole_fill.lightness() > 140:
@@ -531,25 +602,127 @@ class ConfirmatPreview3D(QWidget):
             hole_fill = QColor(0x10, 0x10, 0x10, 210)
         hole_edge = QColor(self._panel_edge).darker(130)
 
-        # 1) Сквозное в пласть A: ØD1 через всю толщину t, по центру
-        add_cylinder(-t, 0.0, 0.0, t, d1 * 0.5, hole_fill, hole_edge)
-        # 2) Глухое в торец B: ØD2 от плоскости стыка вглубь, центр торца
-        add_cylinder(0.0, 0.0, 0.0, edge_depth, d2 * 0.5, hole_fill, hole_edge)
+        if isinstance(pr, EccentricParams):
+            # ── 3D-геометрия эксцентриковой стяжки ──────────────────
+            # Панель A: вертикальная стойка слева, толщина по X (x ∈ [-t, 0])
+            # Панель B: горизонтальная полка справа, толщина по Y (y ∈ [-t/2, t/2])
+            d1 = max(float(pr.d1), 0.0)
+            h1 = max(float(pr.h1), 0.0)
+            d_sh = max(float(pr.d), 0.0)
+            h_sh = max(float(pr.h), 0.0)
+            d2 = max(float(pr.d2), 0.0)
+            h2 = max(float(pr.h2), 0.0)
+            x_cam = max(float(pr.x), 0.0)
+            y_off = float(pr.y)
+            a_off = float(pr.a)
 
-        # Конфирмат: головка снаружи пласти A → стержень → конус в глухом
-        head_len = max(d1 * 0.4, 2.0)
-        tip_len = max(d2 * 1.0, 3.5)
-        # Общая длина H; часть в A = t, остальное в B
-        x_head = -t - head_len * 0.15  # головка чуть выступает из пласти
-        # Стержень идёт от головки через A и в B
-        # Длина стержня = H - head - tip, позиция от конца головки
-        total_body = max(length - head_len - tip_len, t + 6.0)
-        add_cylinder(x_head, 0.0, 0.0, head_len, d1 * 0.55, self._screw, self._screw_edge)
-        add_cylinder(x_head + head_len, 0.0, 0.0, total_body, d2 * 0.5, self._screw, self._screw_edge)
-        add_cone(
-            x_head + head_len + total_body, 0.0, 0.0,
-            tip_len, d2 * 0.5, self._screw, self._screw_edge,
-        )
+            has_face = d1 > 0.05 and h1 > 0.05
+            has_edge = d_sh > 0.05 and h_sh > 0.05
+            has_cam = d2 > 0.05 and h2 > 0.05
+
+            stand_h = max(84.0, t * 4.5)
+            stand_w = max(36.0, d2 * 2.2, d1 * 2.0)
+            shelf_len = max(
+                (h_sh + 14.0) if has_edge else 0.0,
+                (x_cam + d2 * 0.5 + 14.0) if has_cam else 0.0,
+                54.0,
+            )
+
+            panel_a = (-t, -stand_h * 0.5, -stand_w * 0.5, t, stand_h, stand_w)
+            panel_b = (0.0, -t * 0.5, -stand_w * 0.5, shelf_len, t, stand_w)
+
+            add_box(*panel_a, self._panel, self._panel_edge)
+            add_box(*panel_b, self._panel, self._panel_edge)
+
+            # Ось штока в полке B на высоте Y от нижней пласти полки (y = -t/2 + Y)
+            y_axis = -t * 0.5 + y_off
+            y_pin = y_axis - a_off
+            h1_vis = min(h1, t) if has_face else 0.0
+            h2_vis = min(h2, t) if has_cam else 0.0
+
+            # Вырезы отверстий (рисуем только активные с диаметром > 0 и глубиной > 0)
+            if has_face:
+                add_cylinder(-h1_vis, y_pin, 0.0, h1_vis, d1 * 0.5, hole_fill, hole_edge)
+            if has_edge:
+                add_cylinder(0.0, y_axis, 0.0, h_sh, d_sh * 0.5, hole_fill, hole_edge)
+            if has_cam:
+                add_cylinder_y(x_cam, -t * 0.5, 0.0, h2_vis, d2 * 0.5, hole_fill, hole_edge)
+
+            # Тело крепежа: активные элементы (шпилька в A / шток в B / чашка эксцентрика D2×H2)
+            if has_face:
+                add_cylinder(-h1_vis, y_pin, 0.0, h1_vis, d1 * 0.46, self._screw, self._screw_edge)
+            if has_edge:
+                shaft_len = min(h_sh, x_cam) if (has_cam and x_cam > 0.1) else h_sh
+                add_cylinder(0.0, y_axis, 0.0, shaft_len, d_sh * 0.46, self._screw, self._screw_edge)
+            if has_cam:
+                add_cylinder_y(
+                    x_cam,
+                    -t * 0.5,
+                    0.0,
+                    h2_vis,
+                    d2 * 0.48,
+                    self._screw,
+                    self._screw_edge,
+                )
+
+            label_line1 = (
+                f"D1={pr.d1:g}×H1={pr.h1:g} · D={pr.d:g}×H={pr.h:g}"
+                f" · D2={pr.d2:g}×H2={pr.h2:g} · X={pr.x:g} · Y={pr.y:g}"
+            )
+            if pr.a or pr.has_formula("a"):
+                label_line1 += f" · A={pr.a:g}"
+            parts_info: list[str] = [f"Плита t={t:g} мм"]
+            if has_face:
+                parts_info.append(f"пласть {h1_vis:g} мм")
+            if has_edge:
+                parts_info.append(f"торец {h_sh:g} мм")
+            if has_cam:
+                parts_info.append(f"чашка на X={x_cam:g} мм")
+            label_line2 = " · ".join(parts_info)
+        else:
+            d1 = max(float(pr.d1), 0.0)      # Ø пласть (сквозное; 0 = отключено)
+            d2 = max(float(pr.d2), 0.0)      # Ø торец (глухое; 0 = отключено)
+            length = max(float(pr.h), 0.0)   # общая длина конфирмата
+            has_face = d1 > 0.05
+            has_edge = d2 > 0.05 and length > 0.05
+
+            face_h = 56.0
+            half = face_h * 0.5
+            edge_depth = pr.edge_depth(t) if has_edge else 0.0
+
+            panel_a = (-t, -half, -half, t, face_h, face_h)
+            panel_b_len = max(edge_depth + 18.0, 40.0)
+            panel_b = (0.0, -half, -t * 0.5, panel_b_len, face_h, t)
+
+            add_box(*panel_a, self._panel, self._panel_edge)
+            add_box(*panel_b, self._panel, self._panel_edge)
+
+            if has_face:
+                add_cylinder(-t, 0.0, 0.0, t, d1 * 0.5, hole_fill, hole_edge)
+            if has_edge:
+                add_cylinder(0.0, 0.0, 0.0, edge_depth, d2 * 0.5, hole_fill, hole_edge)
+
+            if has_face and has_edge:
+                head_len = max(d1 * 0.4, 2.0)
+                tip_len = max(d2 * 1.0, 3.5)
+                x_head = -t - head_len * 0.15
+                total_body = max(length - head_len - tip_len, t + 6.0)
+                add_cylinder(x_head, 0.0, 0.0, head_len, d1 * 0.55, self._screw, self._screw_edge)
+                add_cylinder(x_head + head_len, 0.0, 0.0, total_body, d2 * 0.5, self._screw, self._screw_edge)
+                add_cone(
+                    x_head + head_len + total_body, 0.0, 0.0,
+                    tip_len, d2 * 0.5, self._screw, self._screw_edge,
+                )
+            elif has_face:
+                add_cylinder(-t, 0.0, 0.0, t, d1 * 0.46, self._screw, self._screw_edge)
+            elif has_edge:
+                add_cylinder(0.0, 0.0, 0.0, edge_depth, d2 * 0.46, self._screw, self._screw_edge)
+
+            label_line1 = f"D1={pr.d1:g} (пласть) · D2={pr.d2:g} (торец) · H={pr.h:g}"
+            if pr.h1 or pr.has_formula("h1"):
+                h1_expr = pr.formula_for("h1")
+                label_line1 += f" · H1={pr.h1:g} (={h1_expr})" if h1_expr else f" · H1={pr.h1:g}"
+            label_line2 = f"Плита t={t:g} мм · глубина в торец {edge_depth:g} мм"
 
         faces.sort(key=lambda f: f[0])
         for _depth, pts2, col, edge in faces:
@@ -559,22 +732,20 @@ class ConfirmatPreview3D(QWidget):
             p.drawPolygon(poly)
 
         # Подписи (с переносом/учётом ширины превью, чтобы не обрезались справа)
-        from PyQt6.QtCore import QRectF
-
         p.setPen(self._dim)
         font = QFont()
         font.setPointSize(8)
         p.setFont(font)
-        label = f"D1={pr.d1:g} (пласть) · D2={pr.d2:g} (торец) · H={pr.h:g}"
-        if pr.h1 or pr.has_formula("h1"):
-            h1_expr = pr.formula_for("h1")
-            label += f" · H1={pr.h1:g} (={h1_expr})" if h1_expr else f" · H1={pr.h1:g}"
-        p.drawText(QRectF(12, 8, max(40.0, w - 24), 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, label)
+        p.drawText(
+            QRectF(12, 8, max(40.0, w - 24), 18),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            label_line1,
+        )
         p.setPen(self._hint)
         p.drawText(
             QRectF(12, 26, max(40.0, w - 24), 18),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            f"Плита t={t:g} мм · глубина в торец {edge_depth:g} мм",
+            label_line2,
         )
         p.drawText(
             QRectF(12, max(44.0, h - 24), max(40.0, w - 24), 18),
@@ -622,7 +793,19 @@ class FastenerConstructorDialog(QDialog):
         for row in self._rows:
             if row.formulas:
                 recalculate_confirmat_row(row, panel_thickness=self._panel_thickness)
+
+        loaded_ecc, initial_ecc_sel = load_eccentric_rows()
+        self._eccentric_rows: list[EccentricParams] = [r.clone() for r in loaded_ecc]
+        self._saved_eccentric_rows: list[EccentricParams] = [r.clone() for r in loaded_ecc]
+        for row in self._eccentric_rows:
+            if row.formulas:
+                recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
+
         self._initial_selected_row: int = initial_sel
+        self._selected_row_by_type: dict[str, int] = {
+            "confirmat": initial_sel,
+            "minifix": initial_ecc_sel,
+        }
         self._type_buttons: dict[str, QToolButton] = {}
         self._last_error: str = ""
         self._syncing_formula_bar: bool = False
@@ -662,8 +845,7 @@ class FastenerConstructorDialog(QDialog):
         save_shortcut = QShortcut(QKeySequence.StandardKey.Save, self)
         save_shortcut.activated.connect(self._save_active_tab)
 
-        self._select_type("confirmat")
-        self._reload_table(select_row=self._initial_selected_row)
+        self._select_type("confirmat", initial=True)
         self._apply_theme(force=True)
         self._sync_formula_bar()
         self._sync_preview()
@@ -986,22 +1168,91 @@ class FastenerConstructorDialog(QDialog):
 
     # ── type selection ──────────────────────────────────────────────
 
-    def _select_type(self, type_id: str) -> None:
+    def _active_rows(self) -> list[Any]:
+        if self._current_type == "minifix":
+            return self._eccentric_rows
+        return self._rows
+
+    def _active_saved_rows(self) -> list[Any]:
+        if self._current_type == "minifix":
+            return self._saved_eccentric_rows
+        return self._saved_rows
+
+    def _active_col_to_field(self) -> dict[int, str]:
+        if self._current_type == "minifix":
+            return _ECCENTRIC_COL_TO_FIELD
+        return _COL_TO_FIELD
+
+    def _active_field_to_col(self) -> dict[str, int]:
+        if self._current_type == "minifix":
+            return _ECCENTRIC_FIELD_TO_COL
+        return _FIELD_TO_COL
+
+    def _active_field_labels(self) -> dict[str, str]:
+        if self._current_type == "minifix":
+            return ECCENTRIC_FIELD_LABELS
+        return FASTENER_FIELD_LABELS
+
+    def _active_default_field(self) -> str:
+        return "y" if self._current_type == "minifix" else "h1"
+
+    def _configure_table_for_type(self, type_id: str) -> None:
+        headers = _ECCENTRIC_HEADERS if type_id == "minifix" else _CONFIRMAT_HEADERS
+        col_map = _ECCENTRIC_COL_TO_FIELD if type_id == "minifix" else _COL_TO_FIELD
+        self.table.blockSignals(True)
+        self.table.setColumnCount(len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col in col_map:
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+            self.table.setItemDelegateForColumn(col, self._formula_delegate)
+        self.table.blockSignals(False)
+        if hasattr(self, "formula_edit"):
+            if type_id == "minifix":
+                self.formula_edit.setPlaceholderText(
+                    "Число или формула: =t / 2, =X, =H - 4, round(t * 0.5, 1)"
+                )
+            else:
+                self.formula_edit.setPlaceholderText(
+                    "Число или формула: =H - t + 4, D1 - 3, round(H*0.76, 1)"
+                )
+
+    def _select_type(self, type_id: str, *, initial: bool = False) -> None:
         if type_id not in _IMPLEMENTED_TYPES:
             return
+        if not initial and hasattr(self, "table") and self.table.rowCount() > 0:
+            cur_idx = self._current_row_index()
+            if cur_idx >= 0:
+                self._selected_row_by_type[self._current_type] = cur_idx
         self._current_type = type_id
+        self._last_error = ""
         for tid, btn in self._type_buttons.items():
             btn.setChecked(tid == type_id)
+        if hasattr(self, "scheme"):
+            self.scheme.set_fastener_type(type_id)
+        if hasattr(self, "table"):
+            self._configure_table_for_type(type_id)
+            target_row = self._selected_row_by_type.get(type_id, 0)
+            self._reload_table(select_row=target_row)
+            self._refresh_dirty_state()
+            self._sync_formula_bar()
         self._sync_preview()
 
     # ── table & formulas ────────────────────────────────────────────
 
     def _apply_row_cells(self, row_idx: int, *, is_dirty_row: bool) -> None:
         """Обновляет отображение одной строки таблицы (без генерации itemChanged)."""
-        if row_idx < 0 or row_idx >= len(self._rows):
+        rows = self._active_rows()
+        if row_idx < 0 or row_idx >= len(rows):
             return
         c = current_theme()
-        row = self._rows[row_idx]
+        row = rows[row_idx]
+        col_to_field = self._active_col_to_field()
+        field_labels = self._active_field_labels()
+        formula_hint = "=t / 2" if self._current_type == "minifix" else "=H - t + 4"
+
         num = self.table.item(row_idx, 0)
         if num is None:
             num = QTableWidgetItem()
@@ -1026,7 +1277,7 @@ class FastenerConstructorDialog(QDialog):
         if name_it.text() != row.name:
             name_it.setText(row.name)
 
-        for col, fld in _COL_TO_FIELD.items():
+        for col, fld in col_to_field.items():
             val = float(getattr(row, fld))
             expr = row.formula_for(fld)
             it = self.table.item(row_idx, col)
@@ -1045,40 +1296,58 @@ class FastenerConstructorDialog(QDialog):
             else:
                 it.setFont(fnt)
                 it.setData(Qt.ItemDataRole.ForegroundRole, None)
-                it.setToolTip(f"{FASTENER_FIELD_LABELS[fld]} = {val:g} мм (можно ввести формулу, например =H - t + 4)")
+                it.setToolTip(
+                    f"{field_labels[fld]} = {val:g} мм (можно ввести формулу, например {formula_hint})"
+                )
 
     def _reload_table(self, select_row: int = 0) -> None:
+        rows = self._active_rows()
+        saved_rows = self._active_saved_rows()
+        col_to_field = self._active_col_to_field()
+        field_to_col = self._active_field_to_col()
         self.table.blockSignals(True)
-        self.table.setRowCount(len(self._rows))
+        self.table.setRowCount(len(rows))
         _is_dirty, dirty_indices = compute_rows_dirty_state(
-            self._rows, self._saved_rows, panel_thickness=self._panel_thickness
+            rows, saved_rows, panel_thickness=self._panel_thickness
         )
-        for i in range(len(self._rows)):
+        for i in range(len(rows)):
             self._apply_row_cells(i, is_dirty_row=(i in dirty_indices))
         self.table.blockSignals(False)
-        if self._rows:
-            target = max(0, min(int(select_row), len(self._rows) - 1))
+        if rows:
+            target = max(0, min(int(select_row), len(rows) - 1))
             self.table.selectRow(target)
-            if self.table.currentColumn() not in _COL_TO_FIELD:
-                self.table.setCurrentCell(target, _FIELD_TO_COL["h1"])
+            if self.table.currentColumn() not in col_to_field:
+                self.table.setCurrentCell(target, field_to_col[self._active_default_field()])
+            self._selected_row_by_type[self._current_type] = target
 
     def _current_row_index(self) -> int:
+        rows = self._active_rows()
         sel = self.table.selectionModel().selectedRows()
         if sel:
-            return sel[0].row()
+            idx = sel[0].row()
+            if 0 <= idx < len(rows):
+                return idx
         cur = self.table.currentRow()
-        if 0 <= cur < len(self._rows):
+        if 0 <= cur < len(rows):
             return cur
-        return 0 if self._rows else -1
+        return 0 if rows else -1
 
     def _active_formula_field(self) -> str:
         col = self.table.currentColumn()
-        return _COL_TO_FIELD.get(col, "h1")
+        return self._active_col_to_field().get(col, self._active_default_field())
 
-    def _refresh_dirty_state(self) -> None:
-        is_dirty, dirty_indices = compute_rows_dirty_state(
+    def _all_parametric_dirty_state(self) -> tuple[bool, set[int]]:
+        conf_dirty, conf_idx = compute_rows_dirty_state(
             self._rows, self._saved_rows, panel_thickness=self._panel_thickness
         )
+        ecc_dirty, ecc_idx = compute_rows_dirty_state(
+            self._eccentric_rows, self._saved_eccentric_rows, panel_thickness=self._panel_thickness
+        )
+        active_indices = ecc_idx if self._current_type == "minifix" else conf_idx
+        return (conf_dirty or ecc_dirty), active_indices
+
+    def _refresh_dirty_state(self) -> None:
+        is_dirty, dirty_indices = self._all_parametric_dirty_state()
         schemes_dirty = (
             self.joint_schemes_tab.is_dirty() if hasattr(self, "joint_schemes_tab") else False
         )
@@ -1086,8 +1355,9 @@ class FastenerConstructorDialog(QDialog):
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(is_dirty)
             self.btn_save.setText("Сохранить *" if is_dirty else "Сохранить")
+        rows = self._active_rows()
         self.table.blockSignals(True)
-        for i in range(min(len(self._rows), self.table.rowCount())):
+        for i in range(min(len(rows), self.table.rowCount())):
             self._apply_row_cells(i, is_dirty_row=(i in dirty_indices))
         self.table.blockSignals(False)
         self._update_status_line(is_dirty)
@@ -1100,35 +1370,49 @@ class FastenerConstructorDialog(QDialog):
             self.status_label.setText(self._last_error)
             self.status_label.setStyleSheet(f"color: {c.error}; font-size: 11px;")
             return
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if 0 <= idx < len(self._rows):
-            warnings = validate_confirmat_row(self._rows[idx], panel_thickness=self._panel_thickness)
+        if 0 <= idx < len(rows):
+            if self._current_type == "minifix":
+                warnings = validate_eccentric_row(rows[idx], panel_thickness=self._panel_thickness)
+            else:
+                warnings = validate_confirmat_row(rows[idx], panel_thickness=self._panel_thickness)
             if warnings:
                 prefix = "Не сохранено (*) · " if is_dirty else ""
                 self.status_label.setText(prefix + "; ".join(warnings))
                 self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
                 return
+        vars_hint = (
+            "D1, H1, D, H, D2, H2, X, Y, A, t"
+            if self._current_type == "minifix"
+            else "D1, D2, H, H1, t"
+        )
+        example_hint = (
+            "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)"
+            if self._current_type == "minifix"
+            else "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
+        )
         if is_dirty:
             self.status_label.setText(
-                "Есть несохранённые изменения (*) · Ctrl+S или OK для сохранения · Формулы: D1, D2, H, H1, t"
+                f"Есть несохранённые изменения (*) · Ctrl+S или OK для сохранения · Формулы: {vars_hint}"
             )
             self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
         else:
-            self.status_label.setText(
-                "Сохранено · В ячейках D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
-            )
+            self.status_label.setText(f"Сохранено · В ячейках {example_hint}")
             self.status_label.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
 
     def _sync_formula_bar(self) -> None:
         if not hasattr(self, "formula_edit"):
             return
+        rows = self._active_rows()
         idx = self._current_row_index()
         fld = self._active_formula_field()
-        self.fx_tag.setText(f"fx  {FASTENER_FIELD_LABELS[fld]}:")
+        labels = self._active_field_labels()
+        self.fx_tag.setText(f"fx  {labels[fld]}:")
         self._syncing_formula_bar = True
         try:
-            if 0 <= idx < len(self._rows):
-                row = self._rows[idx]
+            if 0 <= idx < len(rows):
+                row = rows[idx]
                 expr = row.formula_for(fld)
                 if expr:
                     self.formula_edit.setText(f"={expr}")
@@ -1145,11 +1429,12 @@ class FastenerConstructorDialog(QDialog):
 
     def _on_selection_changed(self) -> None:
         self._last_error = ""
+        idx = self._current_row_index()
+        if idx >= 0:
+            self._selected_row_by_type[self._current_type] = idx
         self._sync_formula_bar()
         self._sync_preview()
-        is_dirty, _ = compute_rows_dirty_state(
-            self._rows, self._saved_rows, panel_thickness=self._panel_thickness
-        )
+        is_dirty, _ = self._all_parametric_dirty_state()
         self._update_status_line(is_dirty)
 
     def _on_current_cell_changed(self, _row: int, _col: int, _prev_r: int, _prev_c: int) -> None:
@@ -1160,6 +1445,9 @@ class FastenerConstructorDialog(QDialog):
         for row in self._rows:
             if row.formulas:
                 recalculate_confirmat_row(row, panel_thickness=self._panel_thickness)
+        for row in self._eccentric_rows:
+            if row.formulas:
+                recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
         self._refresh_dirty_state()
         self._sync_formula_bar()
         self._sync_preview()
@@ -1167,54 +1455,95 @@ class FastenerConstructorDialog(QDialog):
     def _apply_formula_bar(self) -> None:
         if self._syncing_formula_bar:
             return
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if idx < 0 or idx >= len(self._rows):
+        if idx < 0 or idx >= len(rows):
             return
         fld = self._active_formula_field()
-        ok, err = apply_fastener_cell_input(
-            self._rows[idx],
-            fld,
-            self.formula_edit.text(),
-            panel_thickness=self._panel_thickness,
-        )
+        if self._current_type == "minifix":
+            ok, err = apply_eccentric_cell_input(
+                rows[idx],
+                fld,
+                self.formula_edit.text(),
+                panel_thickness=self._panel_thickness,
+            )
+        else:
+            ok, err = apply_fastener_cell_input(
+                rows[idx],
+                fld,
+                self.formula_edit.text(),
+                panel_thickness=self._panel_thickness,
+            )
         self._last_error = "" if ok else err
         self._refresh_dirty_state()
         self._sync_formula_bar()
         self._sync_preview()
 
     def _save_rows(self) -> None:
-        save_confirmat_rows(self._rows, self._current_row_index())
+        cur_idx = self._current_row_index()
+        if cur_idx >= 0:
+            self._selected_row_by_type[self._current_type] = cur_idx
+        save_confirmat_rows(self._rows, self._selected_row_by_type.get("confirmat", 0))
+        save_eccentric_rows(self._eccentric_rows, self._selected_row_by_type.get("minifix", 0))
         self._saved_rows = [r.clone() for r in self._rows]
+        self._saved_eccentric_rows = [r.clone() for r in self._eccentric_rows]
         self._last_error = ""
         self._refresh_dirty_state()
 
     def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
+        rows = self._active_rows()
+        col_to_field = self._active_col_to_field()
         r = item.row()
         c = item.column()
-        if r < 0 or r >= len(self._rows):
+        if r < 0 or r >= len(rows):
             return
-        row = self._rows[r]
+        row = rows[r]
         text = item.text().strip()
         if c == 1:
             row.name = text or row.name
             self._last_error = ""
-        elif c in _COL_TO_FIELD:
-            fld = _COL_TO_FIELD[c]
-            ok, err = apply_fastener_cell_input(
-                row,
-                fld,
-                text,
-                panel_thickness=self._panel_thickness,
-            )
+        elif c in col_to_field:
+            fld = col_to_field[c]
+            if self._current_type == "minifix":
+                ok, err = apply_eccentric_cell_input(
+                    row,
+                    fld,
+                    text,
+                    panel_thickness=self._panel_thickness,
+                )
+            else:
+                ok, err = apply_fastener_cell_input(
+                    row,
+                    fld,
+                    text,
+                    panel_thickness=self._panel_thickness,
+                )
             self._last_error = "" if ok else err
         self._refresh_dirty_state()
         self._sync_formula_bar()
         self._sync_preview()
 
     def _add_row(self) -> None:
-        n = len(self._rows) + 1
-        self._rows.append(ConfirmatParams(f"Конфирмат {n}", 8.0, 5.0, 50.0, 0.0))
-        new_idx = len(self._rows) - 1
+        rows = self._active_rows()
+        n = len(rows) + 1
+        if self._current_type == "minifix":
+            rows.append(
+                EccentricParams(
+                    name=f"Стяжка эксцентриковая {n}",
+                    d1=5.0,
+                    h1=13.0,
+                    d=8.0,
+                    h=34.0,
+                    d2=15.0,
+                    h2=13.0,
+                    x=34.0,
+                    y=8.0,
+                    a=0.0,
+                )
+            )
+        else:
+            rows.append(ConfirmatParams(f"Конфирмат {n}", 8.0, 5.0, 50.0, 0.0))
+        new_idx = len(rows) - 1
         self._last_error = ""
         self._reload_table(select_row=new_idx)
         self._refresh_dirty_state()
@@ -1222,13 +1551,14 @@ class FastenerConstructorDialog(QDialog):
         self._sync_preview()
 
     def _delete_row(self) -> None:
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if idx < 0 or not self._rows:
+        if idx < 0 or not rows:
             return
-        if len(self._rows) <= 1:
+        if len(rows) <= 1:
             return  # минимум одна строка
-        del self._rows[idx]
-        new_idx = min(idx, len(self._rows) - 1)
+        del rows[idx]
+        new_idx = min(idx, len(rows) - 1)
         self._last_error = ""
         self._reload_table(select_row=new_idx)
         self._refresh_dirty_state()
@@ -1236,13 +1566,14 @@ class FastenerConstructorDialog(QDialog):
         self._sync_preview()
 
     def _copy_row(self) -> None:
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if idx < 0:
+        if idx < 0 or idx >= len(rows):
             return
-        src = self._rows[idx]
+        src = rows[idx]
         clone = src.clone()
         clone.name = f"{src.name} (копия)"
-        self._rows.insert(idx + 1, clone)
+        rows.insert(idx + 1, clone)
         self._last_error = ""
         self._reload_table(select_row=idx + 1)
         self._refresh_dirty_state()
@@ -1250,13 +1581,15 @@ class FastenerConstructorDialog(QDialog):
         self._sync_preview()
 
     def _sync_preview(self) -> None:
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if 0 <= idx < len(self._rows):
-            self.preview.set_params(self._rows[idx], panel_thickness=self._panel_thickness)
+        if 0 <= idx < len(rows):
+            self.preview.set_params(rows[idx], panel_thickness=self._panel_thickness)
 
     def _collect_constructor_fastener_dicts(self) -> list[dict[str, Any]]:
         return list_constructor_fasteners(
             confirmat_rows=self._rows,
+            eccentric_rows=self._eccentric_rows,
             panel_thickness=self._panel_thickness,
         )
 
@@ -1314,9 +1647,10 @@ class FastenerConstructorDialog(QDialog):
         self.accept()
 
     def selected_fastener(self) -> dict[str, Any] | None:
+        rows = self._active_rows()
         idx = self._current_row_index()
-        if idx < 0 or idx >= len(self._rows):
+        if idx < 0 or idx >= len(rows):
             return None
-        return self._rows[idx].to_selected_fastener_dict(panel_thickness=self._panel_thickness)
+        return rows[idx].to_selected_fastener_dict(panel_thickness=self._panel_thickness)
 
 
