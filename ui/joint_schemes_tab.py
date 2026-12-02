@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QSizePolicy,
     QAbstractItemView,
     QCheckBox,
     QComboBox,
@@ -106,10 +107,16 @@ def _collect_available_fasteners(
         name = str(raw.get("name") or f"Крепёж {idx}").strip()
         fid = str(raw.get("fastener_id") or f"ctor_conf_{idx}").strip()
         source = str(raw.get("type_label") or raw.get("source") or "Параметрическая").strip()
-        d1 = float(raw.get("drill_face_diameter", raw.get("d1", raw.get("diameter", 8.0))) or 8.0)
+        d1_raw = raw.get("drill_face_diameter", raw.get("d1", raw.get("diameter", 8.0)))
+        d1 = max(0.0, float(8.0 if d1_raw is None else d1_raw))
         h1_face = raw.get("drill_face_depth")
-        d_edge = float(raw.get("drill_edge_diameter", raw.get("d", raw.get("d2", 5.0))) or 5.0)
-        h_edge = float(raw.get("drill_edge_depth", raw.get("depth", 38.0)) or 38.0)
+        d_edge_raw = raw.get("drill_edge_diameter", raw.get("d", raw.get("d2", 5.0)))
+        d_edge = max(0.0, float(5.0 if d_edge_raw is None else d_edge_raw))
+        h_edge_raw = raw.get("drill_edge_depth", raw.get("depth", 38.0))
+        h_edge = max(0.0, float(38.0 if h_edge_raw is None else h_edge_raw))
+        h_butt = raw.get("drill_butt_depth")
+        eff_dia = float(raw.get("diameter", d1) or d1 or d_edge or 8.0)
+        eff_dep = float(raw.get("depth", h_edge) or h_edge or 0.0)
         cam_d = raw.get("cam_diameter")
         cam_h = raw.get("cam_depth")
         cam_x = raw.get("cam_offset_x")
@@ -119,12 +126,13 @@ def _collect_available_fasteners(
             fastener_id=fid,
             name=name,
             article="",
-            diameter=d1,
-            depth=h_edge,
+            diameter=eff_dia,
+            depth=eff_dep,
             drill_face_diameter=d1,
             drill_face_depth=h1_face,
             drill_edge_diameter=d_edge,
             drill_edge_depth=h_edge,
+            drill_butt_depth=h_butt,
             cam_diameter=cam_d,
             cam_depth=cam_h,
             cam_offset_x=cam_x,
@@ -140,6 +148,10 @@ def _collect_available_fasteners(
                 h2_s = f"{float(cam_h):g}" if cam_h is not None else "0"
                 x_s = f"{float(cam_x):g}" if cam_x is not None else "0"
                 params = f"D1={d1:g}×{h1_s} / D={d_edge:g}×{h_edge:g} / D2={d2_s}×{h2_s} / X={x_s} мм"
+            elif ftype == "dowel" or fid.startswith("ctor_dowel_"):
+                h_tot = float(raw.get("h", (float(h_butt) * 2.0) if h_butt is not None else 0.0) or 0.0)
+                h1_s = f"{float(h1_face):g}" if h1_face is not None else "0"
+                params = f"D={d1:g} / H={h_tot:g} / H1={h1_s} / H2={h_edge:g} мм"
             else:
                 params = f"D1={d1:g} / D2={d_edge:g} / H1={h_edge:g} мм"
             items.append((source, ref, params))
@@ -480,15 +492,17 @@ class JointSchemesTab(QWidget):
         self._splitter.addWidget(self._build_right_pane())
         self._splitter.setStretchFactor(0, 0)
         self._splitter.setStretchFactor(1, 1)
-        self._splitter.setSizes([260, 720])
+        # Пропорции под комфортную ширину редактора; итог подгоняется родителем
+        self._splitter.setSizes([250, 780])
 
         outer.addWidget(self._splitter, 1)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def _build_left_pane(self) -> QWidget:
         self._left_pane = QFrame()
         self._left_pane.setObjectName("jointSchemesLeftPane")
-        self._left_pane.setMinimumWidth(220)
-        self._left_pane.setMaximumWidth(360)
+        self._left_pane.setMinimumWidth(200)
+        self._left_pane.setMaximumWidth(320)
 
         lay = QVBoxLayout(self._left_pane)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -571,6 +585,10 @@ class JointSchemesTab(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setMinimumHeight(280)
+        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self._editor_container = QWidget()
         editor_cols = QHBoxLayout(self._editor_container)
@@ -588,12 +606,21 @@ class JointSchemesTab(QWidget):
         form.setHorizontalSpacing(10)
         form.setVerticalSpacing(8)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        def _form_label(text: str) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            lbl.setMinimumWidth(140)
+            lbl.setMaximumWidth(240)
+            return lbl
 
         # 1. Наименование схемы
         self.edit_name = QLineEdit()
         self.edit_name.setPlaceholderText("Например: Конфирмат 16 мм., (симетр.-50 мм.)")
         self.edit_name.textChanged.connect(self._on_editor_changed)
-        form.addRow("Наименование схемы:", self.edit_name)
+        form.addRow(_form_label("Наименование схемы:"), self.edit_name)
 
         # 2. Основная фурнитура + чекбокс «Сохранять модель фурнитуры в параметрах схемы»
         main_row = QHBoxLayout()
@@ -609,7 +636,7 @@ class JointSchemesTab(QWidget):
         self.btn_pick_main.clicked.connect(self._pick_main_fastener)
         main_row.addWidget(self.edit_main_fastener, 1)
         main_row.addWidget(self.btn_pick_main)
-        form.addRow("Основная фурнитура:", main_row)
+        form.addRow(_form_label("Основная фурнитура:"), main_row)
 
         self.chk_save_model = QCheckBox("Сохранять модель фурнитуры в параметрах схемы")
         self.chk_save_model.toggled.connect(self._on_editor_changed)
@@ -635,14 +662,14 @@ class JointSchemesTab(QWidget):
         aux_row.addWidget(self.edit_aux_fastener, 1)
         aux_row.addWidget(self.btn_pick_aux)
         aux_row.addWidget(self.btn_clear_aux)
-        form.addRow("Дополнительная фурнитура:", aux_row)
+        form.addRow(_form_label("Дополнительная фурнитура:"), aux_row)
 
         # 4. Тип схемы
         self.combo_scheme_type = QComboBox()
         for key in SCHEME_TYPE_ORDER:
             self.combo_scheme_type.addItem(SCHEME_TYPE_LABELS[key], key)
         self.combo_scheme_type.currentIndexChanged.connect(self._on_editor_changed)
-        form.addRow("Тип схемы:", self.combo_scheme_type)
+        form.addRow(_form_label("Тип схемы:"), self.combo_scheme_type)
 
         # 5. Фиксированный отступ от краев + В % от длины стыка
         off_row = QHBoxLayout()
@@ -662,7 +689,7 @@ class JointSchemesTab(QWidget):
         off_row.addWidget(self.spin_edge_offset)
         off_row.addWidget(self.chk_edge_percent)
         off_row.addStretch(1)
-        form.addRow("Фиксированный отступ от краев:", off_row)
+        form.addRow(_form_label("Фиксированный отступ от краев:"), off_row)
 
         # 6. Фиксировать отступ
         self.chk_fix_offset = QCheckBox("Фиксировать отступ")
@@ -680,7 +707,7 @@ class JointSchemesTab(QWidget):
             "Кратность шага между соседними основными крепежами (0 — без кратности, например 32 мм)"
         )
         self.spin_step_multiple.valueChanged.connect(self._on_editor_changed)
-        form.addRow("Кратность шага основной фурнитуры:", self.spin_step_multiple)
+        form.addRow(_form_label("Кратность шага основной фурнитуры:"), self.spin_step_multiple)
 
         # 7. Динамический блок дополнительной фурнитуры (виден только если выбрана доп. фурнитура)
         self._aux_settings_box = QWidget()
@@ -699,7 +726,7 @@ class JointSchemesTab(QWidget):
             "Смещение дополнительной фурнитуры от основной к центру стыка (мм)"
         )
         self.spin_aux_offset.valueChanged.connect(self._on_editor_changed)
-        aux_form.addRow("Смещение дополнительной фурнитуры от основной:", self.spin_aux_offset)
+        aux_form.addRow(_form_label("Смещение доп. фурнитуры от основной:"), self.spin_aux_offset)
 
         self.chk_aux_sym_pair = QCheckBox("1-2 дополнительной фурнитуры симметрично")
         self.chk_aux_sym_pair.setToolTip(
@@ -721,7 +748,7 @@ class JointSchemesTab(QWidget):
         self.spin_min_length.setSuffix(" мм")
         self.spin_min_length.setMinimumWidth(110)
         self.spin_min_length.valueChanged.connect(self._on_editor_changed)
-        min_form.addRow("Минимальная длина стыка для установки:", self.spin_min_length)
+        min_form.addRow(_form_label("Мин. длина стыка для установки:"), self.spin_min_length)
 
         self.spin_min_width = QDoubleSpinBox()
         self.spin_min_width.setRange(0.0, 500.0)
@@ -730,7 +757,7 @@ class JointSchemesTab(QWidget):
         self.spin_min_width.setSuffix(" мм")
         self.spin_min_width.setMinimumWidth(110)
         self.spin_min_width.valueChanged.connect(self._on_editor_changed)
-        min_form.addRow("Минимальная ширина стыка для установки:", self.spin_min_width)
+        min_form.addRow(_form_label("Мин. ширина стыка для установки:"), self.spin_min_width)
 
         form_v.addLayout(form)
         form_v.addWidget(self._aux_settings_box)
@@ -741,8 +768,8 @@ class JointSchemesTab(QWidget):
 
         # ── Правая подколонка: таблица «Количество основной фурнитуры на длину стыка» ──
         rules_box = QWidget()
-        rules_box.setMinimumWidth(190)
-        rules_box.setMaximumWidth(250)
+        rules_box.setMinimumWidth(170)
+        rules_box.setMaximumWidth(260)
         rules_v = QVBoxLayout(rules_box)
         rules_v.setContentsMargins(0, 0, 0, 0)
         rules_v.setSpacing(6)
@@ -800,12 +827,110 @@ class JointSchemesTab(QWidget):
     def refresh_theme(self) -> None:
         """Обновляет цвета и SVG-иконки под текущую тему приложения (light / dark)."""
         c = current_theme()
+        is_dark = c.name == "dark"
+        input_border = "#454545" if is_dark else c.border
 
         self._left_pane.setStyleSheet(
-            f"QFrame#jointSchemesLeftPane {{ background: {c.bg_panel}; border-right: 1px solid {c.border}; }}"
+            f"""
+            QFrame#jointSchemesLeftPane {{
+                background: {c.bg_alt};
+                border-right: 1px solid {c.border};
+            }}
+            QFrame#jointSchemesLeftPane QTreeWidget {{
+                background-color: {c.bg_input};
+                color: {c.text};
+                border: 1px solid {input_border};
+                border-radius: 3px;
+                outline: none;
+            }}
+            QFrame#jointSchemesLeftPane QTreeWidget::item:selected {{
+                background-color: {c.select_bg};
+                color: {c.select_fg};
+            }}
+            QFrame#jointSchemesLeftPane QLineEdit {{
+                background-color: {c.bg_input};
+                color: {c.text};
+                border: 1px solid {input_border};
+                border-radius: 3px;
+                padding: 3px 6px;
+            }}
+            QFrame#jointSchemesLeftPane QPushButton {{
+                background-color: {c.bg_panel};
+                color: {c.text};
+                border: 1px solid {input_border};
+                border-radius: 3px;
+                padding: 3px 6px;
+            }}
+            QFrame#jointSchemesLeftPane QPushButton:hover {{
+                background-color: {c.bg_input};
+                border-color: {c.accent};
+            }}
+            """
         )
         self._tree_title.setStyleSheet(f"color: {c.text_title}; font-weight: 600;")
-        self._rules_title.setStyleSheet(f"color: {c.text_title}; font-weight: 600;")
+        self._rules_title.setStyleSheet(f"color: {c.text_dim}; font-weight: 600;")
+
+        # Редактор справа: поля и таблица правил в общем стиле
+        if hasattr(self, "_right_pane"):
+            self._right_pane.setStyleSheet(
+                f"""
+                QLineEdit, QComboBox, QDoubleSpinBox {{
+                    background-color: {c.bg_input};
+                    color: {c.text};
+                    border: 1px solid {input_border};
+                    border-radius: 3px;
+                    padding: 3px 6px;
+                }}
+                QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus {{
+                    border: 1px solid {c.accent};
+                }}
+                QTableWidget {{
+                    background-color: {c.bg_input};
+                    alternate-background-color: {c.bg if is_dark else c.bg_panel};
+                    color: {c.text};
+                    border: 1px solid {input_border};
+                    border-radius: 3px;
+                    gridline-color: {c.border};
+                    outline: none;
+                }}
+                QTableWidget::item:selected {{
+                    background-color: {c.select_bg};
+                    color: {c.select_fg};
+                }}
+                QHeaderView::section {{
+                    background-color: {c.bg_alt};
+                    color: {c.text};
+                    border: none;
+                    border-right: 1px solid {c.border};
+                    border-bottom: 1px solid {c.border};
+                    padding: 3px 6px;
+                }}
+                QToolButton {{
+                    background-color: {c.bg_panel};
+                    border: 1px solid {input_border};
+                    border-radius: 3px;
+                }}
+                QToolButton:hover {{
+                    background-color: {c.bg_input};
+                    border-color: {c.accent};
+                }}
+                QPushButton {{
+                    background-color: {c.bg_panel};
+                    color: {c.text};
+                    border: 1px solid {input_border};
+                    border-radius: 3px;
+                    padding: 4px 10px;
+                }}
+                QPushButton:hover {{
+                    background-color: {c.bg_input};
+                    border-color: {c.accent};
+                }}
+                QCheckBox {{
+                    color: {c.text};
+                    spacing: 6px;
+                }}
+                """
+            )
 
         self.btn_add_group.setIcon(render_svg_icon("action_add.svg", c.text, size=14))
         self.btn_add_subgroup.setIcon(render_svg_icon("action_subgroup.svg", c.text, size=14))

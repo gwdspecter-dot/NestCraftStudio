@@ -8,7 +8,7 @@
   │ ки │  таблица параметров │                  │
   │    │  [+] [×] [копия]    │                  │
   └────┴─────────────────────┴──────────────────┘
-Пока реализованы типы «Конфирмат» и «Эксцентриковая стяжка»; остальные кнопки-заглушки.
+Пока реализованы типы «Конфирмат», «Эксцентриковая стяжка» и «Шкант»; остальные кнопки-заглушки.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QBrush, QFo
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -44,9 +45,12 @@ from PyQt6.QtWidgets import (
 
 from core.fastener_constructor import (
     ConfirmatParams,
+    DOWEL_FIELD_LABELS,
+    DowelParams,
     ECCENTRIC_FIELD_LABELS,
     EccentricParams,
     FASTENER_FIELD_LABELS,
+    apply_dowel_cell_input,
     apply_eccentric_cell_input,
     apply_fastener_cell_input,
     compute_rows_dirty_state,
@@ -54,12 +58,16 @@ from core.fastener_constructor import (
     format_row_number_label,
     list_constructor_fasteners,
     load_confirmat_rows,
+    load_dowel_rows,
     load_eccentric_rows,
     recalculate_confirmat_row,
+    recalculate_dowel_row,
     recalculate_eccentric_row,
     save_confirmat_rows,
+    save_dowel_rows,
     save_eccentric_rows,
     validate_confirmat_row,
+    validate_dowel_row,
     validate_eccentric_row,
 )
 from core.joint_schemes import JointScheme
@@ -104,6 +112,17 @@ _ECCENTRIC_HEADERS: list[str] = [
     "A",
 ]
 
+# Колонки «Шкант»: все поля кроме «Цвет», отсортированы по аналогии с конфирматом
+_DOWEL_COL_TO_FIELD: dict[int, str] = {
+    2: "d",
+    3: "h",
+    4: "h1",
+    5: "h2",
+    6: "y",
+}
+_DOWEL_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _DOWEL_COL_TO_FIELD.items()}
+_DOWEL_HEADERS: list[str] = ["№", "Наименование", "D", "H", "H1", "H2", "Y"]
+
 _FORMULA_ROLE = Qt.ItemDataRole.UserRole + 1
 
 _ICONS = Path(__file__).resolve().parent / "icons" / "fasteners"
@@ -111,6 +130,7 @@ _ICONS = Path(__file__).resolve().parent / "icons" / "fasteners"
 _SCHEME_FILES_BY_TYPE: dict[str, tuple[str, ...]] = {
     "confirmat": ("group.svg", "group2.svg"),
     "minifix": ("minifix_scheme1.svg", "minifix_scheme2.svg"),
+    "dowel": ("dowel_scheme1.svg", "dowel_scheme2.svg"),
 }
 
 # Типы в левой панели (порядок = как в макете)
@@ -126,7 +146,7 @@ _TYPE_BUTTONS: list[tuple[str, str, str]] = [
 ]
 
 # Реализованные типы
-_IMPLEMENTED_TYPES = {"confirmat", "minifix"}
+_IMPLEMENTED_TYPES = {"confirmat", "minifix", "dowel"}
 
 
 
@@ -220,12 +240,12 @@ def _themed_fastener_icon(svg_path: Path, size: int = 48) -> QIcon:
 
 
 class _SchemeWidget(QWidget):
-    """Некликабельные схемы с размерными линиями (SVG конфирмата или эксцентрика)."""
+    """Некликабельные схемы с размерными линиями (SVG конфирмата, эксцентрика или шканта)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumHeight(160)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMinimumHeight(180)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._fastener_type: str = "confirmat"
         self._renderers: list[QSvgRenderer] = []
         self._theme_name: str = ""
@@ -304,7 +324,7 @@ class ConfirmatPreview3D(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip("ЛКМ — вращать · колесо — масштаб · двойной клик — сброс")
 
-        self._params: ConfirmatParams | EccentricParams = ConfirmatParams()
+        self._params: ConfirmatParams | EccentricParams | DowelParams = ConfirmatParams()
         self._panel_thickness = 16.0
         # Камера: углы в градусах, zoom
         self._yaw = 35.0
@@ -316,7 +336,7 @@ class ConfirmatPreview3D(QWidget):
 
     def set_params(
         self,
-        p: ConfirmatParams | EccentricParams,
+        p: ConfirmatParams | EccentricParams | DowelParams,
         *,
         panel_thickness: float | None = None,
     ) -> None:
@@ -331,23 +351,24 @@ class ConfirmatPreview3D(QWidget):
         self.update()
 
     def _apply_theme_colors(self) -> None:
-        """Фон и цвета модели под текущую тему (не всегда тёмный viewport)."""
+        """Фон и цвета модели под текущую тему — приглушённый зелёный, без «кислоты»."""
         c = current_theme()
         self._theme_name = c.name
         if c.name == "dark":
             self._bg = QColor(c.bg_alt)
-            self._panel = QColor(0x4A, 0xD0, 0x6E, 150)
-            self._panel_edge = QColor(0x3A, 0xB0, 0x58)
-            self._screw = QColor(0x6A, 0xE0, 0x8A)
-            self._screw_edge = QColor(0x2E, 0x9E, 0x4F)
+            # Приглушённый success/heading, без неонового #4AD06E
+            self._panel = QColor(0x3D, 0x8F, 0x6A, 160)
+            self._panel_edge = QColor(0x2F, 0x6E, 0x52)
+            self._screw = QColor(0x5A, 0xA8, 0x7A)
+            self._screw_edge = QColor(0x3A, 0x7A, 0x58)
             self._dim = QColor(c.text)
             self._hint = QColor(c.text_dim)
         else:
-            self._bg = QColor(c.bg_panel)  # светлая панель
-            self._panel = QColor(0x22, 0xA0, 0x55, 160)
-            self._panel_edge = QColor(0x16, 0x7A, 0x3F)
-            self._screw = QColor(0x18, 0x90, 0x4E)
-            self._screw_edge = QColor(0x0F, 0x6B, 0x38)
+            self._bg = QColor(c.bg_panel)
+            self._panel = QColor(0x3A, 0x8A, 0x5C, 150)
+            self._panel_edge = QColor(0x2A, 0x6A, 0x48)
+            self._screw = QColor(0x2E, 0x7A, 0x52)
+            self._screw_edge = QColor(0x1E, 0x5A, 0x3C)
             self._dim = QColor(c.text)
             self._hint = QColor(c.text_dim)
 
@@ -679,6 +700,54 @@ class ConfirmatPreview3D(QWidget):
             if has_cam:
                 parts_info.append(f"чашка на X={x_cam:g} мм")
             label_line2 = " · ".join(parts_info)
+        elif isinstance(pr, DowelParams):
+            # ── 3D-геометрия шканта (стойка + полка + цилиндрический шкант со швом на x=0) ─
+            d_dia = max(float(pr.d), 0.0)
+            h_tot = max(float(pr.h), 0.0)
+            h1 = max(float(pr.h1), 0.0)
+            h2 = max(float(pr.h2), 0.0)
+            y_off = float(pr.y)
+
+            has_face = d_dia > 0.05 and h1 > 0.05
+            has_edge = d_dia > 0.05 and h2 > 0.05
+
+            stand_h = max(84.0, t * 4.5)
+            stand_w = max(36.0, d_dia * 3.5)
+            shelf_len = max((h2 + 16.0) if has_edge else 0.0, 54.0)
+
+            panel_a = (-t, -stand_h * 0.5, -stand_w * 0.5, t, stand_h, stand_w)
+            panel_b = (0.0, -t * 0.5, -stand_w * 0.5, shelf_len, t, stand_w)
+
+            add_box(*panel_a, self._panel, self._panel_edge)
+            add_box(*panel_b, self._panel, self._panel_edge)
+
+            y_axis = -t * 0.5 + y_off
+            h1_vis = min(h1, t) if has_face else 0.0
+            h2_vis = h2 if has_edge else 0.0
+
+            # Вырезы отверстий в пласти (H1) и в торце (H2)
+            if has_face:
+                add_cylinder(-h1_vis, y_axis, 0.0, h1_vis, d_dia * 0.5, hole_fill, hole_edge)
+            if has_edge:
+                add_cylinder(0.0, y_axis, 0.0, h2_vis, d_dia * 0.5, hole_fill, hole_edge)
+
+            # Тело шканта — два стыкующихся цилиндра со швом на плоскости x=0
+            if has_face:
+                add_cylinder(-h1_vis, y_axis, 0.0, h1_vis, d_dia * 0.47, self._screw, self._screw_edge)
+            if has_edge:
+                add_cylinder(0.0, y_axis, 0.0, h2_vis, d_dia * 0.47, self._screw, self._screw_edge)
+
+            label_line1 = (
+                f"D={pr.d:g} · H={pr.h:g} · H1={pr.h1:g} · H2={pr.h2:g} · Y={pr.y:g}"
+            )
+            parts_info_d: list[str] = [f"Плита t={t:g} мм"]
+            if has_face:
+                parts_info_d.append(f"пласть {h1_vis:g} мм")
+            if has_edge:
+                parts_info_d.append(f"торец {h2_vis:g} мм")
+            if h_tot > 0.05:
+                parts_info_d.append(f"торец-торец 0,5 H={0.5 * h_tot:g} мм")
+            label_line2 = " · ".join(parts_info_d)
         else:
             d1 = max(float(pr.d1), 0.0)      # Ø пласть (сквозное; 0 = отключено)
             d2 = max(float(pr.d2), 0.0)      # Ø торец (глухое; 0 = отключено)
@@ -782,8 +851,11 @@ class FastenerConstructorDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_BASE_DIALOG_TITLE)
-        self.setMinimumSize(940, 580)
-        self.resize(1020, 640)
+        # Комфортный стартовый размер: таблица + схемы + 3D и вкладка «Стыки» без обрезки
+        self.setMinimumSize(1000, 640)
+        self.resize(1220, 760)
+        self.setSizeGripEnabled(True)
+        self._geometry_initialized = False
 
         self._current_type = "confirmat"
         self._panel_thickness = max(4.0, min(50.0, float(panel_thickness or 16.0)))
@@ -801,10 +873,18 @@ class FastenerConstructorDialog(QDialog):
             if row.formulas:
                 recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
 
+        loaded_dowel, initial_dowel_sel = load_dowel_rows()
+        self._dowel_rows: list[DowelParams] = [r.clone() for r in loaded_dowel]
+        self._saved_dowel_rows: list[DowelParams] = [r.clone() for r in loaded_dowel]
+        for row in self._dowel_rows:
+            if row.formulas:
+                recalculate_dowel_row(row, panel_thickness=self._panel_thickness)
+
         self._initial_selected_row: int = initial_sel
         self._selected_row_by_type: dict[str, int] = {
             "confirmat": initial_sel,
             "minifix": initial_ecc_sel,
+            "dowel": initial_dowel_sel,
         }
         self._type_buttons: dict[str, QToolButton] = {}
         self._last_error: str = ""
@@ -1000,6 +1080,7 @@ class FastenerConstructorDialog(QDialog):
 
         mid_split.setStretchFactor(0, 3)
         mid_split.setStretchFactor(1, 2)
+        mid_split.setSizes([720, 360])
         outer.addWidget(mid_split, 1)
         return page
 
@@ -1017,11 +1098,11 @@ class FastenerConstructorDialog(QDialog):
             self._user_stub.setStyleSheet(f"color: {c.text_dim}; font-size: 13px;")
 
         if hasattr(self, "_left_bar"):
-            # Одна обводка: прозрачная в покое, синяя 2px только у выбранного типа
+            # Одна обводка: только у выбранного типа (accent), без «рамки вокруг каждой иконки»
             self._left_bar.setStyleSheet(
                 f"""
                 QFrame#fastenerTypeBar {{
-                    background: {c.bg_panel};
+                    background: {c.bg_alt};
                     border-right: 1px solid {c.border};
                 }}
                 QFrame#fastenerTypeBar QToolButton {{
@@ -1031,8 +1112,7 @@ class FastenerConstructorDialog(QDialog):
                     padding: 2px;
                 }}
                 QFrame#fastenerTypeBar QToolButton:hover {{
-                    background: {c.bg_input};
-                    border-color: transparent;
+                    background: {c.bg_panel};
                 }}
                 QFrame#fastenerTypeBar QToolButton:checked {{
                     background: {c.select_bg};
@@ -1040,7 +1120,7 @@ class FastenerConstructorDialog(QDialog):
                 }}
                 QFrame#fastenerTypeBar QToolButton:disabled {{
                     background: transparent;
-                    border-color: transparent;
+                    opacity: 0.45;
                 }}
                 """
             )
@@ -1054,15 +1134,15 @@ class FastenerConstructorDialog(QDialog):
             if icon_path.is_file():
                 btn.setIcon(_themed_fastener_icon(icon_path, size=icon_px * 2))
 
-        # Мягкие поля: без контрастных обводок (в духе ui.theme)
+        # Поля как в общей теме: мягкая рамка, focus — спокойный accent
         input_bg = c.bg_input
-        input_border = "#4a4a4a" if is_dark else c.border
+        input_border = "#454545" if is_dark else c.border
         spin_btn_bg = c.bg_panel if is_dark else c.bg_alt
 
         if hasattr(self, "fx_tag"):
-            self.fx_tag.setStyleSheet(f"color: {c.text_dim}; font-weight: 600;")
+            self.fx_tag.setStyleSheet(f"color: {c.text_dim};")
         if hasattr(self, "_t_lbl"):
-            self._t_lbl.setStyleSheet(f"color: {c.text_dim}; font-weight: 600;")
+            self._t_lbl.setStyleSheet(f"color: {c.text_dim};")
 
         if hasattr(self, "formula_edit"):
             self.formula_edit.setStyleSheet(
@@ -1071,7 +1151,7 @@ class FastenerConstructorDialog(QDialog):
                     background-color: {input_bg};
                     color: {c.text};
                     border: 1px solid {input_border};
-                    border-radius: 4px;
+                    border-radius: 3px;
                     padding: 2px 8px;
                 }}
                 QLineEdit:focus {{
@@ -1090,9 +1170,8 @@ class FastenerConstructorDialog(QDialog):
                     background-color: {input_bg};
                     color: {c.text};
                     border: 1px solid {input_border};
-                    border-radius: 4px;
+                    border-radius: 3px;
                     padding: 2px 22px 2px 8px;
-                    font-weight: 600;
                 }}
                 QDoubleSpinBox:focus {{
                     border: 1px solid {c.accent};
@@ -1117,7 +1196,7 @@ class FastenerConstructorDialog(QDialog):
                     margin: 0px;
                 }}
                 QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {{
-                    background-color: {c.select_bg};
+                    background-color: {c.bg_input};
                 }}
                 QDoubleSpinBox::up-arrow {{
                     image: url({chev_up});
@@ -1132,9 +1211,39 @@ class FastenerConstructorDialog(QDialog):
                 """
             )
 
+        if hasattr(self, "table"):
+            self.table.setStyleSheet(
+                f"""
+                QTableWidget {{
+                    background-color: {c.bg_input};
+                    alternate-background-color: {c.bg if is_dark else c.bg_panel};
+                    color: {c.text};
+                    border: 1px solid {input_border};
+                    border-radius: 3px;
+                    gridline-color: {c.border};
+                    outline: none;
+                }}
+                QTableWidget::item:selected {{
+                    background-color: {c.select_bg};
+                    color: {c.select_fg};
+                }}
+                QHeaderView::section {{
+                    background-color: {c.bg_alt};
+                    color: {c.text};
+                    border: none;
+                    border-right: 1px solid {c.border};
+                    border-bottom: 1px solid {c.border};
+                    padding: 4px 6px;
+                }}
+                """
+            )
+
+        if hasattr(self, "status_label") and not self.status_label.text():
+            self.status_label.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
+
         if hasattr(self, "_right_pane"):
             self._right_pane.setStyleSheet(
-                f"QFrame#previewPane {{ background: {c.bg_panel}; border-left: 1px solid {c.border}; }}"
+                f"QFrame#previewPane {{ background: {c.bg_alt}; border-left: 1px solid {c.border}; }}"
             )
         if hasattr(self, "scheme"):
             self.scheme.refresh_theme()
@@ -1155,7 +1264,44 @@ class FastenerConstructorDialog(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if not self._geometry_initialized:
+            self._geometry_initialized = True
+            self._ensure_comfortable_geometry()
         self._apply_theme()
+
+    def _ensure_comfortable_geometry(self) -> None:
+        """Подгоняет размер и позицию под доступный экран, чтобы окно не открывалось «обрезанным»."""
+        screen = self.screen()
+        if screen is None:
+            app = QApplication.instance()
+            screen = app.primaryScreen() if app is not None else None
+        if screen is None:
+            self.resize(max(self.width(), 1220), max(self.height(), 760))
+            return
+
+        avail = screen.availableGeometry()
+        # запас от краёв экрана
+        max_w = max(900, int(avail.width() * 0.92))
+        max_h = max(560, int(avail.height() * 0.90))
+        target_w = min(max(1220, self.minimumWidth()), max_w)
+        target_h = min(max(760, self.minimumHeight()), max_h)
+        self.resize(target_w, target_h)
+
+        parent = self.parentWidget()
+        if parent is not None:
+            host = parent.window()
+            pg = host.frameGeometry() if host is not None else parent.frameGeometry()
+            x = pg.x() + max(0, (pg.width() - target_w) // 2)
+            y = pg.y() + max(0, (pg.height() - target_h) // 2)
+        else:
+            x = avail.x() + max(0, (avail.width() - target_w) // 2)
+            y = avail.y() + max(0, (avail.height() - target_h) // 2)
+
+        # не выходим за availableGeometry
+        x = min(max(x, avail.x()), avail.x() + max(0, avail.width() - target_w))
+        y = min(max(y, avail.y()), avail.y() + max(0, avail.height() - target_h))
+        self.move(x, y)
+
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -1171,34 +1317,53 @@ class FastenerConstructorDialog(QDialog):
     def _active_rows(self) -> list[Any]:
         if self._current_type == "minifix":
             return self._eccentric_rows
+        if self._current_type == "dowel":
+            return self._dowel_rows
         return self._rows
 
     def _active_saved_rows(self) -> list[Any]:
         if self._current_type == "minifix":
             return self._saved_eccentric_rows
+        if self._current_type == "dowel":
+            return self._saved_dowel_rows
         return self._saved_rows
 
     def _active_col_to_field(self) -> dict[int, str]:
         if self._current_type == "minifix":
             return _ECCENTRIC_COL_TO_FIELD
+        if self._current_type == "dowel":
+            return _DOWEL_COL_TO_FIELD
         return _COL_TO_FIELD
 
     def _active_field_to_col(self) -> dict[str, int]:
         if self._current_type == "minifix":
             return _ECCENTRIC_FIELD_TO_COL
+        if self._current_type == "dowel":
+            return _DOWEL_FIELD_TO_COL
         return _FIELD_TO_COL
 
     def _active_field_labels(self) -> dict[str, str]:
         if self._current_type == "minifix":
             return ECCENTRIC_FIELD_LABELS
+        if self._current_type == "dowel":
+            return DOWEL_FIELD_LABELS
         return FASTENER_FIELD_LABELS
 
     def _active_default_field(self) -> str:
-        return "y" if self._current_type == "minifix" else "h1"
+        if self._current_type in ("minifix", "dowel"):
+            return "y"
+        return "h1"
 
     def _configure_table_for_type(self, type_id: str) -> None:
-        headers = _ECCENTRIC_HEADERS if type_id == "minifix" else _CONFIRMAT_HEADERS
-        col_map = _ECCENTRIC_COL_TO_FIELD if type_id == "minifix" else _COL_TO_FIELD
+        if type_id == "minifix":
+            headers = _ECCENTRIC_HEADERS
+            col_map = _ECCENTRIC_COL_TO_FIELD
+        elif type_id == "dowel":
+            headers = _DOWEL_HEADERS
+            col_map = _DOWEL_COL_TO_FIELD
+        else:
+            headers = _CONFIRMAT_HEADERS
+            col_map = _COL_TO_FIELD
         self.table.blockSignals(True)
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
@@ -1213,6 +1378,10 @@ class FastenerConstructorDialog(QDialog):
             if type_id == "minifix":
                 self.formula_edit.setPlaceholderText(
                     "Число или формула: =t / 2, =X, =H - 4, round(t * 0.5, 1)"
+                )
+            elif type_id == "dowel":
+                self.formula_edit.setPlaceholderText(
+                    "Число или формула: =t / 2, =H - H1, =H1 + H2, round(t * 0.5, 1)"
                 )
             else:
                 self.formula_edit.setPlaceholderText(
@@ -1251,7 +1420,9 @@ class FastenerConstructorDialog(QDialog):
         row = rows[row_idx]
         col_to_field = self._active_col_to_field()
         field_labels = self._active_field_labels()
-        formula_hint = "=t / 2" if self._current_type == "minifix" else "=H - t + 4"
+        formula_hint = (
+            "=t / 2" if self._current_type in ("minifix", "dowel") else "=H - t + 4"
+        )
 
         num = self.table.item(row_idx, 0)
         if num is None:
@@ -1291,7 +1462,7 @@ class FastenerConstructorDialog(QDialog):
             if expr:
                 fnt.setItalic(True)
                 it.setFont(fnt)
-                it.setForeground(QBrush(QColor(c.accent_soft)))
+                it.setForeground(QBrush(QColor(c.heading)))  # спокойный teal вместо яркого cyan
                 it.setToolTip(f"Формула: ={expr}\nЗначение: {val:g} мм (t={self._panel_thickness:g} мм)")
             else:
                 it.setFont(fnt)
@@ -1343,8 +1514,16 @@ class FastenerConstructorDialog(QDialog):
         ecc_dirty, ecc_idx = compute_rows_dirty_state(
             self._eccentric_rows, self._saved_eccentric_rows, panel_thickness=self._panel_thickness
         )
-        active_indices = ecc_idx if self._current_type == "minifix" else conf_idx
-        return (conf_dirty or ecc_dirty), active_indices
+        dowel_dirty, dowel_idx = compute_rows_dirty_state(
+            self._dowel_rows, self._saved_dowel_rows, panel_thickness=self._panel_thickness
+        )
+        if self._current_type == "minifix":
+            active_indices = ecc_idx
+        elif self._current_type == "dowel":
+            active_indices = dowel_idx
+        else:
+            active_indices = conf_idx
+        return (conf_dirty or ecc_dirty or dowel_dirty), active_indices
 
     def _refresh_dirty_state(self) -> None:
         is_dirty, dirty_indices = self._all_parametric_dirty_state()
@@ -1375,6 +1554,8 @@ class FastenerConstructorDialog(QDialog):
         if 0 <= idx < len(rows):
             if self._current_type == "minifix":
                 warnings = validate_eccentric_row(rows[idx], panel_thickness=self._panel_thickness)
+            elif self._current_type == "dowel":
+                warnings = validate_dowel_row(rows[idx], panel_thickness=self._panel_thickness)
             else:
                 warnings = validate_confirmat_row(rows[idx], panel_thickness=self._panel_thickness)
             if warnings:
@@ -1382,16 +1563,21 @@ class FastenerConstructorDialog(QDialog):
                 self.status_label.setText(prefix + "; ".join(warnings))
                 self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
                 return
-        vars_hint = (
-            "D1, H1, D, H, D2, H2, X, Y, A, t"
-            if self._current_type == "minifix"
-            else "D1, D2, H, H1, t"
-        )
-        example_hint = (
-            "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)"
-            if self._current_type == "minifix"
-            else "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
-        )
+        if self._current_type == "minifix":
+            vars_hint = "D1, H1, D, H, D2, H2, X, Y, A, t"
+            example_hint = (
+                "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)"
+            )
+        elif self._current_type == "dowel":
+            vars_hint = "D, H, H1, H2, Y, t"
+            example_hint = (
+                "D/H/H1/H2/Y поддерживаются формулы (например =t / 2, =H - H1, += 2)"
+            )
+        else:
+            vars_hint = "D1, D2, H, H1, t"
+            example_hint = (
+                "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
+            )
         if is_dirty:
             self.status_label.setText(
                 f"Есть несохранённые изменения (*) · Ctrl+S или OK для сохранения · Формулы: {vars_hint}"
@@ -1448,6 +1634,9 @@ class FastenerConstructorDialog(QDialog):
         for row in self._eccentric_rows:
             if row.formulas:
                 recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
+        for row in self._dowel_rows:
+            if row.formulas:
+                recalculate_dowel_row(row, panel_thickness=self._panel_thickness)
         self._refresh_dirty_state()
         self._sync_formula_bar()
         self._sync_preview()
@@ -1462,6 +1651,13 @@ class FastenerConstructorDialog(QDialog):
         fld = self._active_formula_field()
         if self._current_type == "minifix":
             ok, err = apply_eccentric_cell_input(
+                rows[idx],
+                fld,
+                self.formula_edit.text(),
+                panel_thickness=self._panel_thickness,
+            )
+        elif self._current_type == "dowel":
+            ok, err = apply_dowel_cell_input(
                 rows[idx],
                 fld,
                 self.formula_edit.text(),
@@ -1485,8 +1681,10 @@ class FastenerConstructorDialog(QDialog):
             self._selected_row_by_type[self._current_type] = cur_idx
         save_confirmat_rows(self._rows, self._selected_row_by_type.get("confirmat", 0))
         save_eccentric_rows(self._eccentric_rows, self._selected_row_by_type.get("minifix", 0))
+        save_dowel_rows(self._dowel_rows, self._selected_row_by_type.get("dowel", 0))
         self._saved_rows = [r.clone() for r in self._rows]
         self._saved_eccentric_rows = [r.clone() for r in self._eccentric_rows]
+        self._saved_dowel_rows = [r.clone() for r in self._dowel_rows]
         self._last_error = ""
         self._refresh_dirty_state()
 
@@ -1506,6 +1704,13 @@ class FastenerConstructorDialog(QDialog):
             fld = col_to_field[c]
             if self._current_type == "minifix":
                 ok, err = apply_eccentric_cell_input(
+                    row,
+                    fld,
+                    text,
+                    panel_thickness=self._panel_thickness,
+                )
+            elif self._current_type == "dowel":
+                ok, err = apply_dowel_cell_input(
                     row,
                     fld,
                     text,
@@ -1539,6 +1744,17 @@ class FastenerConstructorDialog(QDialog):
                     x=34.0,
                     y=8.0,
                     a=0.0,
+                )
+            )
+        elif self._current_type == "dowel":
+            rows.append(
+                DowelParams(
+                    name=f"Шкант {n}",
+                    d=8.0,
+                    h=38.0,
+                    h1=12.0,
+                    h2=26.0,
+                    y=8.0,
                 )
             )
         else:
@@ -1590,6 +1806,7 @@ class FastenerConstructorDialog(QDialog):
         return list_constructor_fasteners(
             confirmat_rows=self._rows,
             eccentric_rows=self._eccentric_rows,
+            dowel_rows=self._dowel_rows,
             panel_thickness=self._panel_thickness,
         )
 

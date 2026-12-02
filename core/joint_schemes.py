@@ -119,6 +119,7 @@ class FastenerRef:
     drill_face_depth: float | None = None
     drill_edge_diameter: float | None = None
     drill_edge_depth: float | None = None
+    drill_butt_depth: float | None = None
     cam_diameter: float | None = None
     cam_depth: float | None = None
     cam_offset_x: float | None = None
@@ -135,6 +136,7 @@ class FastenerRef:
         self.drill_face_depth = _safe_opt_nonneg_float(self.drill_face_depth)
         self.drill_edge_diameter = _safe_opt_nonneg_float(self.drill_edge_diameter)
         self.drill_edge_depth = _safe_opt_nonneg_float(self.drill_edge_depth)
+        self.drill_butt_depth = _safe_opt_nonneg_float(self.drill_butt_depth)
         self.cam_diameter = _safe_opt_pos_float(self.cam_diameter)
         self.cam_depth = _safe_opt_pos_float(self.cam_depth)
         self.cam_offset_x = _safe_opt_pos_float(self.cam_offset_x)
@@ -183,6 +185,7 @@ class FastenerRef:
             drill_face_depth=self.drill_face_depth,
             drill_edge_diameter=self.drill_edge_diameter,
             drill_edge_depth=self.drill_edge_depth,
+            drill_butt_depth=self.drill_butt_depth,
             cam_diameter=self.cam_diameter,
             cam_depth=self.cam_depth,
             cam_offset_x=self.cam_offset_x,
@@ -209,6 +212,8 @@ class FastenerRef:
                 out["drill_edge_diameter"] = float(self.drill_edge_diameter)
             if self.drill_edge_depth is not None:
                 out["drill_edge_depth"] = float(self.drill_edge_depth)
+            if self.drill_butt_depth is not None:
+                out["drill_butt_depth"] = float(self.drill_butt_depth)
             if self.cam_diameter is not None:
                 out["cam_diameter"] = float(self.cam_diameter)
             if self.cam_depth is not None:
@@ -239,6 +244,7 @@ class FastenerRef:
             drill_face_depth=data.get("drill_face_depth"),
             drill_edge_diameter=data.get("drill_edge_diameter", data.get("d2")),
             drill_edge_depth=data.get("drill_edge_depth"),
+            drill_butt_depth=data.get("drill_butt_depth"),
             cam_diameter=data.get("cam_diameter"),
             cam_depth=data.get("cam_depth"),
             cam_offset_x=data.get("cam_offset_x"),
@@ -529,6 +535,7 @@ class SchemeFastenerPlacement:
     face_depth: float | None = None
     edge_diameter: float | None = None
     edge_depth: float | None = None
+    butt_edge_depth: float | None = None
     cam_diameter: float | None = None
     cam_depth: float | None = None
     cam_offset_x: float | None = None
@@ -816,6 +823,7 @@ def resolve_scheme_fastener_ref(
         if h_edge > _LENGTH_EPS_MM:
             out.depth = h_edge
         out.drill_edge_depth = h_edge
+    out.drill_butt_depth = _safe_opt_nonneg_float(match.get("drill_butt_depth"))
     out.cam_diameter = _safe_opt_pos_float(match.get("cam_diameter"))
     out.cam_depth = _safe_opt_pos_float(match.get("cam_depth"))
     out.cam_offset_x = _safe_opt_pos_float(match.get("cam_offset_x"))
@@ -936,6 +944,7 @@ def evaluate_scheme_fasteners(
                 face_depth=main_ref.drill_face_depth,
                 edge_diameter=main_ref.drill_edge_diameter,
                 edge_depth=main_ref.drill_edge_depth,
+                butt_edge_depth=main_ref.drill_butt_depth,
                 cam_diameter=main_ref.cam_diameter,
                 cam_depth=main_ref.cam_depth,
                 cam_offset_x=main_ref.cam_offset_x,
@@ -986,6 +995,7 @@ def evaluate_scheme_fasteners(
                     face_depth=aux_ref.drill_face_depth,
                     edge_diameter=aux_ref.drill_edge_diameter,
                     edge_depth=aux_ref.drill_edge_depth,
+                    butt_edge_depth=aux_ref.drill_butt_depth,
                     cam_diameter=aux_ref.cam_diameter,
                     cam_depth=aux_ref.cam_depth,
                     cam_offset_x=aux_ref.cam_offset_x,

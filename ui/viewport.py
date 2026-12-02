@@ -4365,6 +4365,7 @@ class Viewport3D(QOpenGLWidget):
         face_depth: float | None = None,
         edge_diameter: float | None = None,
         edge_depth: float | None = None,
+        butt_edge_depth: float | None = None,
         cam_diameter: float | None = None,
         cam_depth: float | None = None,
         cam_offset_x: float | None = None,
@@ -4372,8 +4373,9 @@ class Viewport3D(QOpenGLWidget):
         """Отрисовывает реальную многокомпонентную 3D-геометрию крепежа в точке стыка.
 
         Показывает ступенчатый конфирмат (пласть ØD1×t + торец ØD2×H1), эксцентриковую
-        стяжку (шпилька ØD1×H1 + шток ØD×H + чашка ØD2×H2 на X) или VB20 без торцевого
-        отверстия (только шпилька + чашка). Отключённые через 0 отверстия не рисуются.
+        стяжку (шпилька ØD1×H1 + шток ØD×H + чашка ØD2×H2 на X), VB20 без торцевого
+        отверстия или шкант (пласть ØD×H1 + торец ØD×H2 либо торец-торец 0,5 H).
+        Отключённые через 0 отверстия не рисуются.
         """
         cyls = build_fastener_preview_cylinders(
             joint,
@@ -4385,6 +4387,7 @@ class Viewport3D(QOpenGLWidget):
             face_depth=face_depth,
             edge_diameter=edge_diameter,
             edge_depth=edge_depth,
+            butt_edge_depth=butt_edge_depth,
             cam_diameter=cam_diameter,
             cam_depth=cam_depth,
             cam_offset_x=cam_offset_x,
@@ -4450,6 +4453,7 @@ class Viewport3D(QOpenGLWidget):
                     face_depth=getattr(pl, "face_depth", None),
                     edge_diameter=pl.edge_diameter,
                     edge_depth=pl.edge_depth,
+                    butt_edge_depth=getattr(pl, "butt_edge_depth", None),
                     cam_diameter=getattr(pl, "cam_diameter", None),
                     cam_depth=getattr(pl, "cam_depth", None),
                     cam_offset_x=getattr(pl, "cam_offset_x", None),
@@ -4470,6 +4474,7 @@ class Viewport3D(QOpenGLWidget):
             face_dep: float | None = None
             edge_dia: float | None = None
             edge_dep: float | None = None
+            butt_dep: float | None = None
             cam_dia: float | None = None
             cam_dep: float | None = None
             cam_x: float | None = None
@@ -4490,6 +4495,8 @@ class Viewport3D(QOpenGLWidget):
                     edge_dep = max(0.0, float(custom["drill_edge_depth"]))
                 elif custom.get("depth") is not None:
                     edge_dep = max(0.0, float(custom["depth"]))
+                if custom.get("drill_butt_depth") is not None:
+                    butt_dep = max(0.0, float(custom["drill_butt_depth"]))
                 if custom.get("cam_diameter") is not None and float(custom["cam_diameter"]) > 0:
                     cam_dia = float(custom["cam_diameter"])
                 if custom.get("cam_depth") is not None and float(custom["cam_depth"]) > 0:
@@ -4508,6 +4515,7 @@ class Viewport3D(QOpenGLWidget):
                     face_depth=face_dep,
                     edge_diameter=edge_dia,
                     edge_depth=edge_dep,
+                    butt_edge_depth=butt_dep,
                     cam_diameter=cam_dia,
                     cam_depth=cam_dep,
                     cam_offset_x=cam_x,
@@ -4546,6 +4554,7 @@ class Viewport3D(QOpenGLWidget):
                 face_depth=st.get("face_depth"),
                 edge_diameter=st.get("edge_diameter"),
                 edge_depth=st.get("edge_depth"),
+                butt_edge_depth=st.get("butt_edge_depth"),
                 cam_diameter=st.get("cam_diameter"),
                 cam_depth=st.get("cam_depth"),
                 cam_offset_x=st.get("cam_offset_x"),
@@ -6070,6 +6079,7 @@ class Viewport3D(QOpenGLWidget):
         face_dep: float | None = None
         edge_dia: float | None = None
         edge_dep: float | None = None
+        butt_dep: float | None = None
         cam_dia: float | None = None
         cam_dep: float | None = None
         cam_x: float | None = None
@@ -6105,6 +6115,9 @@ class Viewport3D(QOpenGLWidget):
             raw_face_dep = custom.get("drill_face_depth")
             if raw_face_dep is not None:
                 face_dep = max(0.0, float(raw_face_dep))
+            raw_butt_dep = custom.get("drill_butt_depth")
+            if raw_butt_dep is not None:
+                butt_dep = max(0.0, float(raw_butt_dep))
             raw_cam_dia = custom.get("cam_diameter")
             raw_cam_dep = custom.get("cam_depth")
             raw_cam_x = custom.get("cam_offset_x")
@@ -6130,6 +6143,8 @@ class Viewport3D(QOpenGLWidget):
                 record_params["fastener_type"] = str(custom.get("type"))
             if face_dep is not None:
                 record_params["drill_face_depth"] = face_dep
+            if butt_dep is not None:
+                record_params["drill_butt_depth"] = butt_dep
             if cam_dia is not None:
                 record_params["cam_diameter"] = cam_dia
             if cam_dep is not None:
@@ -6176,6 +6191,7 @@ class Viewport3D(QOpenGLWidget):
                 face_depth=face_dep,
                 edge_diameter=edge_dia,
                 edge_depth=edge_dep,
+                butt_edge_depth=butt_dep,
             )
             if ha is not None:
                 holes_a.append(tag_joint_hole(ha, joint_record.uid))
@@ -7173,6 +7189,7 @@ class Viewport3D(QOpenGLWidget):
                             "face_depth": placement.get("face_depth"),
                             "edge_diameter": placement.get("edge_diameter"),
                             "edge_depth": placement.get("edge_depth"),
+                            "butt_edge_depth": placement.get("butt_edge_depth"),
                             "cam_diameter": placement.get("cam_diameter"),
                             "cam_depth": placement.get("cam_depth"),
                             "cam_offset_x": placement.get("cam_offset_x"),

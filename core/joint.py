@@ -886,12 +886,14 @@ def make_joint_holes(
     face_depth: float | None = None,
     edge_diameter: float | None = None,
     edge_depth: float | None = None,
+    butt_edge_depth: float | None = None,
 ):
     """
     Парные отверстия от плоскости стыка внутрь каждой панели.
 
     Правила сверления:
-    - явные параметры конструктора (face_diameter / face_depth / edge_diameter / edge_depth), если переданы;
+    - явные параметры конструктора (face_diameter / face_depth / edge_diameter / edge_depth / butt_edge_depth), если переданы;
+    - для стыка торец-в-торец (обе панели сверлятся в торец) при заданном ``butt_edge_depth`` применяется глубина ``0,5 H``;
     - объект Fastener из каталога (или fastener_id);
     - diameter/depth — fallback, если каталог недоступен.
 
@@ -904,6 +906,12 @@ def make_joint_holes(
     drill_dir = getattr(joint, "drill_dir", None)
     pt = np.asarray(world_pt, dtype=float).copy()
     fst = resolve_fastener(fastener=fastener, fastener_id=fastener_id)
+
+    pa, pb = joint.panel_a, joint.panel_b
+    loc_a0 = _panel_local_drill_axis(pa, drill_dir, axis)
+    loc_b0 = _panel_local_drill_axis(pb, drill_dir, axis)
+    is_butt_joint = (not is_face_drilling(pa, loc_a0)) and (not is_face_drilling(pb, loc_b0))
+    eff_edge_depth = butt_edge_depth if (is_butt_joint and butt_edge_depth is not None) else edge_depth
 
     def build_raw(panel, world):
         if hasattr(panel, "world_to_local") and getattr(panel, "has_rotation", lambda: False)():
@@ -922,7 +930,7 @@ def make_joint_holes(
                 return None
         else:
             if (edge_diameter is not None and float(edge_diameter) <= 1e-6) or (
-                edge_depth is not None and float(edge_depth) <= 1e-6
+                eff_edge_depth is not None and float(eff_edge_depth) <= 1e-6
             ):
                 return None
         actual_dia, actual_depth = _hole_dims_for_fastener(
@@ -935,7 +943,7 @@ def make_joint_holes(
             face_diameter=face_diameter,
             face_depth=face_depth,
             edge_diameter=edge_diameter,
-            edge_depth=edge_depth,
+            edge_depth=eff_edge_depth,
         )
         if actual_dia <= 1e-6 or actual_depth <= 1e-6:
             return None
@@ -943,7 +951,6 @@ def make_joint_holes(
         lx, ly, lz, d = _place_hole_along_axis(panel, loc_axis, lx, ly, lz, radius, actual_depth)
         return (lx, ly, lz, radius, d, loc_axis)
 
-    pa, pb = joint.panel_a, joint.panel_b
     hole_a = build_raw(pa, pt)
     hole_b = build_raw(pb, pt)
     if hole_a is None and hole_b is None:
@@ -1171,6 +1178,7 @@ def build_fastener_preview_cylinders(
     face_depth: float | None = None,
     edge_diameter: float | None = None,
     edge_depth: float | None = None,
+    butt_edge_depth: float | None = None,
     cam_diameter: float | None = None,
     cam_depth: float | None = None,
     cam_offset_x: float | None = None,
@@ -1180,7 +1188,8 @@ def build_fastener_preview_cylinders(
     Использует ту же геометрию сверления, что и ``make_joint_holes`` / ``make_joint_eccentric_cam_hole``:
     - для конфирмата: ступенчатое отверстие в пласть ØD1×t и в торец ØD2×H1;
     - для эксцентриковой стяжки: шпилька ØD1×H1 в пласть, шток ØD×H в торец и чашка ØD2×H2 на X;
-    - для VB20 (D=0, H=0): только шпилька ØD1×H1 и чашка ØD2×H2 без торцевого штока.
+    - для VB20 (D=0, H=0): только шпилька ØD1×H1 и чашка ØD2×H2 без торцевого штока;
+    - для шканта: ØD×H1 в пласть и ØD×H2 в торец (или по 0,5 H в стыке торец-торец).
     """
     if joint is None or world_pt is None:
         return []
@@ -1194,6 +1203,7 @@ def build_fastener_preview_cylinders(
         face_depth=face_depth,
         edge_diameter=edge_diameter,
         edge_depth=edge_depth,
+        butt_edge_depth=butt_edge_depth,
     )
     out: list[dict[str, Any]] = []
     if ha is not None:
@@ -1819,6 +1829,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "face_depth": getattr(pl, "face_depth", None),
                 "edge_diameter": pl.edge_diameter,
                 "edge_depth": pl.edge_depth,
+                "butt_edge_depth": getattr(pl, "butt_edge_depth", None),
                 "cam_diameter": getattr(pl, "cam_diameter", None),
                 "cam_depth": getattr(pl, "cam_depth", None),
                 "cam_offset_x": getattr(pl, "cam_offset_x", None),
@@ -1847,10 +1858,12 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
         else params.get("d2")
     )
     raw_edge_dep = params.get("drill_edge_depth")
+    raw_butt_dep = params.get("drill_butt_depth")
     face_dia = max(0.0, float(raw_face_dia)) if raw_face_dia is not None else None
     face_dep = max(0.0, float(raw_face_dep)) if raw_face_dep is not None else None
     edge_dia = max(0.0, float(raw_edge_dia)) if raw_edge_dia is not None else None
     edge_dep = max(0.0, float(raw_edge_dep)) if raw_edge_dep is not None else None
+    butt_dep = max(0.0, float(raw_butt_dep)) if raw_butt_dep is not None else None
     raw_cam_d = params.get("cam_diameter")
     raw_cam_h = params.get("cam_depth")
     raw_cam_x = params.get("cam_offset_x")
@@ -1883,6 +1896,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "face_depth": face_dep,
                 "edge_diameter": edge_dia,
                 "edge_depth": edge_dep,
+                "butt_edge_depth": butt_dep,
                 "cam_diameter": cam_dia,
                 "cam_depth": cam_dep,
                 "cam_offset_x": cam_off_x,
@@ -2243,6 +2257,7 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
                 face_depth=pl.get("face_depth"),
                 edge_diameter=pl["edge_diameter"],
                 edge_depth=pl["edge_depth"],
+                butt_edge_depth=pl.get("butt_edge_depth"),
             )
             if ha is not None:
                 ha_t = tag_joint_hole(ha, jr.uid)
@@ -2508,6 +2523,7 @@ def build_scheme_joint_commit(
             face_depth=getattr(pl, "face_depth", None),
             edge_diameter=pl.edge_diameter,
             edge_depth=pl.edge_depth,
+            butt_edge_depth=getattr(pl, "butt_edge_depth", None),
         )
         if ha is not None:
             holes_a.append(tag_joint_hole(ha, joint_record.uid))

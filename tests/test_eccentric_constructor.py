@@ -608,8 +608,10 @@ def test_fastener_constructor_dialog_minifix_tab_gui(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(fc, "_storage_file", lambda custom_path=None: tmp_path / "conf.json")
     monkeypatch.setattr(fc, "_eccentric_storage_file", lambda custom_path=None: tmp_path / "ecc.json")
+    monkeypatch.setattr(fc, "_dowel_storage_file", lambda custom_path=None: tmp_path / "dowel.json")
     monkeypatch.setattr(fc, "_SESSION_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_ECCENTRIC_ROWS", None)
+    monkeypatch.setattr(fc, "_SESSION_DOWEL_ROWS", None)
 
     app = QApplication.instance() or QApplication([])
     apply_theme(app, LIGHT)

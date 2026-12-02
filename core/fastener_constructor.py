@@ -53,6 +53,23 @@ ECCENTRIC_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
     "y": (0.0, 200.0),
     "a": (-100.0, 100.0),
 }
+
+# Шкант: порядок полей согласован с конфирматом (D, H, H1, H2, Y)
+DOWEL_FORMULA_FIELDS: tuple[str, ...] = ("d", "h", "h1", "h2", "y")
+DOWEL_FIELD_LABELS: dict[str, str] = {
+    "d": "D",
+    "h": "H",
+    "h1": "H1",
+    "h2": "H2",
+    "y": "Y",
+}
+DOWEL_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
+    "d": (0.0, 100.0),
+    "h": (0.0, 500.0),
+    "h1": (0.0, 200.0),
+    "h2": (0.0, 200.0),
+    "y": (0.0, 200.0),
+}
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _REL_PREFIXES = ("+=", "-=", "*=", "/=")
 
@@ -741,6 +758,267 @@ def validate_eccentric_row(
     return warnings
 
 
+@dataclass
+class DowelParams:
+    """Параметры шканта (D, H, H1, H2, Y).
+
+    Единицы измерения — мм:
+    - ``d`` — диаметр шканта и отверстий;
+    - ``h`` — общая глубина отверстий в стыке торец-торец (по ``0,5 H`` в каждый торец);
+    - ``h1`` — глубина глухого отверстия в пласть (Т-образный стык);
+    - ``h2`` — глубина глухого отверстия в торец (Т-образный стык);
+    - ``y`` — расстояние от базовой пласти горизонтальной детали до оси шканта.
+    """
+
+    name: str = "Шкант 8×35 (S=16)"
+    d: float = 8.0
+    h: float = 38.0
+    h1: float = 12.0
+    h2: float = 26.0
+    y: float = 8.0
+    formulas: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        clean: dict[str, str] = {}
+        if isinstance(self.formulas, dict):
+            for k, v in self.formulas.items():
+                key = str(k).lower().strip()
+                norm = normalize_fastener_formula(str(v or ""))
+                if key in DOWEL_FORMULA_FIELDS and norm:
+                    clean[key] = norm
+        self.formulas = clean
+
+    def clone(self) -> "DowelParams":
+        return DowelParams(
+            name=str(self.name),
+            d=float(self.d),
+            h=float(self.h),
+            h1=float(self.h1),
+            h2=float(self.h2),
+            y=float(self.y),
+            formulas=dict(self.formulas),
+        )
+
+    def has_formula(self, field_name: str) -> bool:
+        return str(field_name).lower() in self.formulas
+
+    def formula_for(self, field_name: str) -> str:
+        return self.formulas.get(str(field_name).lower(), "")
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "name": str(self.name),
+            "d": float(self.d),
+            "h": float(self.h),
+            "h1": float(self.h1),
+            "h2": float(self.h2),
+            "y": float(self.y),
+            "type": "dowel",
+        }
+        if self.formulas:
+            out["formulas"] = {k: self.formulas[k] for k in DOWEL_FORMULA_FIELDS if k in self.formulas}
+        return out
+
+    def to_selected_fastener_dict(self, panel_thickness: float = 16.0) -> dict[str, Any]:
+        """Словарь параметров шканта для Viewport3D, JointRecord и make_joint_holes."""
+        resolved = self.clone()
+        if resolved.formulas:
+            recalculate_dowel_row(resolved, panel_thickness=panel_thickness)
+        out = resolved.to_dict()
+        eff_dia = float(resolved.d)
+        eff_dep = (
+            float(resolved.h2)
+            if resolved.h2 > 0
+            else (round(float(resolved.h) * 0.5, 3) if resolved.h > 0 else float(resolved.h1))
+        )
+        out["diameter"] = eff_dia
+        out["depth"] = eff_dep
+        out["drill_face_diameter"] = float(resolved.d)
+        out["drill_face_depth"] = float(resolved.h1)
+        out["drill_edge_diameter"] = float(resolved.d)
+        out["drill_edge_depth"] = float(resolved.h2)
+        out["drill_butt_depth"] = round(float(resolved.h) * 0.5, 3)
+        out["drill_through"] = False
+        out["edge_offset_y"] = float(resolved.y)
+        out["fastener_type"] = "dowel"
+        return out
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "DowelParams":
+        if isinstance(data, cls):
+            return data.clone()
+        raw_formulas = data.get("formulas")
+        formulas = raw_formulas if isinstance(raw_formulas, dict) else {}
+        obj = cls(
+            name=str(data.get("name") or "Шкант 8×35 (S=16)"),
+            d=max(0.0, float(data.get("d", 8.0))),
+            h=max(0.0, float(data.get("h", 38.0))),
+            h1=max(0.0, float(data.get("h1", 12.0))),
+            h2=max(0.0, float(data.get("h2", 26.0))),
+            y=max(0.0, float(data.get("y", 8.0))),
+            formulas=formulas,
+        )
+        if obj.formulas:
+            recalculate_dowel_row(obj, panel_thickness=16.0)
+        return obj
+
+
+def dowel_formula_vars(
+    row: DowelParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> dict[str, float]:
+    """Словарь переменных для вычисления формул в строке шканта."""
+    return {
+        "d": float(row.d),
+        "h": float(row.h),
+        "h1": float(row.h1),
+        "h2": float(row.h2),
+        "y": float(row.y),
+        "t": max(1.0, float(panel_thickness)),
+    }
+
+
+def recalculate_dowel_row(
+    row: DowelParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> dict[str, str]:
+    """Пересчитывает формульные поля строки ``DowelParams`` в топологическом порядке."""
+    if not row.formulas:
+        return {}
+
+    cycle = detect_formula_cycle(row.formulas, fields=DOWEL_FORMULA_FIELDS)
+    if cycle is not None:
+        chain = " → ".join(DOWEL_FIELD_LABELS.get(c, c.upper()) for c in cycle)
+        msg = f"Циклическая зависимость формул: {chain}"
+        return {c: msg for c in cycle[:-1]}
+
+    errors: dict[str, str] = {}
+    order = _topological_formula_order(row.formulas, fields=DOWEL_FORMULA_FIELDS)
+    for fld in order:
+        expr = row.formulas.get(fld, "")
+        if not expr:
+            continue
+        env = dowel_formula_vars(row, panel_thickness=panel_thickness)
+        cur_val = float(getattr(row, fld))
+        try:
+            val = eval_math_expression(expr, current_value=cur_val, variables=env)
+        except ValueError as exc:
+            errors[fld] = f"{DOWEL_FIELD_LABELS[fld]}: ошибка формулы «{expr}» ({exc})"
+            continue
+        lo, hi = DOWEL_FIELD_BOUNDS[fld]
+        if val < lo or val > hi:
+            errors[fld] = (
+                f"{DOWEL_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+            )
+            continue
+        setattr(row, fld, round(float(val), 3))
+    return errors
+
+
+def apply_dowel_cell_input(
+    row: DowelParams,
+    field_name: str,
+    raw: str,
+    *,
+    panel_thickness: float = 16.0,
+) -> tuple[bool, str]:
+    """Применяет ввод пользователя (число, формулу или +=/-=) к полю строки ``DowelParams``."""
+    fld = str(field_name).lower().strip()
+    if fld not in DOWEL_FORMULA_FIELDS:
+        return False, f"Неизвестное поле: {field_name}"
+
+    text = str(raw or "").strip()
+    backup = row.clone()
+
+    def _rollback(msg: str) -> tuple[bool, str]:
+        row.name = backup.name
+        for key in DOWEL_FORMULA_FIELDS:
+            setattr(row, key, getattr(backup, key))
+        row.formulas = dict(backup.formulas)
+        return False, msg
+
+    if not text:
+        setattr(row, fld, 0.0)
+        row.formulas.pop(fld, None)
+        errs = recalculate_dowel_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    lo, hi = DOWEL_FIELD_BOUNDS[fld]
+    env = dowel_formula_vars(row, panel_thickness=panel_thickness)
+    cur_val = float(getattr(row, fld))
+
+    if text.startswith(_REL_PREFIXES):
+        try:
+            val = eval_math_expression(text, current_value=cur_val, variables=env)
+        except ValueError as exc:
+            return _rollback(f"{DOWEL_FIELD_LABELS[fld]}: ошибка выражения «{text}» ({exc})")
+        if val < lo or val > hi:
+            return _rollback(
+                f"{DOWEL_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+            )
+        row.formulas.pop(fld, None)
+        setattr(row, fld, round(float(val), 3))
+        errs = recalculate_dowel_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    if is_fastener_formula(text):
+        norm = normalize_fastener_formula(text)
+        if not norm:
+            return _rollback(f"{DOWEL_FIELD_LABELS[fld]}: пустая формула")
+        row.formulas[fld] = norm
+        errs = recalculate_dowel_row(row, panel_thickness=panel_thickness)
+        if errs:
+            return _rollback(next(iter(errs.values())))
+        return True, ""
+
+    try:
+        val = eval_math_expression(text, current_value=cur_val, variables=env)
+    except ValueError as exc:
+        return _rollback(f"{DOWEL_FIELD_LABELS[fld]}: неверное число «{text}» ({exc})")
+    if val < lo or val > hi:
+        return _rollback(
+            f"{DOWEL_FIELD_LABELS[fld]}={val:g} вне допустимого диапазона [{lo:g}..{hi:g}]"
+        )
+    row.formulas.pop(fld, None)
+    setattr(row, fld, round(float(val), 3))
+    errs = recalculate_dowel_row(row, panel_thickness=panel_thickness)
+    if errs:
+        return _rollback(next(iter(errs.values())))
+    return True, ""
+
+
+def validate_dowel_row(
+    row: DowelParams,
+    *,
+    panel_thickness: float = 16.0,
+) -> list[str]:
+    """Инженерные предупреждения для строки шканта (не блокирующие сохранение)."""
+    warnings: list[str] = []
+    t = max(1.0, float(panel_thickness))
+    has_d = row.d > 0
+    has_face = has_d and row.h1 > 0
+    has_edge = has_d and row.h2 > 0
+    has_butt = has_d and row.h > 0
+    if not (has_face or has_edge or has_butt):
+        warnings.append("Все отверстия отключены (диаметр или глубина равны 0)")
+        return warnings
+    if has_face and row.h1 >= t:
+        warnings.append(f"Глубина в пласть H1 ({row.h1:g} мм) ≥ толщины плиты t ({t:g} мм) — сквозной выход")
+    if (has_edge or has_butt) and row.y > 0 and (row.y - row.d * 0.5 < 0.5 or row.y + row.d * 0.5 > t - 0.5):
+        warnings.append(f"Ось шканта Y ({row.y:g} мм) при ØD={row.d:g} мм выходит к границе плиты t={t:g} мм")
+    if has_face and has_edge and row.h > 0 and (row.h1 + row.h2) < row.h - 2.0:
+        warnings.append(
+            f"Сумма глубин H1+H2 ({row.h1 + row.h2:g} мм) меньше длины отверстий H ({row.h:g} мм)"
+        )
+    return warnings
+
+
 def compute_rows_dirty_state(
     current_rows: list[Any],
     saved_rows: list[Any],
@@ -749,7 +1027,7 @@ def compute_rows_dirty_state(
 ) -> tuple[bool, set[int]]:
     """Сравнивает текущий список строк с последним сохранённым снимком.
 
-    Поддерживает ``ConfirmatParams`` и ``EccentricParams``.
+    Поддерживает ``ConfirmatParams``, ``EccentricParams`` и ``DowelParams``.
     Возвращает ``(is_dirty, dirty_row_indices)`` для отображения статуса ``*`` в заголовке и таблице.
     При сравнении формульные строки приводятся к одной толщине ``panel_thickness``, чтобы смена
     толщины плиты в предпросмотре не помечала неизменённые строки как несохранённые.
@@ -759,6 +1037,8 @@ def compute_rows_dirty_state(
         if c.formulas:
             if isinstance(c, EccentricParams):
                 recalculate_eccentric_row(c, panel_thickness=panel_thickness)
+            elif isinstance(c, DowelParams):
+                recalculate_dowel_row(c, panel_thickness=panel_thickness)
             else:
                 recalculate_confirmat_row(c, panel_thickness=panel_thickness)
         return c.to_dict()
@@ -990,6 +1270,113 @@ def reset_eccentric_rows(custom_path: Path | None = None) -> None:
             _log.debug("Could not remove fastener_constructor_eccentric_rows.json", exc_info=True)
 
 
+def default_dowel_rows() -> list[DowelParams]:
+    """Предустановленные шканты (8×35 и 10×35 для плиты S=16 мм)."""
+    return [
+        DowelParams(
+            name="Шкант 8×35 (S=16)",
+            d=8.0,
+            h=38.0,
+            h1=12.0,
+            h2=26.0,
+            y=8.0,
+        ),
+        DowelParams(
+            name="Шкант 10×35 (S=16)",
+            d=10.0,
+            h=38.0,
+            h1=12.0,
+            h2=26.0,
+            y=8.0,
+        ),
+    ]
+
+
+_SESSION_DOWEL_ROWS: list[DowelParams] | None = None
+_SESSION_DOWEL_SELECTED_INDEX: int = 0
+
+
+def _dowel_storage_file(custom_path: Path | None = None) -> Path:
+    if custom_path is not None:
+        return Path(custom_path)
+    return user_data_dir() / "fastener_constructor_dowel_rows.json"
+
+
+def load_dowel_rows(
+    custom_path: Path | None = None,
+) -> tuple[list[DowelParams], int]:
+    """Загружает сохранённые строки конструктора шкантов и индекс выбранной строки."""
+    global _SESSION_DOWEL_ROWS, _SESSION_DOWEL_SELECTED_INDEX
+    target = _dowel_storage_file(custom_path)
+    if target.is_file():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            raw_rows = raw.get("rows") if isinstance(raw, dict) else None
+            if isinstance(raw_rows, list) and raw_rows:
+                rows = [
+                    DowelParams.from_dict(item)
+                    for item in raw_rows
+                    if isinstance(item, dict)
+                ]
+                if rows:
+                    sel = int(raw.get("selected_index", 0) or 0)
+                    sel = max(0, min(sel, len(rows) - 1))
+                    if custom_path is None:
+                        _SESSION_DOWEL_ROWS = [r.clone() for r in rows]
+                        _SESSION_DOWEL_SELECTED_INDEX = sel
+                    return rows, sel
+        except Exception:  # noqa: BLE001 — граница JSON I/O
+            _log.debug("Could not load fastener_constructor_dowel_rows.json", exc_info=True)
+
+    if custom_path is None and _SESSION_DOWEL_ROWS:
+        sel = max(0, min(_SESSION_DOWEL_SELECTED_INDEX, len(_SESSION_DOWEL_ROWS) - 1))
+        return [r.clone() for r in _SESSION_DOWEL_ROWS], sel
+
+    return default_dowel_rows(), 0
+
+
+def save_dowel_rows(
+    rows: list[DowelParams],
+    selected_index: int = 0,
+    custom_path: Path | None = None,
+) -> None:
+    """Сохраняет строки конструктора шкантов в память и на диск."""
+    global _SESSION_DOWEL_ROWS, _SESSION_DOWEL_SELECTED_INDEX
+    clean = [r.clone() for r in (rows or [])] or default_dowel_rows()
+    sel = max(0, min(int(selected_index or 0), len(clean) - 1))
+    if custom_path is None:
+        _SESSION_DOWEL_ROWS = [r.clone() for r in clean]
+        _SESSION_DOWEL_SELECTED_INDEX = sel
+
+    target = _dowel_storage_file(custom_path)
+    payload = {
+        "selected_index": sel,
+        "rows": [r.to_dict() for r in clean],
+    }
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001 — граница JSON I/O
+        _log.debug("Could not save fastener_constructor_dowel_rows.json", exc_info=True)
+
+
+def reset_dowel_rows(custom_path: Path | None = None) -> None:
+    """Сбрасывает пользовательские строки шкантов к значениям по умолчанию."""
+    global _SESSION_DOWEL_ROWS, _SESSION_DOWEL_SELECTED_INDEX
+    if custom_path is None:
+        _SESSION_DOWEL_ROWS = None
+        _SESSION_DOWEL_SELECTED_INDEX = 0
+    target = _dowel_storage_file(custom_path)
+    if target.is_file():
+        try:
+            target.unlink()
+        except OSError:
+            _log.debug("Could not remove fastener_constructor_dowel_rows.json", exc_info=True)
+
+
 def list_constructor_fasteners(
     *,
     custom_path: Path | None = None,
@@ -998,12 +1385,15 @@ def list_constructor_fasteners(
     eccentric_rows: list[EccentricParams] | None = None,
     eccentric_custom_path: Path | None = None,
     include_eccentric: bool | None = None,
+    dowel_rows: list[DowelParams] | None = None,
+    dowel_custom_path: Path | None = None,
+    include_dowel: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Возвращает единый список параметрической фурнитуры Конструктора (без Библиотеки материалов).
 
-    Включает параметрические конфирматы (``ctor_conf_*``) и эксцентриковые стяжки (``ctor_ecc_*``).
-    Если явно передан только ``confirmat_rows`` без ``eccentric_rows`` и ``include_eccentric``,
-    возвращает только переданные конфирматы для обратной совместимости точечных вызовов.
+    Включает параметрические конфирматы (``ctor_conf_*``), эксцентриковые стяжки (``ctor_ecc_*``)
+    и шканты (``ctor_dowel_*``). Если явно переданы только отдельные списки строк без флагов
+    ``include_*``, возвращает только переданные категории для обратной совместимости.
     """
     if confirmat_rows is not None:
         c_rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
@@ -1022,7 +1412,7 @@ def list_constructor_fasteners(
     want_eccentric = (
         bool(include_eccentric)
         if include_eccentric is not None
-        else (eccentric_rows is not None or confirmat_rows is None)
+        else (eccentric_rows is not None or (confirmat_rows is None and dowel_rows is None))
     )
     if want_eccentric:
         if eccentric_rows is not None:
@@ -1036,6 +1426,24 @@ def list_constructor_fasteners(
             ed["type_label"] = "Эксцентриковая стяжка"
             ed["article"] = ""
             items.append(ed)
+
+    want_dowel = (
+        bool(include_dowel)
+        if include_dowel is not None
+        else (dowel_rows is not None or (confirmat_rows is None and eccentric_rows is None))
+    )
+    if want_dowel:
+        if dowel_rows is not None:
+            dw_rows = [r.clone() for r in dowel_rows] or default_dowel_rows()
+        else:
+            dw_rows, _ = load_dowel_rows(custom_path=dowel_custom_path)
+        for idx, dw_row in enumerate(dw_rows, start=1):
+            dd = dw_row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+            dd["fastener_id"] = f"ctor_dowel_{idx}"
+            dd["source"] = "Параметрическая"
+            dd["type_label"] = "Шкант"
+            dd["article"] = ""
+            items.append(dd)
 
     return items
 
