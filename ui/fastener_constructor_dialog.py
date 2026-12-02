@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -150,6 +151,9 @@ _IMPLEMENTED_TYPES = {"confirmat", "minifix", "dowel"}
 
 
 
+_SVG_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}(?![0-9a-fA-F])")
+
+
 def _recolor_svg(raw: str, *, for_dark: bool) -> str:
     """Подменяет палитру SVG под светлую / тёмную тему.
 
@@ -207,9 +211,10 @@ def _recolor_svg(raw: str, *, for_dark: bool) -> str:
             "#FDE68A": "#b45309",
             "#fde68a": "#b45309",
         }
-    for old, new in mapping.items():
-        raw = raw.replace(old, new)
-    return raw
+    # Один проход по регулярному выражению: цепочка str.replace перекрашивала уже
+    # заменённые цвета повторно (например, #0c0e12 → #e9edf3 → #2a2e36).
+    lowered = {old.lower(): new for old, new in mapping.items()}
+    return _SVG_HEX_RE.sub(lambda m: lowered.get(m.group(0).lower(), m.group(0)), raw)
 
 
 def _themed_fastener_icon(svg_path: Path, size: int = 48) -> QIcon:

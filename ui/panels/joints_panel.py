@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable
 
 try:
@@ -264,6 +265,8 @@ from core.joint import (
     is_single_joint_record,
 )
 
+_log = logging.getLogger(__name__)
+
 
 class JointsPanelWidget(QWidget):
     """Встраиваемый виджет «Стыки»: список параметрических стыков, пресет, шаг, отступы и удаление."""
@@ -459,10 +462,11 @@ class JointsPanelWidget(QWidget):
                             if find_joint(pa, pb) is None and find_joint(pa, pb, tol=3.0) is None:
                                 broken = True
                                 txt = txt + " [не касаются]"
-                        except Exception as exc:
+                        except Exception:
+                            # Проверка касания упала — помечаем стык как проблемный и пишем причину в лог
+                            _log.warning("Не удалось проверить касание панелей стыка %s", rec.uid, exc_info=True)
                             broken = True
                             txt = txt + " [ошибка проверки]"
-                            _ = exc
                     item = QListWidgetItem(txt)
                     item.setData(Qt.ItemDataRole.UserRole, (b, rec.uid))
                     try:
@@ -488,9 +492,9 @@ class JointsPanelWidget(QWidget):
                             from ui.theme import current_theme
 
                             item.setForeground(QBrush(QColor(current_theme().error)))
-                        except Exception as exc:
+                        except Exception:
                             # headless / без QtGui — статус указан в тексте [нет детали] / [не касаются]
-                            _ = exc
+                            _log.debug("Не удалось подсветить проблемный стык цветом", exc_info=True)
                     self.list_widget.addItem(item)
                     if prev_uid and rec.uid == prev_uid and (prev_block is None or b is prev_block):
                         selected_row = total

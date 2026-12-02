@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QValidator
 from core.formula import context_vars_from_object, eval_math_expression
 from core.logging_setup import get_logger
+from ui.theme import current_theme
 
 _log = get_logger("dialogs")
 
@@ -141,8 +142,6 @@ class CreatePanelDialog(QDialog):
 
         from PyQt6.QtWidgets import QHBoxLayout
         from ui.icon_utils import render_svg_pixmap
-        from ui.theme import current_theme
-
         c = current_theme()
         hint_row = QHBoxLayout()
         hint_row.setContentsMargins(0, 0, 0, 0)
@@ -245,7 +244,7 @@ class HoleDialog(QDialog):
         self.rules_label = QLabel("")
         self.rules_label.setWordWrap(True)
         self.rules_label.setStyleSheet(
-            "color: #444; font-size: 11px; background: #f5f5f5; "
+            f"color: {current_theme().text}; font-size: 11px; background: {current_theme().bg_alt}; "
             "padding: 6px 8px; border-radius: 4px;"
         )
         form.addRow("Правила:", self.rules_label)
@@ -264,7 +263,7 @@ class HoleDialog(QDialog):
             "Координаты в системе панели (0,0,0 — угол).\n"
             "Ось — направление сверла от точки входа. Ядро вычитает цилиндр из B-Rep."
         )
-        hint.setStyleSheet("color: #666666; font-size: 11px;")
+        hint.setStyleSheet(f"color: {current_theme().text_dim}; font-size: 11px;")
         layout.addWidget(hint)
 
         buttons = QDialogButtonBox(
@@ -424,7 +423,7 @@ class MirrorPanelDialog(QDialog):
         self.preview_label = QLabel("")
         self.preview_label.setWordWrap(True)
         self.preview_label.setStyleSheet(
-            "color: #334155; font-size: 11px; background: #f1f5f9; "
+            f"color: {current_theme().text}; font-size: 11px; background: {current_theme().bg_alt}; "
             "padding: 6px 8px; border-radius: 4px;"
         )
         form.addRow("Расчёт:", self.preview_label)
@@ -535,7 +534,7 @@ class LinearArrayDialog(QDialog):
         self.preview_label = QLabel("")
         self.preview_label.setWordWrap(True)
         self.preview_label.setStyleSheet(
-            "color: #334155; font-size: 11px; background: #f1f5f9; "
+            f"color: {current_theme().text}; font-size: 11px; background: {current_theme().bg_alt}; "
             "padding: 6px 8px; border-radius: 4px;"
         )
         form.addRow("Координаты копий:", self.preview_label)

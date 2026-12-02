@@ -23,6 +23,7 @@ class ThemeColors:
     bg_panel: str
     bg_input: str
     border: str
+    input_border: str  # рамка полей ввода: в тёмной теме чуть заметнее фона инпута
     # text
     text: str
     text_dim: str
@@ -49,6 +50,7 @@ DARK = ThemeColors(
     bg_panel="#2d2d2d",    # доки, панели, содержимое вкладок, кнопки
     bg_input="#3c3c3c",    # поля ввода, таблицы, списки (мягкий контраст)
     border="#3c3c3c",      # границы без «реза глаз»
+    input_border="#4a4a4a",
     text="#d4d4d4",
     text_dim="#858585",
     text_title="#e8e8e8",
@@ -73,6 +75,7 @@ LIGHT = ThemeColors(
     bg_panel="#f7f8fa",     # доки, боковые панели
     bg_input="#ffffff",     # поля ввода, таблицы, списки
     border="#c5cad3",      # заметные границы
+    input_border="#c5cad3",
     text="#1e1e1e",
     text_dim="#5c6570",
     text_title="#111827",
@@ -180,7 +183,7 @@ def build_stylesheet(c: ThemeColors, icons_dir: Path | None = None) -> str:
     # Фокус: мягкий акцент, без яркой обводки «как в Material»
     input_focus = c.accent if c.name == "dark" else c.accent
     list_alt = c.bg if c.name == "dark" else c.bg_panel
-    input_border = "#4a4a4a" if c.name == "dark" else c.border  # чуть заметнее фона инпута, но не контрастно
+    input_border = c.input_border
     return f"""
 /* NestCraft theme: {c.name} */
 QWidget {{

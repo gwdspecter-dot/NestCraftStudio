@@ -83,7 +83,6 @@ class CatalogBrowserDialog(QDialog):
         header.addWidget(title)
         header.addStretch()
         self.stats_label = QLabel("")
-        self.stats_label.setStyleSheet("color: #888; font-size: 11px;")
         self.stats_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.stats_label.setFixedHeight(22)
         header.addWidget(self.stats_label)
@@ -100,22 +99,14 @@ class CatalogBrowserDialog(QDialog):
         left_lay.setContentsMargins(0, 0, 6, 0)
         left_lay.setSpacing(4)
 
-        left_title = QLabel("<b>Группы каталога</b>")
-        left_title.setStyleSheet(
-            "font-size: 13px; padding: 4px 6px; background: #e8eef6; border-radius: 4px;"
-        )
-        left_lay.addWidget(left_title)
+        self._left_title = QLabel("<b>Группы каталога</b>")  # оформление — в refresh_theme()
+        left_lay.addWidget(self._left_title)
 
         self.group_tree = QTreeWidget()
         self.group_tree.setHeaderHidden(True)
         self.group_tree.setMinimumWidth(240)
         self.group_tree.setIndentation(18)
         self.group_tree.setUniformRowHeights(True)
-        self.group_tree.setStyleSheet(
-            "QTreeWidget { font-size: 13px; border: 1px solid #c5d0de; }"
-            "QTreeWidget::item { padding: 3px 4px; }"
-            "QTreeWidget::item:selected { background: #3d6ea5; color: white; }"
-        )
         self.group_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.group_tree.customContextMenuRequested.connect(self._on_group_context_menu)
         self.group_tree.itemSelectionChanged.connect(self._on_group_selected)
@@ -159,7 +150,6 @@ class CatalogBrowserDialog(QDialog):
         bottom.setContentsMargins(0, 0, 0, 0)
         bottom.setSpacing(8)
         self.path_label = QLabel("")
-        self.path_label.setStyleSheet("color: #888; font-size: 10px;")
         self.path_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         bottom.addWidget(self.path_label)
         bottom.addStretch()
@@ -668,7 +658,7 @@ class CatalogBrowserDialog(QDialog):
         while form.rowCount():
             form.removeRow(0)
         for label, value in rows:
-            lbl = QLabel(f"<span style='color:#666'>{label}:</span>")
+            lbl = QLabel(f"<span style='color:{current_theme().text_dim}'>{label}:</span>")
             val = QLabel(str(value))
             val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             val.setWordWrap(True)
@@ -983,6 +973,18 @@ class CatalogBrowserDialog(QDialog):
 
     def refresh_theme(self) -> None:
         c = current_theme()
+        # Цвета только из темы: окно должно читаться и в light, и в dark
+        self.stats_label.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
+        self.path_label.setStyleSheet(f"color: {c.text_dim}; font-size: 10px;")
+        self._left_title.setStyleSheet(
+            f"font-size: 13px; padding: 4px 6px; color: {c.text_title}; "
+            f"background: {c.bg_alt}; border-radius: 4px;"
+        )
+        self.group_tree.setStyleSheet(
+            f"QTreeWidget {{ font-size: 13px; border: 1px solid {c.border}; }}"
+            "QTreeWidget::item { padding: 3px 4px; }"
+            f"QTreeWidget::item:selected {{ background: {c.select_bg}; color: {c.select_fg}; }}"
+        )
         icon_map = (
             ("add_mat_btn", "action_add.svg", c.text),
             ("edit_mat_btn", "action_edit.svg", c.text),

@@ -2610,11 +2610,12 @@ class MainWindow(QMainWindow):
 
         tools_menu.addSeparator()
 
-        act_hole = QAction(QIcon(str(_ICONS_DIR / "tool_fastener.svg")), "Крепёж по стыку (Ctrl+H)", self)
-        act_hole.setShortcut(QKeySequence("Ctrl+H"))
-        act_hole.setToolTip("Крепёж по стыку (Ctrl+H)")
-        act_hole.triggered.connect(self.add_hole_to_selected)
-        tools_menu.addAction(act_hole)
+        # Один QAction на меню и левую панель: два действия с одним шорткатом Qt считает неоднозначными
+        self.act_hole = QAction(QIcon(str(_ICONS_DIR / "tool_fastener.svg")), "Крепёж по стыку (Ctrl+H)", self)
+        self.act_hole.setShortcut(QKeySequence("Ctrl+H"))
+        self.act_hole.setToolTip("Крепёж по стыку (Ctrl+H)")
+        self.act_hole.triggered.connect(self.add_hole_to_selected)
+        tools_menu.addAction(self.act_hole)
         act_hole_manual = QAction("Присадка по координатам…", self)
         act_hole_manual.triggered.connect(self.add_hole_manual)
         tools_menu.addAction(act_hole_manual)
@@ -2910,11 +2911,7 @@ class MainWindow(QMainWindow):
         left_tb.addAction(act_front)
 
         left_tb.addSeparator()
-        act_hole_btn = QAction(QIcon(str(_ICONS_DIR / "tool_fastener.svg")), "Крепёж по стыку", self)
-        act_hole_btn.setToolTip("Крепёж по стыку (Ctrl+H)")
-        act_hole_btn.setShortcut(QKeySequence("Ctrl+H"))
-        act_hole_btn.triggered.connect(self.add_hole_to_selected)
-        left_tb.addAction(act_hole_btn)
+        left_tb.addAction(self.act_hole)  # общий QAction, создан в _create_menu_bar
 
         left_tb.addSeparator()
         act_dup_btn = QAction(QIcon(str(_ICONS_DIR / "tool_duplicate.svg")), "Дублировать", self)

@@ -4755,6 +4755,8 @@ class Viewport3D(QOpenGLWidget):
             try:
                 wx, wy, wz = glmath.project(cx, cy, cz, mvp, vp)
             except Exception:
+                # Не удалось спроецировать угол — не отсекаем деталь (консервативно), но фиксируем причину
+                _log.debug("Ошибка проекции угла детали при экранном отсечении", exc_info=True)
                 return True
             if wz < 0.0:
                 behind += 1
@@ -5216,6 +5218,7 @@ class Viewport3D(QOpenGLWidget):
                 sx = int(wx / dpr)
                 sy = int((vp[3] - wy) / dpr)
             except Exception:
+                _log.debug("Ошибка проекции середины размерной линии", exc_info=True)
                 continue
 
             stripe_col = theme_accent if is_active else fixed_dim_accent
@@ -5294,6 +5297,7 @@ class Viewport3D(QOpenGLWidget):
                 asx = int(wx / dpr)
                 asy = int((vp[3] - wy) / dpr)
             except Exception:
+                _log.debug("Ошибка проекции биссектрисы углового размера", exc_info=True)
                 continue
 
             ang_stripe = theme_accent if is_active else theme_warning

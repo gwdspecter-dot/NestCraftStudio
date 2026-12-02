@@ -726,7 +726,7 @@ class JointSchemesTab(QWidget):
             "Смещение дополнительной фурнитуры от основной к центру стыка (мм)"
         )
         self.spin_aux_offset.valueChanged.connect(self._on_editor_changed)
-        aux_form.addRow(_form_label("Смещение доп. фурнитуры от основной:"), self.spin_aux_offset)
+        aux_form.addRow(_form_label("Смещение дополнительной фурнитуры от основной:"), self.spin_aux_offset)
 
         self.chk_aux_sym_pair = QCheckBox("1-2 дополнительной фурнитуры симметрично")
         self.chk_aux_sym_pair.setToolTip(
@@ -748,7 +748,7 @@ class JointSchemesTab(QWidget):
         self.spin_min_length.setSuffix(" мм")
         self.spin_min_length.setMinimumWidth(110)
         self.spin_min_length.valueChanged.connect(self._on_editor_changed)
-        min_form.addRow(_form_label("Мин. длина стыка для установки:"), self.spin_min_length)
+        min_form.addRow(_form_label("Минимальная длина стыка для установки:"), self.spin_min_length)
 
         self.spin_min_width = QDoubleSpinBox()
         self.spin_min_width.setRange(0.0, 500.0)
@@ -757,7 +757,7 @@ class JointSchemesTab(QWidget):
         self.spin_min_width.setSuffix(" мм")
         self.spin_min_width.setMinimumWidth(110)
         self.spin_min_width.valueChanged.connect(self._on_editor_changed)
-        min_form.addRow(_form_label("Мин. ширина стыка для установки:"), self.spin_min_width)
+        min_form.addRow(_form_label("Минимальная ширина стыка для установки:"), self.spin_min_width)
 
         form_v.addLayout(form)
         form_v.addWidget(self._aux_settings_box)
@@ -828,7 +828,7 @@ class JointSchemesTab(QWidget):
         """Обновляет цвета и SVG-иконки под текущую тему приложения (light / dark)."""
         c = current_theme()
         is_dark = c.name == "dark"
-        input_border = "#454545" if is_dark else c.border
+        input_border = c.input_border
 
         self._left_pane.setStyleSheet(
             f"""
