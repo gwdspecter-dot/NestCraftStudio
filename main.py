@@ -5,7 +5,8 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QSurfaceFormat, QIcon
 from PyQt6.QtCore import QTimer
 
-from core.version import APP_VERSION, MIN_BUILD123D_VERSION
+from infra.file_association import extract_startup_project_path
+from infra.version import APP_VERSION, MIN_BUILD123D_VERSION
 from ui.splash import SplashScreen, run_with_splash
 
 _ROOT = Path(__file__).resolve().parent
@@ -46,7 +47,7 @@ def main():
         app.setWindowIcon(QIcon(str(_LOGO)))
 
     # Логирование после имён приложения (AppDataLocation) — план §2.1
-    from core.logging_setup import setup_logging, install_excepthook, get_logger
+    from infra.logging_setup import setup_logging, install_excepthook, get_logger
     log_path = setup_logging()
     install_excepthook(show_dialog=True)
     log = get_logger("main")
@@ -57,7 +58,7 @@ def main():
         splash.show_message("Загрузка ядра CAD…", 22)
 
         try:
-            from core.cad_kernel import CADKernel
+            from cad.cad_kernel import CADKernel
         except ImportError as exc:
             err_text = format_build123d_error(exc)
             log.critical("Missing or incompatible build123d: %s", exc)
@@ -70,16 +71,16 @@ def main():
             raise SystemExit(1) from exc
 
         # Тяжёлые импорты после проверки CAD-ядра и показа splash
+        from app.context import AppContext
         from ui.main_window import MainWindow
 
         splash.show_message("Подготовка каталога материалов…", 38)
+        app_ctx: AppContext | None = None
         try:
-            from core.catalog import CatalogService
-            from core.scene_controller import SceneController
-            CatalogService.instance()  # прогрев SQLite + seed
-            SceneController.instance()
+            app_ctx = AppContext.create_default()  # прогрев SQLite + SceneController + сервисы
+            app.aboutToQuit.connect(app_ctx.shutdown)
         except Exception:
-            get_logger("catalog").exception("CatalogService init failed")
+            get_logger("catalog").exception("AppContext init failed")
 
         splash.show_message("Прогрев ядра B-Rep (build123d)…", 55)
         try:
@@ -89,14 +90,22 @@ def main():
 
         splash.show_message("Создание главного окна…", 70)
 
-        window = MainWindow()
+        window = MainWindow(context=app_ctx)
 
         splash.show_message("Подключение панелей и вьюпорта…", 88)
         window.show()
         splash.show_message("Готово", 100)
         return window
 
+    startup_project = extract_startup_project_path(sys.argv[1:])
     window = run_with_splash(_boot, version=APP_VERSION)
+    if startup_project is not None and window is not None:
+        QTimer.singleShot(
+            0,
+            lambda target=str(startup_project): window.open_project_from_path(
+                target, confirm_discard=False
+            ),
+        )
 
     # Небольшая задержка, чтобы splash успел показать 100%
     QTimer.singleShot(200, lambda: None)

@@ -31,7 +31,7 @@ def _make_stub_joint(length_mm: float = 500.0, width_mm: float = 16.0) -> _StubJ
 
 
 def _make_combo_scheme(*, step_multiple_mm: float = 0.0):
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
 
     return JointScheme(
         id="sch_stage2_combo",
@@ -72,7 +72,7 @@ def _make_combo_scheme(*, step_multiple_mm: float = 0.0):
 
 def test_step_multiple_32mm_symmetric_and_anchored() -> None:
     """Кратность шага 32 мм округляет шаг вниз, сохраняя мин. отступ от краёв и симметрию."""
-    from core.joint_schemes import JointScheme, compute_scheme_main_positions_t, validate_joint_scheme
+    from domain.joint_schemes import JointScheme, compute_scheme_main_positions_t, validate_joint_scheme
 
     # 1. Симметричная, длина 500 мм, отступ 50 мм → базовый шаг 400 → кратный 32 = 384 → [58, 442]
     sch = _make_combo_scheme(step_multiple_mm=32.0)
@@ -112,7 +112,7 @@ def test_step_multiple_32mm_symmetric_and_anchored() -> None:
 
 def test_independent_slot_overrides_move_only_target_fastener() -> None:
     """Сдвиг основного крепежа не трогает дополнительный (и наоборот); слоты стабильны."""
-    from core.joint_schemes import evaluate_scheme_fasteners
+    from domain.joint_schemes import evaluate_scheme_fasteners
 
     sch = _make_combo_scheme(step_multiple_mm=0.0)
     joint = _make_stub_joint(length_mm=500.0, width_mm=16.0)
@@ -144,7 +144,7 @@ def test_independent_slot_overrides_move_only_target_fastener() -> None:
 
 def test_update_slot_state_collision_guard_undo_and_b3d_roundtrip(tmp_path: Path) -> None:
     """Перемещение слота через EditJointCommand защищает от наезда, откатывается Undo и сохраняется в .b3d."""
-    from core.joint import (
+    from domain.joint import (
         JointRecord,
         apply_joints,
         build_joint_property_update_state,
@@ -156,9 +156,9 @@ def test_update_slot_state_collision_guard_undo_and_b3d_roundtrip(tmp_path: Path
         get_joint_slot_overrides,
         update_joint_fastener_slot_state,
     )
-    from core.joint_schemes import FastenerRef, default_joint_scheme_library
-    from core.project_io import load_project, save_project
-    from core.undo import EditJointCommand, UndoStack
+    from domain.joint_schemes import FastenerRef, default_joint_scheme_library
+    from infra.project_io import load_project, save_project
+    from app.undo import EditJointCommand, UndoStack
     from models.panel import Block, Panel
 
     left = Panel("Бок Л", 0, 0, 0, 16, 720, 500, rebuild=False)

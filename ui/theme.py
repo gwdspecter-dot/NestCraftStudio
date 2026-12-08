@@ -9,7 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
-from core.logging_setup import get_logger
+from infra.logging_setup import get_logger
 
 _log = get_logger("theme")
 

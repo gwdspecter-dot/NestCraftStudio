@@ -4,8 +4,8 @@ conftest.pytest_configure(None)
 
 import unittest
 
-from core.undo import EditPropertyCommand, UndoStack
-from core.validation import ValidationError, validate_cabinet_params
+from app.undo import EditPropertyCommand, UndoStack
+from domain.validation import ValidationError, validate_cabinet_params
 from models.panel import ParametricCabinet
 
 

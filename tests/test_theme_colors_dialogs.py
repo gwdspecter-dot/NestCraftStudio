@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 _HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 
 
-@pytest.mark.parametrize("rel", ["ui/dialogs.py", "ui/catalog_browser.py"])
+@pytest.mark.parametrize("rel", ["ui/dialogs.py", "ui/catalog_browser.py", "ui/catalog_browser_actions.py"])
 def test_no_hardcoded_hex_colors(rel):
     src = (ROOT / rel).read_text(encoding="utf-8")
     assert not _HEX_RE.findall(src), f"{rel}: захардкоженные цвета {_HEX_RE.findall(src)}"

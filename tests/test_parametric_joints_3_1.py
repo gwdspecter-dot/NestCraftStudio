@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.joint import JointRecord, apply_joints
-from core.project_io import load_project, migrate_project_dict, save_project
-from core.undo import (
+from domain.joint import JointRecord, apply_joints
+from infra.project_io import load_project, migrate_project_dict, save_project
+from app.undo import (
     DeleteJointCommand,
     EditJointCommand,
     EditPropertyCommand,
@@ -14,7 +14,7 @@ from core.undo import (
     ResizePanelCommand,
     UndoStack,
 )
-from core.version import FORMAT_VERSION
+from infra.version import FORMAT_VERSION
 from models.panel import Block, Panel, ParametricCabinet
 
 
@@ -198,7 +198,7 @@ def test_edit_and_delete_joint_commands_with_undo_redo():
 
 def test_b3d_format_0_0_7_migration_and_roundtrip(tmp_path: Path):
     """П. 3.1: хранение JointRecord в block.joints и в .b3d (миграция 0.0.6 → FORMAT_VERSION + roundtrip)."""
-    from core.project_io import version_cmp
+    from infra.project_io import version_cmp
 
     assert version_cmp(FORMAT_VERSION, "0.0.7") >= 0
 

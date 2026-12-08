@@ -48,9 +48,9 @@ def _iter_python_files(rel_dirs: tuple[str, ...]) -> list[str]:
 
 
 def test_no_emojis_in_runtime_code() -> None:
-    """В рабочих пакетах core/, models/, ui/ не должно оставаться смайлов и юникод-пиктограмм."""
+    """В рабочих пакетах models/, cad/, domain/, infra/, app/, ui/ не должно оставаться смайлов и юникод-пиктограмм."""
     offenders: list[str] = []
-    for path in _iter_python_files(("core", "models", "ui")):
+    for path in _iter_python_files(("models", "cad", "domain", "infra", "app", "ui")):
         rel = os.path.relpath(path, ROOT_DIR)
         with open(path, "r", encoding="utf-8") as fh:
             for lineno, line in enumerate(fh, 1):
@@ -102,13 +102,13 @@ def test_all_referenced_svg_icons_exist() -> None:
 
 
 def test_core_and_models_do_not_import_ui() -> None:
-    """Инвариант слоёв: core/ и models/ не импортируют ui/ (в том числе ui.icon_utils)."""
+    """Инвариант слоёв: не-UI пакеты не импортируют ui/ (в том числе ui.icon_utils)."""
     import_re = re.compile(r"^\s*(?:from\s+ui(?:\.|\s)|import\s+ui(?:\.|\s|$))")
     violations: list[str] = []
-    for path in _iter_python_files(("core", "models")):
+    for path in _iter_python_files(("models", "cad", "domain", "infra", "app")):
         rel = os.path.relpath(path, ROOT_DIR)
         with open(path, "r", encoding="utf-8") as fh:
             for lineno, line in enumerate(fh, 1):
                 if import_re.match(line):
                     violations.append(f"{rel}:{lineno}: {line.strip()}")
-    assert not violations, "Нарушение архитектуры слоёв (импорт ui из core/models):\n" + "\n".join(violations)
+    assert not violations, "Нарушение архитектуры слоёв (импорт ui из не-UI слоёв):\n" + "\n".join(violations)

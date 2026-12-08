@@ -1,6 +1,6 @@
 """EditPropertyCommand: rename без rebuild; undo/redo."""
 
-from core.undo import EditPropertyCommand
+from app.undo import EditPropertyCommand
 
 
 def test_rename_does_not_call_rebuild(make_panel, monkeypatch):

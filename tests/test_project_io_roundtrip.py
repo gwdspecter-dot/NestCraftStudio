@@ -1,6 +1,6 @@
 """round-trip .b3d: role, thickness_axis, rx/ry/rz, missing_material."""
 
-from core.project_io import _panel_to_dict, _panel_from_dict, scene_to_dict, scene_from_dict
+from infra.project_io import _panel_to_dict, _panel_from_dict, scene_to_dict, scene_from_dict
 
 
 def test_panel_roundtrip_fields(make_panel):
@@ -37,7 +37,7 @@ def test_save_project_permissions_not_0600(tmp_path):
     import os
     import stat
     import sys
-    from core.project_io import save_project
+    from infra.project_io import save_project
 
     out = tmp_path / "test_proj.b3d"
     save_project(out, [], "proj")

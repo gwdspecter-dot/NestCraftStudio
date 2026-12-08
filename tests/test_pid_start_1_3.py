@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from core import project_io
+from infra import project_io
 
 
 def test_same_process_without_start_uses_pid_only(monkeypatch):

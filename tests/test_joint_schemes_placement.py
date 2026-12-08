@@ -14,10 +14,14 @@ MAIN_WINDOW_PY = ROOT_DIR / "ui" / "main_window.py"
 
 def test_stage4_viewport_and_mainwindow_ast_wiring() -> None:
     """Viewport3D реализует 3-кликовый поток схемы (1→2→превью→3→цикл до Esc), MainWindow его вызывает."""
-    vp_src = VIEWPORT_PY.read_text(encoding="utf-8")
-    vp_tree = ast.parse(vp_src, filename="ui/viewport.py")
-    vp_cls = next(n for n in vp_tree.body if isinstance(n, ast.ClassDef) and n.name == "Viewport3D")
-    vp_methods = {n.name for n in vp_cls.body if isinstance(n, ast.FunctionDef)}
+    vp_files = [VIEWPORT_PY] + sorted((ROOT_DIR / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
+    vp_methods: set[str] = set()
+    for vf in vp_files:
+        vtree = ast.parse(vf.read_text(encoding="utf-8"), filename=str(vf))
+        for n in vtree.body:
+            if isinstance(n, ast.ClassDef) and (n.name == "Viewport3D" or n.name.startswith("Viewport")):
+                vp_methods.update(m.name for m in n.body if isinstance(m, ast.FunctionDef))
 
     for required in (
         "begin_scheme_two_click_pick",
@@ -36,14 +40,15 @@ def test_stage4_viewport_and_mainwindow_ast_wiring() -> None:
     assert "explain_empty_scheme_on_joint" in vp_src
     assert "Qt.Key.Key_Backspace" in vp_src
 
-    mw_src = MAIN_WINDOW_PY.read_text(encoding="utf-8")
+    mw_files = [MAIN_WINDOW_PY] + sorted((ROOT_DIR / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
     assert "vp.start_scheme_placement(sch)" in mw_src
 
 
 def test_explain_empty_scheme_on_joint_messages() -> None:
     """explain_empty_scheme_on_joint возвращает понятную причину по мин. длине, ширине и правилам."""
-    from core.joint import explain_empty_scheme_on_joint
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from domain.joint import explain_empty_scheme_on_joint
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
 
     scheme = JointScheme(
         name="Конфирмат тест",
@@ -70,7 +75,7 @@ def test_explain_empty_scheme_on_joint_messages() -> None:
 
 def test_build_scheme_joint_commit_main_and_aux_preserves_manual_and_single_holes() -> None:
     """build_scheme_joint_commit сверлит осн.+доп. фурнитуру, не трогает ручные/одиночные и откатывается Undo."""
-    from core.joint import (
+    from domain.joint import (
         JOINT_SCHEME_PRESET_ID,
         SINGLE_FASTENER_PRESET_ID,
         JointRecord,
@@ -80,8 +85,8 @@ def test_build_scheme_joint_commit_main_and_aux_preserves_manual_and_single_hole
         is_scheme_joint_record,
         tag_joint_hole,
     )
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
-    from core.undo import PlaceJointFastenerCommand, UndoStack
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from app.undo import PlaceJointFastenerCommand, UndoStack
     from models.panel import Block, Panel
 
     scheme = JointScheme(
@@ -201,8 +206,8 @@ def test_build_scheme_joint_commit_main_and_aux_preserves_manual_and_single_hole
 
 def test_scheme_continuous_placement_state_machine_until_esc() -> None:
     """После 3-го клика схема ставится и режим возвращается на шаг 1/2 для следующей пары до Esc."""
-    from core.joint import is_scheme_joint_record
-    from core.undo import UndoStack
+    from domain.joint import is_scheme_joint_record
+    from app.undo import UndoStack
     from models.panel import Block, Panel
 
     # Запускаем логику методов Viewport3D напрямую на легковесном mock-вьюпорте (без OpenGL)
@@ -218,7 +223,7 @@ def test_scheme_continuous_placement_state_machine_until_esc() -> None:
         def emit(self, *args) -> None:
             self.events.append(args)
 
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
 
     scheme = JointScheme(
         id="sch_test_s4_loop",

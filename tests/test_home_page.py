@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from core.project_io import (
+from infra.project_io import (
     add_recent_file,
     build_recent_file_entries,
     clear_recent_files,
@@ -122,10 +122,13 @@ def test_home_page_structure_and_main_window_wiring_ast():
     for req in ("refresh_theme", "refresh_recent_files", "set_recent_files", "recent_file_paths"):
         assert req in hp_methods, f"HomePage не содержит метод {req}"
 
-    mw_src = MAIN_WINDOW_PY.read_text(encoding="utf-8")
-    mw_tree = ast.parse(mw_src, filename="ui/main_window.py")
-    mw_cls = next(n for n in mw_tree.body if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
-    mw_methods = {n.name for n in mw_cls.body if isinstance(n, ast.FunctionDef)}
+    mw_files = [MAIN_WINDOW_PY] + sorted((MAIN_WINDOW_PY.parent / "main_window_core").glob("*.py"))
+    mw_methods: set[str] = set()
+    for mf in mw_files:
+        mtree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        for n in mtree.body:
+            if isinstance(n, ast.ClassDef) and (n.name == "MainWindow" or n.name.startswith("MainWindow")):
+                mw_methods.update(m.name for m in n.body if isinstance(m, ast.FunctionDef))
     for req in (
         "refresh_theme",
         "is_home_page_visible",

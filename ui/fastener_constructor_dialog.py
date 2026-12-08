@@ -8,19 +8,26 @@
   │ ки │  таблица параметров │                  │
   │    │  [+] [×] [копия]    │                  │
   └────┴─────────────────────┴──────────────────┘
-Пока реализованы типы «Конфирмат», «Эксцентриковая стяжка» и «Шкант»; остальные кнопки-заглушки.
+Пока реализованы типы «Петля», «Конфирмат», «Эксцентриковая стяжка» и «Шкант»; остальные кнопки-заглушки.
 """
 
 from __future__ import annotations
-
-import math
 import re
-from pathlib import Path
-from typing import Any
-
-from PyQt6.QtCore import Qt, QSize, QByteArray, QEvent, QRectF, pyqtSignal
-from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QBrush, QFont, QPixmap, QShortcut
+from PyQt6.QtCore import QByteArray, QRectF
+from PyQt6.QtGui import QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
+from PyQt6.QtWidgets import QSizePolicy, QStyledItemDelegate
+from pathlib import Path
+from PyQt6.QtCore import (
+    Qt,
+    QSize,
+    QEvent,
+    pyqtSignal,
+)
+from PyQt6.QtGui import (
+    QKeySequence,
+    QShortcut,
+)
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -33,123 +40,42 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QSplitter,
-    QStyledItemDelegate,
     QTableWidget,
-    QTableWidgetItem,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
-
-from core.fastener_constructor import (
+from domain.fastener_constructor import (
     ConfirmatParams,
-    DOWEL_FIELD_LABELS,
     DowelParams,
-    ECCENTRIC_FIELD_LABELS,
     EccentricParams,
-    FASTENER_FIELD_LABELS,
-    apply_dowel_cell_input,
-    apply_eccentric_cell_input,
-    apply_fastener_cell_input,
-    compute_rows_dirty_state,
-    format_constructor_title,
-    format_row_number_label,
-    list_constructor_fasteners,
+    HingeParams,
     load_confirmat_rows,
     load_dowel_rows,
     load_eccentric_rows,
+    load_hinge_rows,
     recalculate_confirmat_row,
     recalculate_dowel_row,
     recalculate_eccentric_row,
-    save_confirmat_rows,
-    save_dowel_rows,
-    save_eccentric_rows,
-    validate_confirmat_row,
-    validate_dowel_row,
-    validate_eccentric_row,
+    recalculate_hinge_row,
 )
-from core.joint_schemes import JointScheme
 from ui.icon_utils import render_svg_icon
 from ui.joint_schemes_tab import JointSchemesTab
 from ui.theme import current_theme
-
-_BASE_DIALOG_TITLE = "Конструктор параметрической фурнитуры"
-_COL_TO_FIELD: dict[int, str] = {
-    2: "d1",
-    3: "d2",
-    4: "h",
-    5: "h1",
-}
-_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _COL_TO_FIELD.items()}
-_CONFIRMAT_HEADERS: list[str] = ["№", "Наименование", "D1", "D2", "H", "H1"]
-
-# Колонки «Эксцентриковая стяжка»: все поля кроме «Цвет», отсортированы по аналогии с конфирматом
-_ECCENTRIC_COL_TO_FIELD: dict[int, str] = {
-    2: "d1",
-    3: "h1",
-    4: "d",
-    5: "h",
-    6: "d2",
-    7: "h2",
-    8: "x",
-    9: "y",
-    10: "a",
-}
-_ECCENTRIC_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _ECCENTRIC_COL_TO_FIELD.items()}
-_ECCENTRIC_HEADERS: list[str] = [
-    "№",
-    "Наименование",
-    "D1",
-    "H1",
-    "D",
-    "H",
-    "D2",
-    "H2",
-    "X",
-    "Y",
-    "A",
-]
-
-# Колонки «Шкант»: все поля кроме «Цвет», отсортированы по аналогии с конфирматом
-_DOWEL_COL_TO_FIELD: dict[int, str] = {
-    2: "d",
-    3: "h",
-    4: "h1",
-    5: "h2",
-    6: "y",
-}
-_DOWEL_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _DOWEL_COL_TO_FIELD.items()}
-_DOWEL_HEADERS: list[str] = ["№", "Наименование", "D", "H", "H1", "H2", "Y"]
-
-_FORMULA_ROLE = Qt.ItemDataRole.UserRole + 1
-
-_ICONS = Path(__file__).resolve().parent / "icons" / "fasteners"
-
-_SCHEME_FILES_BY_TYPE: dict[str, tuple[str, ...]] = {
-    "confirmat": ("group.svg", "group2.svg"),
-    "minifix": ("minifix_scheme1.svg", "minifix_scheme2.svg"),
-    "dowel": ("dowel_scheme1.svg", "dowel_scheme2.svg"),
-}
-
-# Типы в левой панели (порядок = как в макете)
-_TYPE_BUTTONS: list[tuple[str, str, str]] = [
-    ("hinge", "Петля", "hinge.svg"),
-    ("confirmat", "Конфирмат", "confirmat.svg"),
-    ("minifix", "Эксцентриковая стяжка", "minifix.svg"),
-    ("double_minifix", "Двухсторонняя стяжка", "double_minifix.svg"),
-    ("shelf_pin", "Полкодержатель", "shelf_pin.svg"),
-    ("corner_bracket", "Уголок", "corner_bracket.svg"),
-    ("dowel", "Шкант", "dowel.svg"),
-    ("handle", "Ручка", "handle.svg"),
-]
-
-# Реализованные типы
-_IMPLEMENTED_TYPES = {"confirmat", "minifix", "dowel"}
-
-
+from ui.fastener_constructor_table import (
+    FastenerTableLogicMixin,
+    _BASE_DIALOG_TITLE,
+    _COL_TO_FIELD,
+    _FORMULA_ROLE,
+    _IMPLEMENTED_TYPES,
+)
+from ui.fastener_preview3d import (
+    ConfirmatPreview3D,
+    _ICONS,
+    _SCHEME_FILES_BY_TYPE,
+)
 
 _SVG_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}(?![0-9a-fA-F])")
 
@@ -314,521 +240,6 @@ class _SchemeWidget(QWidget):
         p.end()
 
 
-class ConfirmatPreview3D(QWidget):
-    """Интерактивный 3D-предпросмотр конфирмата между двумя панелями.
-
-    ЛКМ + перетаскивание — вращение, колесо — масштаб, двойной клик — сброс вида.
-    Рисуется через QPainter с сортировкой граней по глубине.
-    """
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setMinimumSize(280, 240)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip("ЛКМ — вращать · колесо — масштаб · двойной клик — сброс")
-
-        self._params: ConfirmatParams | EccentricParams | DowelParams = ConfirmatParams()
-        self._panel_thickness = 16.0
-        # Камера: углы в градусах, zoom
-        self._yaw = 35.0
-        self._pitch = 25.0
-        self._zoom = 1.0
-        self._drag_pos: tuple[float, float] | None = None
-        self._theme_name: str = ""
-        self._apply_theme_colors()
-
-    def set_params(
-        self,
-        p: ConfirmatParams | EccentricParams | DowelParams,
-        *,
-        panel_thickness: float | None = None,
-    ) -> None:
-        self._params = p
-        if panel_thickness is not None:
-            self._panel_thickness = max(4.0, float(panel_thickness))
-        self.update()
-
-    def refresh_theme(self) -> None:
-        """Обновляет палитру 3D-предпросмотра при смене светлой/тёмной темы."""
-        self._apply_theme_colors()
-        self.update()
-
-    def _apply_theme_colors(self) -> None:
-        """Фон и цвета модели под текущую тему — приглушённый зелёный, без «кислоты»."""
-        c = current_theme()
-        self._theme_name = c.name
-        if c.name == "dark":
-            self._bg = QColor(c.bg_alt)
-            # Приглушённый success/heading, без неонового #4AD06E
-            self._panel = QColor(0x3D, 0x8F, 0x6A, 160)
-            self._panel_edge = QColor(0x2F, 0x6E, 0x52)
-            self._screw = QColor(0x5A, 0xA8, 0x7A)
-            self._screw_edge = QColor(0x3A, 0x7A, 0x58)
-            self._dim = QColor(c.text)
-            self._hint = QColor(c.text_dim)
-        else:
-            self._bg = QColor(c.bg_panel)
-            self._panel = QColor(0x3A, 0x8A, 0x5C, 150)
-            self._panel_edge = QColor(0x2A, 0x6A, 0x48)
-            self._screw = QColor(0x2E, 0x7A, 0x52)
-            self._screw_edge = QColor(0x1E, 0x5A, 0x3C)
-            self._dim = QColor(c.text)
-            self._hint = QColor(c.text_dim)
-
-    # ── mouse / wheel ───────────────────────────────────────────────
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_pos = (event.position().x(), event.position().y())
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
-            event.accept()
-        else:
-            super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            x, y = event.position().x(), event.position().y()
-            dx = x - self._drag_pos[0]
-            dy = y - self._drag_pos[1]
-            self._yaw += dx * 0.45
-            self._pitch = max(-80.0, min(80.0, self._pitch + dy * 0.45))
-            self._drag_pos = (x, y)
-            self.update()
-            event.accept()
-        else:
-            super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_pos = None
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
-            event.accept()
-        else:
-            super().mouseReleaseEvent(event)
-
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._yaw = 35.0
-            self._pitch = 25.0
-            self._zoom = 1.0
-            self.update()
-            event.accept()
-        else:
-            super().mouseDoubleClickEvent(event)
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        delta = event.angleDelta().y()
-        if delta:
-            factor = 1.1 if delta > 0 else 1 / 1.1
-            self._zoom = max(0.4, min(3.0, self._zoom * factor))
-            self.update()
-            event.accept()
-        else:
-            super().wheelEvent(event)
-
-    # ── projection ──────────────────────────────────────────────────
-
-    def _project(self, x: float, y: float, z: float, cx: float, cy: float, scale: float):
-        """Поворот (yaw/pitch) + простая перспективная проекция → (sx, sy, depth)."""
-        yaw = math.radians(self._yaw)
-        pitch = math.radians(self._pitch)
-        # yaw around Y
-        cos_y, sin_y = math.cos(yaw), math.sin(yaw)
-        x1 = x * cos_y + z * sin_y
-        z1 = -x * sin_y + z * cos_y
-        y1 = y
-        # pitch around X
-        cos_p, sin_p = math.cos(pitch), math.sin(pitch)
-        y2 = y1 * cos_p - z1 * sin_p
-        z2 = y1 * sin_p + z1 * cos_p
-        x2 = x1
-        # orthographic-ish with slight perspective
-        s = scale * self._zoom
-        return cx + x2 * s, cy - y2 * s, z2
-
-    # ── paint ───────────────────────────────────────────────────────
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        from PyQt6.QtGui import QPolygonF
-        from PyQt6.QtCore import QPointF
-
-        if self._theme_name != current_theme().name:
-            self._apply_theme_colors()
-
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), self._bg)
-
-        w, h = self.width(), self.height()
-        cx, cy = w * 0.5, h * 0.52
-        # Базовый масштаб от размера виджета (мм → px при zoom=1)
-        base_scale = min(w, h) / 160.0
-
-        pr = self._params
-        t = max(4.0, float(self._panel_thickness))  # толщина панелей, мм
-
-        faces: list[tuple[float, list[tuple[float, float]], QColor, QColor]] = []
-
-        def add_box(x0, y0, z0, dx, dy, dz, fill: QColor, edge: QColor) -> None:
-            corners = [
-                (x0, y0, z0),
-                (x0 + dx, y0, z0),
-                (x0 + dx, y0 + dy, z0),
-                (x0, y0 + dy, z0),
-                (x0, y0, z0 + dz),
-                (x0 + dx, y0, z0 + dz),
-                (x0 + dx, y0 + dy, z0 + dz),
-                (x0, y0 + dy, z0 + dz),
-            ]
-            proj = [self._project(c[0], c[1], c[2], cx, cy, base_scale) for c in corners]
-            face_idx = [
-                (0, 1, 2, 3), (4, 5, 6, 7),
-                (0, 1, 5, 4), (3, 2, 6, 7),
-                (0, 3, 7, 4), (1, 2, 6, 5),
-            ]
-            normals = [
-                (0, 0, -1), (0, 0, 1),
-                (0, -1, 0), (0, 1, 0),
-                (-1, 0, 0), (1, 0, 0),
-            ]
-            light = (0.35, 0.75, 0.45)
-            light_len = math.sqrt(sum(v * v for v in light))
-            for fi, idx in enumerate(face_idx):
-                pts2 = [(proj[i][0], proj[i][1]) for i in idx]
-                depth = sum(proj[i][2] for i in idx) / 4.0
-                nx, ny, nz = normals[fi]
-                yaw = math.radians(self._yaw)
-                pitch = math.radians(self._pitch)
-                cos_y, sin_y = math.cos(yaw), math.sin(yaw)
-                nx1 = nx * cos_y + nz * sin_y
-                nz1 = -nx * sin_y + nz * cos_y
-                ny1 = ny
-                cos_p, sin_p = math.cos(pitch), math.sin(pitch)
-                ny2 = ny1 * cos_p - nz1 * sin_p
-                nz2 = ny1 * sin_p + nz1 * cos_p
-                nx2 = nx1
-                if nz2 < -0.05:
-                    continue
-                ndot = (nx2 * light[0] + ny2 * light[1] + nz2 * light[2]) / light_len
-                shade = 0.55 + 0.45 * max(0.0, ndot)
-                col = QColor(
-                    min(255, int(fill.red() * shade)),
-                    min(255, int(fill.green() * shade)),
-                    min(255, int(fill.blue() * shade)),
-                    fill.alpha(),
-                )
-                faces.append((depth, pts2, col, edge))
-
-        def add_cylinder(x0, y0, z0, length_mm, radius, fill, edge, n=14) -> None:
-            """Цилиндр вдоль +X, ось в (y0,z0)."""
-            if length_mm <= 0.01 or radius <= 0.05:
-                return
-            rings = []
-            for end in (0.0, length_mm):
-                ring = []
-                for i in range(n):
-                    a = 2 * math.pi * i / n
-                    yy = y0 + radius * math.sin(a)
-                    zz = z0 + radius * math.cos(a)
-                    ring.append(self._project(x0 + end, yy, zz, cx, cy, base_scale))
-                rings.append(ring)
-            for i in range(n):
-                j = (i + 1) % n
-                r0, r1 = rings[0], rings[1]
-                pts2 = [
-                    (r0[i][0], r0[i][1]),
-                    (r0[j][0], r0[j][1]),
-                    (r1[j][0], r1[j][1]),
-                    (r1[i][0], r1[i][1]),
-                ]
-                depth = (r0[i][2] + r0[j][2] + r1[j][2] + r1[i][2]) / 4.0
-                shade = 0.62 + 0.38 * abs(math.cos(2 * math.pi * i / n))
-                col = QColor(
-                    min(255, int(fill.red() * shade)),
-                    min(255, int(fill.green() * shade)),
-                    min(255, int(fill.blue() * shade)),
-                    fill.alpha(),
-                )
-                faces.append((depth, pts2, col, edge))
-            for ring in rings:
-                pts2 = [(pt[0], pt[1]) for pt in ring]
-                depth = sum(pt[2] for pt in ring) / len(ring)
-                col = QColor(fill).lighter(108)
-                faces.append((depth, pts2, col, edge))
-
-        def add_cylinder_y(cx0, y0, z0, length_y, radius, fill, edge, n=16) -> None:
-            """Вертикальный цилиндр вдоль +Y (корпус эксцентрика D2×H2), ось в (cx0, z0)."""
-            if length_y <= 0.01 or radius <= 0.05:
-                return
-            rings = []
-            for end in (0.0, length_y):
-                ring = []
-                for i in range(n):
-                    a = 2 * math.pi * i / n
-                    xx = cx0 + radius * math.cos(a)
-                    zz = z0 + radius * math.sin(a)
-                    ring.append(self._project(xx, y0 + end, zz, cx, cy, base_scale))
-                rings.append(ring)
-            for i in range(n):
-                j = (i + 1) % n
-                r0, r1 = rings[0], rings[1]
-                pts2 = [
-                    (r0[i][0], r0[i][1]),
-                    (r0[j][0], r0[j][1]),
-                    (r1[j][0], r1[j][1]),
-                    (r1[i][0], r1[i][1]),
-                ]
-                depth = (r0[i][2] + r0[j][2] + r1[j][2] + r1[i][2]) / 4.0
-                shade = 0.58 + 0.42 * abs(math.cos(2 * math.pi * i / n - 0.6))
-                col = QColor(
-                    min(255, int(fill.red() * shade)),
-                    min(255, int(fill.green() * shade)),
-                    min(255, int(fill.blue() * shade)),
-                    fill.alpha(),
-                )
-                faces.append((depth, pts2, col, edge))
-            for ring in rings:
-                pts2 = [(pt[0], pt[1]) for pt in ring]
-                depth = sum(pt[2] for pt in ring) / len(ring)
-                col = QColor(fill).lighter(110)
-                faces.append((depth, pts2, col, edge))
-
-        def add_cone(x0, y0, z0, length_mm, radius, fill, edge, n=12) -> None:
-            tip = self._project(x0 + length_mm, y0, z0, cx, cy, base_scale)
-            ring = []
-            for i in range(n):
-                a = 2 * math.pi * i / n
-                yy = y0 + radius * math.sin(a)
-                zz = z0 + radius * math.cos(a)
-                ring.append(self._project(x0, yy, zz, cx, cy, base_scale))
-            for i in range(n):
-                j = (i + 1) % n
-                pts2 = [
-                    (ring[i][0], ring[i][1]),
-                    (ring[j][0], ring[j][1]),
-                    (tip[0], tip[1]),
-                ]
-                depth = (ring[i][2] + ring[j][2] + tip[2]) / 3.0
-                shade = 0.58 + 0.42 * abs(math.cos(2 * math.pi * i / n))
-                col = QColor(
-                    min(255, int(fill.red() * shade)),
-                    min(255, int(fill.green() * shade)),
-                    min(255, int(fill.blue() * shade)),
-                    fill.alpha(),
-                )
-                faces.append((depth, pts2, col, edge))
-
-        # Отверстия: чуть темнее / контрастнее панелей (вырезы)
-        hole_fill = QColor(self._bg)
-        if hole_fill.lightness() > 140:
-            hole_fill = QColor(0x30, 0x30, 0x30, 200)
-        else:
-            hole_fill = QColor(0x10, 0x10, 0x10, 210)
-        hole_edge = QColor(self._panel_edge).darker(130)
-
-        if isinstance(pr, EccentricParams):
-            # ── 3D-геометрия эксцентриковой стяжки ──────────────────
-            # Панель A: вертикальная стойка слева, толщина по X (x ∈ [-t, 0])
-            # Панель B: горизонтальная полка справа, толщина по Y (y ∈ [-t/2, t/2])
-            d1 = max(float(pr.d1), 0.0)
-            h1 = max(float(pr.h1), 0.0)
-            d_sh = max(float(pr.d), 0.0)
-            h_sh = max(float(pr.h), 0.0)
-            d2 = max(float(pr.d2), 0.0)
-            h2 = max(float(pr.h2), 0.0)
-            x_cam = max(float(pr.x), 0.0)
-            y_off = float(pr.y)
-            a_off = float(pr.a)
-
-            has_face = d1 > 0.05 and h1 > 0.05
-            has_edge = d_sh > 0.05 and h_sh > 0.05
-            has_cam = d2 > 0.05 and h2 > 0.05
-
-            stand_h = max(84.0, t * 4.5)
-            stand_w = max(36.0, d2 * 2.2, d1 * 2.0)
-            shelf_len = max(
-                (h_sh + 14.0) if has_edge else 0.0,
-                (x_cam + d2 * 0.5 + 14.0) if has_cam else 0.0,
-                54.0,
-            )
-
-            panel_a = (-t, -stand_h * 0.5, -stand_w * 0.5, t, stand_h, stand_w)
-            panel_b = (0.0, -t * 0.5, -stand_w * 0.5, shelf_len, t, stand_w)
-
-            add_box(*panel_a, self._panel, self._panel_edge)
-            add_box(*panel_b, self._panel, self._panel_edge)
-
-            # Ось штока в полке B на высоте Y от нижней пласти полки (y = -t/2 + Y)
-            y_axis = -t * 0.5 + y_off
-            y_pin = y_axis - a_off
-            h1_vis = min(h1, t) if has_face else 0.0
-            h2_vis = min(h2, t) if has_cam else 0.0
-
-            # Вырезы отверстий (рисуем только активные с диаметром > 0 и глубиной > 0)
-            if has_face:
-                add_cylinder(-h1_vis, y_pin, 0.0, h1_vis, d1 * 0.5, hole_fill, hole_edge)
-            if has_edge:
-                add_cylinder(0.0, y_axis, 0.0, h_sh, d_sh * 0.5, hole_fill, hole_edge)
-            if has_cam:
-                add_cylinder_y(x_cam, -t * 0.5, 0.0, h2_vis, d2 * 0.5, hole_fill, hole_edge)
-
-            # Тело крепежа: активные элементы (шпилька в A / шток в B / чашка эксцентрика D2×H2)
-            if has_face:
-                add_cylinder(-h1_vis, y_pin, 0.0, h1_vis, d1 * 0.46, self._screw, self._screw_edge)
-            if has_edge:
-                shaft_len = min(h_sh, x_cam) if (has_cam and x_cam > 0.1) else h_sh
-                add_cylinder(0.0, y_axis, 0.0, shaft_len, d_sh * 0.46, self._screw, self._screw_edge)
-            if has_cam:
-                add_cylinder_y(
-                    x_cam,
-                    -t * 0.5,
-                    0.0,
-                    h2_vis,
-                    d2 * 0.48,
-                    self._screw,
-                    self._screw_edge,
-                )
-
-            label_line1 = (
-                f"D1={pr.d1:g}×H1={pr.h1:g} · D={pr.d:g}×H={pr.h:g}"
-                f" · D2={pr.d2:g}×H2={pr.h2:g} · X={pr.x:g} · Y={pr.y:g}"
-            )
-            if pr.a or pr.has_formula("a"):
-                label_line1 += f" · A={pr.a:g}"
-            parts_info: list[str] = [f"Плита t={t:g} мм"]
-            if has_face:
-                parts_info.append(f"пласть {h1_vis:g} мм")
-            if has_edge:
-                parts_info.append(f"торец {h_sh:g} мм")
-            if has_cam:
-                parts_info.append(f"чашка на X={x_cam:g} мм")
-            label_line2 = " · ".join(parts_info)
-        elif isinstance(pr, DowelParams):
-            # ── 3D-геометрия шканта (стойка + полка + цилиндрический шкант со швом на x=0) ─
-            d_dia = max(float(pr.d), 0.0)
-            h_tot = max(float(pr.h), 0.0)
-            h1 = max(float(pr.h1), 0.0)
-            h2 = max(float(pr.h2), 0.0)
-            y_off = float(pr.y)
-
-            has_face = d_dia > 0.05 and h1 > 0.05
-            has_edge = d_dia > 0.05 and h2 > 0.05
-
-            stand_h = max(84.0, t * 4.5)
-            stand_w = max(36.0, d_dia * 3.5)
-            shelf_len = max((h2 + 16.0) if has_edge else 0.0, 54.0)
-
-            panel_a = (-t, -stand_h * 0.5, -stand_w * 0.5, t, stand_h, stand_w)
-            panel_b = (0.0, -t * 0.5, -stand_w * 0.5, shelf_len, t, stand_w)
-
-            add_box(*panel_a, self._panel, self._panel_edge)
-            add_box(*panel_b, self._panel, self._panel_edge)
-
-            y_axis = -t * 0.5 + y_off
-            h1_vis = min(h1, t) if has_face else 0.0
-            h2_vis = h2 if has_edge else 0.0
-
-            # Вырезы отверстий в пласти (H1) и в торце (H2)
-            if has_face:
-                add_cylinder(-h1_vis, y_axis, 0.0, h1_vis, d_dia * 0.5, hole_fill, hole_edge)
-            if has_edge:
-                add_cylinder(0.0, y_axis, 0.0, h2_vis, d_dia * 0.5, hole_fill, hole_edge)
-
-            # Тело шканта — два стыкующихся цилиндра со швом на плоскости x=0
-            if has_face:
-                add_cylinder(-h1_vis, y_axis, 0.0, h1_vis, d_dia * 0.47, self._screw, self._screw_edge)
-            if has_edge:
-                add_cylinder(0.0, y_axis, 0.0, h2_vis, d_dia * 0.47, self._screw, self._screw_edge)
-
-            label_line1 = (
-                f"D={pr.d:g} · H={pr.h:g} · H1={pr.h1:g} · H2={pr.h2:g} · Y={pr.y:g}"
-            )
-            parts_info_d: list[str] = [f"Плита t={t:g} мм"]
-            if has_face:
-                parts_info_d.append(f"пласть {h1_vis:g} мм")
-            if has_edge:
-                parts_info_d.append(f"торец {h2_vis:g} мм")
-            if h_tot > 0.05:
-                parts_info_d.append(f"торец-торец 0,5 H={0.5 * h_tot:g} мм")
-            label_line2 = " · ".join(parts_info_d)
-        else:
-            d1 = max(float(pr.d1), 0.0)      # Ø пласть (сквозное; 0 = отключено)
-            d2 = max(float(pr.d2), 0.0)      # Ø торец (глухое; 0 = отключено)
-            length = max(float(pr.h), 0.0)   # общая длина конфирмата
-            has_face = d1 > 0.05
-            has_edge = d2 > 0.05 and length > 0.05
-
-            face_h = 56.0
-            half = face_h * 0.5
-            edge_depth = pr.edge_depth(t) if has_edge else 0.0
-
-            panel_a = (-t, -half, -half, t, face_h, face_h)
-            panel_b_len = max(edge_depth + 18.0, 40.0)
-            panel_b = (0.0, -half, -t * 0.5, panel_b_len, face_h, t)
-
-            add_box(*panel_a, self._panel, self._panel_edge)
-            add_box(*panel_b, self._panel, self._panel_edge)
-
-            if has_face:
-                add_cylinder(-t, 0.0, 0.0, t, d1 * 0.5, hole_fill, hole_edge)
-            if has_edge:
-                add_cylinder(0.0, 0.0, 0.0, edge_depth, d2 * 0.5, hole_fill, hole_edge)
-
-            if has_face and has_edge:
-                head_len = max(d1 * 0.4, 2.0)
-                tip_len = max(d2 * 1.0, 3.5)
-                x_head = -t - head_len * 0.15
-                total_body = max(length - head_len - tip_len, t + 6.0)
-                add_cylinder(x_head, 0.0, 0.0, head_len, d1 * 0.55, self._screw, self._screw_edge)
-                add_cylinder(x_head + head_len, 0.0, 0.0, total_body, d2 * 0.5, self._screw, self._screw_edge)
-                add_cone(
-                    x_head + head_len + total_body, 0.0, 0.0,
-                    tip_len, d2 * 0.5, self._screw, self._screw_edge,
-                )
-            elif has_face:
-                add_cylinder(-t, 0.0, 0.0, t, d1 * 0.46, self._screw, self._screw_edge)
-            elif has_edge:
-                add_cylinder(0.0, 0.0, 0.0, edge_depth, d2 * 0.46, self._screw, self._screw_edge)
-
-            label_line1 = f"D1={pr.d1:g} (пласть) · D2={pr.d2:g} (торец) · H={pr.h:g}"
-            if pr.h1 or pr.has_formula("h1"):
-                h1_expr = pr.formula_for("h1")
-                label_line1 += f" · H1={pr.h1:g} (={h1_expr})" if h1_expr else f" · H1={pr.h1:g}"
-            label_line2 = f"Плита t={t:g} мм · глубина в торец {edge_depth:g} мм"
-
-        faces.sort(key=lambda f: f[0])
-        for _depth, pts2, col, edge in faces:
-            poly = QPolygonF([QPointF(x, y) for x, y in pts2])
-            p.setBrush(QBrush(col))
-            p.setPen(QPen(edge, 1.0))
-            p.drawPolygon(poly)
-
-        # Подписи (с переносом/учётом ширины превью, чтобы не обрезались справа)
-        p.setPen(self._dim)
-        font = QFont()
-        font.setPointSize(8)
-        p.setFont(font)
-        p.drawText(
-            QRectF(12, 8, max(40.0, w - 24), 18),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            label_line1,
-        )
-        p.setPen(self._hint)
-        p.drawText(
-            QRectF(12, 26, max(40.0, w - 24), 18),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            label_line2,
-        )
-        p.drawText(
-            QRectF(12, max(44.0, h - 24), max(40.0, w - 24), 18),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            "ЛКМ: вращать · колесо: зум · 2×ЛКМ: сброс",
-        )
-        p.end()
-
-
 class _FormulaCellDelegate(QStyledItemDelegate):
     """При редактировании ячейки с формулой открывает исходное выражение ``=...``."""
 
@@ -841,7 +252,20 @@ class _FormulaCellDelegate(QStyledItemDelegate):
         super().setEditorData(editor, index)
 
 
-class FastenerConstructorDialog(QDialog):
+# Типы в левой панели (порядок = как в макете)
+_TYPE_BUTTONS: list[tuple[str, str, str]] = [
+    ("hinge", "Петля", "hinge.svg"),
+    ("confirmat", "Конфирмат", "confirmat.svg"),
+    ("minifix", "Эксцентриковая стяжка", "minifix.svg"),
+    ("double_minifix", "Двухсторонняя стяжка", "double_minifix.svg"),
+    ("shelf_pin", "Полкодержатель", "shelf_pin.svg"),
+    ("corner_bracket", "Уголок", "corner_bracket.svg"),
+    ("dowel", "Шкант", "dowel.svg"),
+    ("handle", "Ручка", "handle.svg"),
+]
+
+
+class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
     """Окно конструктора параметрической фурнитуры и схем стыков."""
 
     fastener_accepted = pyqtSignal(dict)  # выбранный вариант → dict
@@ -885,8 +309,16 @@ class FastenerConstructorDialog(QDialog):
             if row.formulas:
                 recalculate_dowel_row(row, panel_thickness=self._panel_thickness)
 
+        loaded_hinge, initial_hinge_sel = load_hinge_rows()
+        self._hinge_rows: list[HingeParams] = [r.clone() for r in loaded_hinge]
+        self._saved_hinge_rows: list[HingeParams] = [r.clone() for r in loaded_hinge]
+        for row in self._hinge_rows:
+            if row.formulas:
+                recalculate_hinge_row(row, panel_thickness=self._panel_thickness)
+
         self._initial_selected_row: int = initial_sel
         self._selected_row_by_type: dict[str, int] = {
+            "hinge": initial_hinge_sel,
             "confirmat": initial_sel,
             "minifix": initial_ecc_sel,
             "dowel": initial_dowel_sel,
@@ -1073,12 +505,33 @@ class FastenerConstructorDialog(QDialog):
 
         mid_split.addWidget(center)
 
-        # Правая колонка — 3D
+        # Правая колонка — 3D + переключатель 90°/180° для петли
         self._right_pane = QFrame()
         self._right_pane.setObjectName("previewPane")
         right_l = QVBoxLayout(self._right_pane)
         right_l.setContentsMargins(0, 0, 0, 0)
         right_l.setSpacing(0)
+
+        self._hinge_mode_bar = QWidget()
+        hm_l = QHBoxLayout(self._hinge_mode_bar)
+        hm_l.setContentsMargins(8, 6, 8, 4)
+        hm_l.setSpacing(6)
+        self._hinge_mode_lbl = QLabel("Предпросмотр петли:")
+        self.btn_hinge_mode_90 = QPushButton("90° обычная")
+        self.btn_hinge_mode_180 = QPushButton("180° фальш-панель")
+        for b in (self.btn_hinge_mode_90, self.btn_hinge_mode_180):
+            b.setCheckable(True)
+            b.setFixedHeight(24)
+        self.btn_hinge_mode_90.setChecked(True)
+        self.btn_hinge_mode_90.clicked.connect(lambda: self._set_hinge_preview_mode("90"))
+        self.btn_hinge_mode_180.clicked.connect(lambda: self._set_hinge_preview_mode("180"))
+        hm_l.addWidget(self._hinge_mode_lbl)
+        hm_l.addStretch(1)
+        hm_l.addWidget(self.btn_hinge_mode_90)
+        hm_l.addWidget(self.btn_hinge_mode_180)
+        self._hinge_mode_bar.setVisible(False)
+        right_l.addWidget(self._hinge_mode_bar)
+
         self.preview = ConfirmatPreview3D()
         right_l.addWidget(self.preview, 1)
         mid_split.addWidget(self._right_pane)
@@ -1250,6 +703,17 @@ class FastenerConstructorDialog(QDialog):
             self._right_pane.setStyleSheet(
                 f"QFrame#previewPane {{ background: {c.bg_alt}; border-left: 1px solid {c.border}; }}"
             )
+        if hasattr(self, "_hinge_mode_lbl"):
+            self._hinge_mode_lbl.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
+        if hasattr(self, "btn_hinge_mode_90") and hasattr(self, "btn_hinge_mode_180"):
+            mode_btn_css = (
+                f"QPushButton {{ background: {c.bg_panel}; color: {c.text}; border: 1px solid {c.border}; "
+                f"border-radius: 3px; padding: 2px 8px; font-size: 11px; }}"
+                f"QPushButton:checked {{ background: {c.select_bg}; color: {c.select_fg}; "
+                f"border: 1px solid {c.accent}; }}"
+            )
+            self.btn_hinge_mode_90.setStyleSheet(mode_btn_css)
+            self.btn_hinge_mode_180.setStyleSheet(mode_btn_css)
         if hasattr(self, "scheme"):
             self.scheme.refresh_theme()
         if hasattr(self, "preview"):
@@ -1317,562 +781,12 @@ class FastenerConstructorDialog(QDialog):
         ):
             self._apply_theme()
 
-    # ── type selection ──────────────────────────────────────────────
 
-    def _active_rows(self) -> list[Any]:
-        if self._current_type == "minifix":
-            return self._eccentric_rows
-        if self._current_type == "dowel":
-            return self._dowel_rows
-        return self._rows
-
-    def _active_saved_rows(self) -> list[Any]:
-        if self._current_type == "minifix":
-            return self._saved_eccentric_rows
-        if self._current_type == "dowel":
-            return self._saved_dowel_rows
-        return self._saved_rows
-
-    def _active_col_to_field(self) -> dict[int, str]:
-        if self._current_type == "minifix":
-            return _ECCENTRIC_COL_TO_FIELD
-        if self._current_type == "dowel":
-            return _DOWEL_COL_TO_FIELD
-        return _COL_TO_FIELD
-
-    def _active_field_to_col(self) -> dict[str, int]:
-        if self._current_type == "minifix":
-            return _ECCENTRIC_FIELD_TO_COL
-        if self._current_type == "dowel":
-            return _DOWEL_FIELD_TO_COL
-        return _FIELD_TO_COL
-
-    def _active_field_labels(self) -> dict[str, str]:
-        if self._current_type == "minifix":
-            return ECCENTRIC_FIELD_LABELS
-        if self._current_type == "dowel":
-            return DOWEL_FIELD_LABELS
-        return FASTENER_FIELD_LABELS
-
-    def _active_default_field(self) -> str:
-        if self._current_type in ("minifix", "dowel"):
-            return "y"
-        return "h1"
-
-    def _configure_table_for_type(self, type_id: str) -> None:
-        if type_id == "minifix":
-            headers = _ECCENTRIC_HEADERS
-            col_map = _ECCENTRIC_COL_TO_FIELD
-        elif type_id == "dowel":
-            headers = _DOWEL_HEADERS
-            col_map = _DOWEL_COL_TO_FIELD
-        else:
-            headers = _CONFIRMAT_HEADERS
-            col_map = _COL_TO_FIELD
-        self.table.blockSignals(True)
-        self.table.setColumnCount(len(headers))
-        self.table.setHorizontalHeaderLabels(headers)
-        hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for col in col_map:
-            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-            self.table.setItemDelegateForColumn(col, self._formula_delegate)
-        self.table.blockSignals(False)
-        if hasattr(self, "formula_edit"):
-            if type_id == "minifix":
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =t / 2, =X, =H - 4, round(t * 0.5, 1)"
-                )
-            elif type_id == "dowel":
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =t / 2, =H - H1, =H1 + H2, round(t * 0.5, 1)"
-                )
-            else:
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =H - t + 4, D1 - 3, round(H*0.76, 1)"
-                )
-
-    def _select_type(self, type_id: str, *, initial: bool = False) -> None:
-        if type_id not in _IMPLEMENTED_TYPES:
-            return
-        if not initial and hasattr(self, "table") and self.table.rowCount() > 0:
-            cur_idx = self._current_row_index()
-            if cur_idx >= 0:
-                self._selected_row_by_type[self._current_type] = cur_idx
-        self._current_type = type_id
-        self._last_error = ""
-        for tid, btn in self._type_buttons.items():
-            btn.setChecked(tid == type_id)
-        if hasattr(self, "scheme"):
-            self.scheme.set_fastener_type(type_id)
-        if hasattr(self, "table"):
-            self._configure_table_for_type(type_id)
-            target_row = self._selected_row_by_type.get(type_id, 0)
-            self._reload_table(select_row=target_row)
-            self._refresh_dirty_state()
-            self._sync_formula_bar()
-        self._sync_preview()
-
-    # ── table & formulas ────────────────────────────────────────────
-
-    def _apply_row_cells(self, row_idx: int, *, is_dirty_row: bool) -> None:
-        """Обновляет отображение одной строки таблицы (без генерации itemChanged)."""
-        rows = self._active_rows()
-        if row_idx < 0 or row_idx >= len(rows):
-            return
-        c = current_theme()
-        row = rows[row_idx]
-        col_to_field = self._active_col_to_field()
-        field_labels = self._active_field_labels()
-        formula_hint = (
-            "=t / 2" if self._current_type in ("minifix", "dowel") else "=H - t + 4"
-        )
-
-        num = self.table.item(row_idx, 0)
-        if num is None:
-            num = QTableWidgetItem()
-            self.table.setItem(row_idx, 0, num)
-        num.setText(format_row_number_label(row_idx, is_dirty_row))
-        num.setFlags(num.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        num.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        num_font = QFont()
-        num_font.setBold(is_dirty_row)
-        num.setFont(num_font)
-        if is_dirty_row:
-            num.setForeground(QBrush(QColor(c.warning)))
-            num.setToolTip("Строка изменена (не сохранено)")
-        else:
-            num.setForeground(QBrush(QColor(c.text_dim)))
-            num.setToolTip("")
-
-        name_it = self.table.item(row_idx, 1)
-        if name_it is None:
-            name_it = QTableWidgetItem()
-            self.table.setItem(row_idx, 1, name_it)
-        if name_it.text() != row.name:
-            name_it.setText(row.name)
-
-        for col, fld in col_to_field.items():
-            val = float(getattr(row, fld))
-            expr = row.formula_for(fld)
-            it = self.table.item(row_idx, col)
-            if it is None:
-                it = QTableWidgetItem()
-                self.table.setItem(row_idx, col, it)
-            it.setText(f"{val:g}")
-            it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            it.setData(_FORMULA_ROLE, expr)
-            fnt = QFont()
-            if expr:
-                fnt.setItalic(True)
-                it.setFont(fnt)
-                it.setForeground(QBrush(QColor(c.heading)))  # спокойный teal вместо яркого cyan
-                it.setToolTip(f"Формула: ={expr}\nЗначение: {val:g} мм (t={self._panel_thickness:g} мм)")
-            else:
-                it.setFont(fnt)
-                it.setData(Qt.ItemDataRole.ForegroundRole, None)
-                it.setToolTip(
-                    f"{field_labels[fld]} = {val:g} мм (можно ввести формулу, например {formula_hint})"
-                )
-
-    def _reload_table(self, select_row: int = 0) -> None:
-        rows = self._active_rows()
-        saved_rows = self._active_saved_rows()
-        col_to_field = self._active_col_to_field()
-        field_to_col = self._active_field_to_col()
-        self.table.blockSignals(True)
-        self.table.setRowCount(len(rows))
-        _is_dirty, dirty_indices = compute_rows_dirty_state(
-            rows, saved_rows, panel_thickness=self._panel_thickness
-        )
-        for i in range(len(rows)):
-            self._apply_row_cells(i, is_dirty_row=(i in dirty_indices))
-        self.table.blockSignals(False)
-        if rows:
-            target = max(0, min(int(select_row), len(rows) - 1))
-            self.table.selectRow(target)
-            if self.table.currentColumn() not in col_to_field:
-                self.table.setCurrentCell(target, field_to_col[self._active_default_field()])
-            self._selected_row_by_type[self._current_type] = target
-
-    def _current_row_index(self) -> int:
-        rows = self._active_rows()
-        sel = self.table.selectionModel().selectedRows()
-        if sel:
-            idx = sel[0].row()
-            if 0 <= idx < len(rows):
-                return idx
-        cur = self.table.currentRow()
-        if 0 <= cur < len(rows):
-            return cur
-        return 0 if rows else -1
-
-    def _active_formula_field(self) -> str:
-        col = self.table.currentColumn()
-        return self._active_col_to_field().get(col, self._active_default_field())
-
-    def _all_parametric_dirty_state(self) -> tuple[bool, set[int]]:
-        conf_dirty, conf_idx = compute_rows_dirty_state(
-            self._rows, self._saved_rows, panel_thickness=self._panel_thickness
-        )
-        ecc_dirty, ecc_idx = compute_rows_dirty_state(
-            self._eccentric_rows, self._saved_eccentric_rows, panel_thickness=self._panel_thickness
-        )
-        dowel_dirty, dowel_idx = compute_rows_dirty_state(
-            self._dowel_rows, self._saved_dowel_rows, panel_thickness=self._panel_thickness
-        )
-        if self._current_type == "minifix":
-            active_indices = ecc_idx
-        elif self._current_type == "dowel":
-            active_indices = dowel_idx
-        else:
-            active_indices = conf_idx
-        return (conf_dirty or ecc_dirty or dowel_dirty), active_indices
-
-    def _refresh_dirty_state(self) -> None:
-        is_dirty, dirty_indices = self._all_parametric_dirty_state()
-        schemes_dirty = (
-            self.joint_schemes_tab.is_dirty() if hasattr(self, "joint_schemes_tab") else False
-        )
-        self.setWindowTitle(format_constructor_title(_BASE_DIALOG_TITLE, is_dirty or schemes_dirty))
-        if hasattr(self, "btn_save"):
-            self.btn_save.setEnabled(is_dirty)
-            self.btn_save.setText("Сохранить *" if is_dirty else "Сохранить")
-        rows = self._active_rows()
-        self.table.blockSignals(True)
-        for i in range(min(len(rows), self.table.rowCount())):
-            self._apply_row_cells(i, is_dirty_row=(i in dirty_indices))
-        self.table.blockSignals(False)
-        self._update_status_line(is_dirty)
-
-    def _update_status_line(self, is_dirty: bool) -> None:
-        if not hasattr(self, "status_label"):
-            return
-        c = current_theme()
-        if self._last_error:
-            self.status_label.setText(self._last_error)
-            self.status_label.setStyleSheet(f"color: {c.error}; font-size: 11px;")
-            return
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if 0 <= idx < len(rows):
-            if self._current_type == "minifix":
-                warnings = validate_eccentric_row(rows[idx], panel_thickness=self._panel_thickness)
-            elif self._current_type == "dowel":
-                warnings = validate_dowel_row(rows[idx], panel_thickness=self._panel_thickness)
-            else:
-                warnings = validate_confirmat_row(rows[idx], panel_thickness=self._panel_thickness)
-            if warnings:
-                prefix = "Не сохранено (*) · " if is_dirty else ""
-                self.status_label.setText(prefix + "; ".join(warnings))
-                self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
-                return
-        if self._current_type == "minifix":
-            vars_hint = "D1, H1, D, H, D2, H2, X, Y, A, t"
-            example_hint = (
-                "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)"
-            )
-        elif self._current_type == "dowel":
-            vars_hint = "D, H, H1, H2, Y, t"
-            example_hint = (
-                "D/H/H1/H2/Y поддерживаются формулы (например =t / 2, =H - H1, += 2)"
-            )
-        else:
-            vars_hint = "D1, D2, H, H1, t"
-            example_hint = (
-                "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
-            )
-        if is_dirty:
-            self.status_label.setText(
-                f"Есть несохранённые изменения (*) · Ctrl+S или OK для сохранения · Формулы: {vars_hint}"
-            )
-            self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
-        else:
-            self.status_label.setText(f"Сохранено · В ячейках {example_hint}")
-            self.status_label.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
-
-    def _sync_formula_bar(self) -> None:
-        if not hasattr(self, "formula_edit"):
-            return
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        fld = self._active_formula_field()
-        labels = self._active_field_labels()
-        self.fx_tag.setText(f"fx  {labels[fld]}:")
-        self._syncing_formula_bar = True
-        try:
-            if 0 <= idx < len(rows):
-                row = rows[idx]
-                expr = row.formula_for(fld)
-                if expr:
-                    self.formula_edit.setText(f"={expr}")
-                else:
-                    self.formula_edit.setText(f"{float(getattr(row, fld)):g}")
-                self.formula_edit.setEnabled(True)
-                self.btn_apply_fx.setEnabled(True)
-            else:
-                self.formula_edit.setText("")
-                self.formula_edit.setEnabled(False)
-                self.btn_apply_fx.setEnabled(False)
-        finally:
-            self._syncing_formula_bar = False
-
-    def _on_selection_changed(self) -> None:
-        self._last_error = ""
-        idx = self._current_row_index()
-        if idx >= 0:
-            self._selected_row_by_type[self._current_type] = idx
-        self._sync_formula_bar()
-        self._sync_preview()
-        is_dirty, _ = self._all_parametric_dirty_state()
-        self._update_status_line(is_dirty)
-
-    def _on_current_cell_changed(self, _row: int, _col: int, _prev_r: int, _prev_c: int) -> None:
-        self._sync_formula_bar()
-
-    def _on_thickness_changed(self, val: float) -> None:
-        self._panel_thickness = max(4.0, float(val))
-        for row in self._rows:
-            if row.formulas:
-                recalculate_confirmat_row(row, panel_thickness=self._panel_thickness)
-        for row in self._eccentric_rows:
-            if row.formulas:
-                recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
-        for row in self._dowel_rows:
-            if row.formulas:
-                recalculate_dowel_row(row, panel_thickness=self._panel_thickness)
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _apply_formula_bar(self) -> None:
-        if self._syncing_formula_bar:
-            return
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if idx < 0 or idx >= len(rows):
-            return
-        fld = self._active_formula_field()
-        if self._current_type == "minifix":
-            ok, err = apply_eccentric_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        elif self._current_type == "dowel":
-            ok, err = apply_dowel_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        else:
-            ok, err = apply_fastener_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        self._last_error = "" if ok else err
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _save_rows(self) -> None:
-        cur_idx = self._current_row_index()
-        if cur_idx >= 0:
-            self._selected_row_by_type[self._current_type] = cur_idx
-        save_confirmat_rows(self._rows, self._selected_row_by_type.get("confirmat", 0))
-        save_eccentric_rows(self._eccentric_rows, self._selected_row_by_type.get("minifix", 0))
-        save_dowel_rows(self._dowel_rows, self._selected_row_by_type.get("dowel", 0))
-        self._saved_rows = [r.clone() for r in self._rows]
-        self._saved_eccentric_rows = [r.clone() for r in self._eccentric_rows]
-        self._saved_dowel_rows = [r.clone() for r in self._dowel_rows]
-        self._last_error = ""
-        self._refresh_dirty_state()
-
-    def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
-        rows = self._active_rows()
-        col_to_field = self._active_col_to_field()
-        r = item.row()
-        c = item.column()
-        if r < 0 or r >= len(rows):
-            return
-        row = rows[r]
-        text = item.text().strip()
-        if c == 1:
-            row.name = text or row.name
-            self._last_error = ""
-        elif c in col_to_field:
-            fld = col_to_field[c]
-            if self._current_type == "minifix":
-                ok, err = apply_eccentric_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            elif self._current_type == "dowel":
-                ok, err = apply_dowel_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            else:
-                ok, err = apply_fastener_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            self._last_error = "" if ok else err
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _add_row(self) -> None:
-        rows = self._active_rows()
-        n = len(rows) + 1
-        if self._current_type == "minifix":
-            rows.append(
-                EccentricParams(
-                    name=f"Стяжка эксцентриковая {n}",
-                    d1=5.0,
-                    h1=13.0,
-                    d=8.0,
-                    h=34.0,
-                    d2=15.0,
-                    h2=13.0,
-                    x=34.0,
-                    y=8.0,
-                    a=0.0,
-                )
-            )
-        elif self._current_type == "dowel":
-            rows.append(
-                DowelParams(
-                    name=f"Шкант {n}",
-                    d=8.0,
-                    h=38.0,
-                    h1=12.0,
-                    h2=26.0,
-                    y=8.0,
-                )
-            )
-        else:
-            rows.append(ConfirmatParams(f"Конфирмат {n}", 8.0, 5.0, 50.0, 0.0))
-        new_idx = len(rows) - 1
-        self._last_error = ""
-        self._reload_table(select_row=new_idx)
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _delete_row(self) -> None:
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if idx < 0 or not rows:
-            return
-        if len(rows) <= 1:
-            return  # минимум одна строка
-        del rows[idx]
-        new_idx = min(idx, len(rows) - 1)
-        self._last_error = ""
-        self._reload_table(select_row=new_idx)
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _copy_row(self) -> None:
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if idx < 0 or idx >= len(rows):
-            return
-        src = rows[idx]
-        clone = src.clone()
-        clone.name = f"{src.name} (копия)"
-        rows.insert(idx + 1, clone)
-        self._last_error = ""
-        self._reload_table(select_row=idx + 1)
-        self._refresh_dirty_state()
-        self._sync_formula_bar()
-        self._sync_preview()
-
-    def _sync_preview(self) -> None:
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if 0 <= idx < len(rows):
-            self.preview.set_params(rows[idx], panel_thickness=self._panel_thickness)
-
-    def _collect_constructor_fastener_dicts(self) -> list[dict[str, Any]]:
-        return list_constructor_fasteners(
-            confirmat_rows=self._rows,
-            eccentric_rows=self._eccentric_rows,
-            dowel_rows=self._dowel_rows,
-            panel_thickness=self._panel_thickness,
-        )
-
-    def _on_schemes_dirty_changed(self, _dirty: bool) -> None:
-        if hasattr(self, "table"):
-            self._refresh_dirty_state()
-
-    def _on_tab_changed(self, _index: int) -> None:
-        if hasattr(self, "table"):
-            self._refresh_dirty_state()
-
-    def _on_scheme_double_clicked(self, _scheme: object) -> None:
-        if self.active_selection_kind() == "scheme":
-            self._on_accept()
-
-    def _save_active_tab(self) -> None:
-        if self.active_selection_kind() == "scheme" and hasattr(self, "joint_schemes_tab"):
-            self.joint_schemes_tab.save_library()
-        else:
-            self._save_rows()
-
-    # ── accept ──────────────────────────────────────────────────────
-
-    def active_selection_kind(self) -> str:
-        """Возвращает ``'scheme'`` если активна вкладка «Стыки», иначе ``'fastener'``."""
-        if hasattr(self, "_joints_tab_index") and self.tabs.currentIndex() == self._joints_tab_index:
-            return "scheme"
-        return "fastener"
-
-    def selected_scheme(self) -> JointScheme | None:
-        """Возвращает выбранную схему стыка на вкладке «Стыки» или ``None``."""
-        if hasattr(self, "joint_schemes_tab"):
-            return self.joint_schemes_tab.selected_scheme()
-        return None
-
-    def _on_accept(self) -> None:
-        if self.active_selection_kind() == "scheme":
-            ok, _err = self.joint_schemes_tab.validate_for_accept()
-            if not ok:
-                return
-            self._save_rows()
-            self.joint_schemes_tab.save_library()
-            sch = self.selected_scheme()
-            if sch is not None:
-                self.scheme_accepted.emit(sch.to_dict(force_embed_model=True))
-            self.accept()
-            return
-
-        self._save_rows()
-        if hasattr(self, "joint_schemes_tab") and self.joint_schemes_tab.is_dirty():
-            self.joint_schemes_tab.save_library()
-        data = self.selected_fastener()
-        if data:
-            self.fastener_accepted.emit(data)
-        self.accept()
-
-    def selected_fastener(self) -> dict[str, Any] | None:
-        rows = self._active_rows()
-        idx = self._current_row_index()
-        if idx < 0 or idx >= len(rows):
-            return None
-        return rows[idx].to_selected_fastener_dict(panel_thickness=self._panel_thickness)
-
-
+__all__ = [
+    "ConfirmatPreview3D",
+    "FastenerConstructorDialog",
+    "_FormulaCellDelegate",
+    "_SchemeWidget",
+    "_recolor_svg",
+    "_themed_fastener_icon",
+]

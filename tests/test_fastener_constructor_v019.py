@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from core.fastener_constructor import (
+from domain.fastener_constructor import (
     ConfirmatParams,
     load_confirmat_rows,
     reset_confirmat_rows,
     save_confirmat_rows,
 )
-from core.joint import JointRecord, apply_joints, find_joint, make_joint_holes
+from domain.joint import JointRecord, apply_joints, find_joint, make_joint_holes
 from models.panel import Block, Panel
 
 
@@ -119,7 +119,7 @@ def test_apply_joints_preserves_custom_constructor_params_across_serialization()
 
 
 def test_fastener_formulas_recalc_and_thickness_dependency():
-    from core.fastener_constructor import (
+    from domain.fastener_constructor import (
         apply_fastener_cell_input,
         recalculate_confirmat_row,
     )
@@ -167,7 +167,7 @@ def test_fastener_formulas_recalc_and_thickness_dependency():
 
 
 def test_fastener_formula_cycle_and_error_rollback():
-    from core.fastener_constructor import apply_fastener_cell_input, detect_formula_cycle
+    from domain.fastener_constructor import apply_fastener_cell_input, detect_formula_cycle
 
     row = ConfirmatParams("Тест циклов", d1=8.0, d2=5.0, h=50.0, h1=38.0)
     assert apply_fastener_cell_input(row, "d2", "=D1 - 3")[0]
@@ -202,7 +202,7 @@ def test_fastener_dirty_status_star_and_persistence_with_formulas():
     import tempfile
     from pathlib import Path
 
-    from core.fastener_constructor import (
+    from domain.fastener_constructor import (
         apply_fastener_cell_input,
         compute_rows_dirty_state,
         format_constructor_title,
@@ -258,10 +258,18 @@ def test_fastener_constructor_dialog_ast_wiring():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    src = (root / "ui" / "fastener_constructor_dialog.py").read_text(encoding="utf-8")
-    tree = ast.parse(src, filename="ui/fastener_constructor_dialog.py")
-    cls_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
-    fn_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    dlg_files = [
+        root / "ui" / "fastener_constructor_dialog.py",
+        root / "ui" / "fastener_constructor_table.py",
+        root / "ui" / "fastener_preview3d.py",
+    ]
+    src = "\n".join(f.read_text(encoding="utf-8") for f in dlg_files)
+    cls_names: set[str] = set()
+    fn_names: set[str] = set()
+    for df in dlg_files:
+        tree = ast.parse(df.read_text(encoding="utf-8"), filename=str(df))
+        cls_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
+        fn_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef))
 
     assert "_FormulaCellDelegate" in cls_names
     for fn in (

@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PROD_DIRS = ("core", "models", "ui")
+PROD_DIRS = ("models", "cad", "domain", "infra", "app", "ui")
 
 
 def _iter_prod_python_files() -> list[Path]:

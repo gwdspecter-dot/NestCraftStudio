@@ -270,13 +270,44 @@ except ImportError:
 
     class _ApproxVal:
         def __init__(self, expected, rel: float = 1e-6, abs_tol: float = 1e-12):
-            self.expected = float(expected)
+            self.expected = expected
             self.rel = float(rel)
             self.abs_tol = float(abs_tol)
 
+        def _cmp(self, actual, expected) -> bool:
+            if isinstance(expected, (list, tuple)):
+                if not isinstance(actual, (list, tuple)) or len(actual) != len(expected):
+                    return False
+                return all(self._cmp(a, e) for a, e in zip(actual, expected))
+            exp_f = float(expected)
+            tol = max(self.abs_tol, abs(exp_f) * self.rel)
+            return abs(float(actual) - exp_f) <= tol
+
         def __eq__(self, actual):
-            tol = max(self.abs_tol, abs(self.expected) * self.rel)
-            return abs(float(actual) - self.expected) <= tol
+            return self._cmp(actual, self.expected)
+
+    class _RaisesCtx:
+        def __init__(self, expected_exc, match: str | None = None):
+            self.expected_exc = expected_exc
+            self.match = match
+            self.value = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_val, _exc_tb):
+            if exc_type is None:
+                raise AssertionError(f"DID NOT RAISE {self.expected_exc}")
+            if not issubclass(exc_type, self.expected_exc):
+                return False
+            if self.match is not None:
+                import re
+                if not re.search(self.match, str(exc_val)):
+                    raise AssertionError(
+                        f"Regex {self.match!r} did not match {str(exc_val)!r}"
+                    )
+            self.value = exc_val
+            return True
 
     class _PytestStub(types.ModuleType):
         SkipException = _SkipTestException
@@ -294,6 +325,10 @@ except ImportError:
         @staticmethod
         def approx(expected, rel: float = 1e-6, abs: float = 1e-12):
             return _ApproxVal(expected, rel=rel, abs_tol=abs)
+
+        @staticmethod
+        def raises(expected_exc, *, match: str | None = None):
+            return _RaisesCtx(expected_exc, match=match)
 
         @staticmethod
         def skip(reason: str = ""):
@@ -346,13 +381,14 @@ def _ensure_geometry_service_alive(qapp):
     когда предыдущий тест создавал/уничтожал временный QApplication.
     """
     try:
-        from core.geometry_service import GeometryService
-        from core.scene_controller import SceneController
+        from app.geometry_service import GeometryService
+        from app.scene_controller import SceneController
+        from infra.catalog import CatalogService
 
         GeometryService.instance()  # recreate if deleted
-        # Не сбрасываем SceneController принудительно — часть тестов сама
-        # делает reset/unbind; только гарантируем, что geometry singleton жив.
-        _ = SceneController  # noqa: F841 — импорт для side-effect при необходимости
+        # Не сбрасываем SceneController и не открываем БД каталога принудительно —
+        # импорты лишь гарантируют регистрацию портов/хуков перед тестом.
+        _ = (SceneController, CatalogService)  # noqa: F841
     except Exception as exc:
         # tests-only fixture: не валим сессию, если сервисы ещё не импортируются
         import sys

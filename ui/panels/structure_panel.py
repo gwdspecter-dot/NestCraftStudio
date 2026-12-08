@@ -15,15 +15,15 @@ from PyQt6.QtWidgets import (
     QTreeWidgetItem,
 )
 
-from core.assoc import AssocRef
-from core.joint import (
+from domain.assoc import AssocRef
+from domain.joint import (
     JointRecord,
     get_fastener_preset,
     get_joint_fastener_items,
     get_single_fastener_info,
     is_single_joint_record,
 )
-from core.logging_setup import get_logger
+from infra.logging_setup import get_logger
 from models.panel import Block, Panel
 from ui.theme import current_theme
 

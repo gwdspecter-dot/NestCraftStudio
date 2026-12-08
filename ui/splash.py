@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QWidget, QApplication
 
-from core.version import APP_VERSION
+from infra.version import APP_VERSION
 
 _ICONS = Path(__file__).resolve().parent / "icons"
 _LOGO_SVG = _ICONS / "logo.svg"

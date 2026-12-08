@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.joint import JointRecord, apply_joints, extract_manual_holes
+from domain.joint import JointRecord, apply_joints, extract_manual_holes
 from models.panel import ParametricCabinet
 
 

@@ -16,8 +16,8 @@ from PyQt6.QtWidgets import (
 )
 
 from PyQt6.QtGui import QValidator
-from core.formula import context_vars_from_object, eval_math_expression
-from core.logging_setup import get_logger
+from domain.formula import context_vars_from_object, eval_math_expression
+from infra.logging_setup import get_logger
 from ui.theme import current_theme
 
 _log = get_logger("dialogs")
@@ -91,7 +91,7 @@ class CreatePanelDialog(QDialog):
         # Толщина только из материала каталога — спиннер read-only
         default_t = 16.0
         try:
-            from core.catalog import CatalogService
+            from infra.catalog import CatalogService
             mat = CatalogService.instance().default_material()
             if mat is not None and float(mat.thickness_mm) > 0:
                 default_t = float(mat.thickness_mm)
@@ -282,7 +282,7 @@ class HoleDialog(QDialog):
     def _load_presets() -> list[dict]:
         """Загружает крепёж из каталога; при ошибке — fallback."""
         try:
-            from core.catalog import CatalogService
+            from infra.catalog import CatalogService
             cat = CatalogService.instance()
             types = {t.id: t for t in cat.list_fastener_types()}
             result = []
@@ -445,7 +445,7 @@ class MirrorPanelDialog(QDialog):
         self._update_preview()
 
     def _update_preview(self) -> None:
-        from core.array_mirror import compute_mirror_plane_coord
+        from cad.array_mirror import compute_mirror_plane_coord
 
         ax = str(self.axis_combo.currentData() or "X")
         mode = str(self.mode_combo.currentData() or "cabinet")
@@ -565,7 +565,7 @@ class LinearArrayDialog(QDialog):
         self._update_preview()
 
     def _update_preview(self) -> None:
-        from core.array_mirror import compute_linear_array_offsets
+        from cad.array_mirror import compute_linear_array_offsets
 
         ax = str(self.axis_combo.currentData() or "Y")
         cnt = int(self.count_spin.value())

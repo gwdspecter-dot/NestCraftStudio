@@ -75,7 +75,7 @@ def test_three_equidistant_holes_stretch_on_cabinet_resize():
 
 def test_undo_removed_shelf_restores_holes_edges_uid_and_name():
     """План §1.8: уменьшение числа полок и Undo возвращает полку со всеми её данными."""
-    from core.undo import EditPropertyCommand, UndoStack
+    from app.undo import EditPropertyCommand, UndoStack
 
     cab = ParametricCabinet(
         "Корпус", width=600, height=720, depth=560, thickness=16,
@@ -139,7 +139,7 @@ def test_undo_removed_shelf_restores_holes_edges_uid_and_name():
 
 def test_undo_merged_shelf_reductions_restores_all_removed_shelves():
     """План §1.8: склейка шагов (merge=True) 3 -> 2 -> 1 сохраняет снимки обеих удалённых полок."""
-    from core.undo import EditPropertyCommand, UndoStack
+    from app.undo import EditPropertyCommand, UndoStack
 
     cab = ParametricCabinet(
         "Корпус", width=600, height=720, depth=560, thickness=16,
@@ -165,17 +165,17 @@ def test_undo_merged_shelf_reductions_restores_all_removed_shelves():
 
 
 def test_version_and_back_groove_without_modulo_hack(make_panel):
-    """План §1.10: единый core.version и явный side в add_back_groove без x % 600."""
+    """План §1.10: единый infra.version и явный side в add_back_groove без x % 600."""
     import re
     from pathlib import Path
-    from core.version import APP_VERSION, FORMAT_VERSION
-    from core.project_io import FORMAT_VERSION as IO_FMT
+    from infra.version import APP_VERSION, FORMAT_VERSION
+    from infra.project_io import FORMAT_VERSION as IO_FMT
 
     assert re.fullmatch(r"\d+\.\d+\.\d+", APP_VERSION)
     pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert f'version = "{APP_VERSION}"' in pyproject
     assert FORMAT_VERSION == IO_FMT
-    from core.project_io import version_cmp
+    from infra.project_io import version_cmp
 
     assert version_cmp(FORMAT_VERSION, "0.0.8") >= 0
 

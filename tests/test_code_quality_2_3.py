@@ -11,7 +11,7 @@ import ast
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-PROD_DIRS = ("core", "models", "ui")
+PROD_DIRS = ("models", "cad", "domain", "infra", "app", "ui")
 
 
 def _find_unused_imports_in_file(py_path: Path) -> list[str]:
@@ -78,7 +78,8 @@ def test_pyproject_has_ruff_and_mypy_configs():
     assert '"S110"' in pyproject
     assert '"BLE001"' in pyproject
     assert "[tool.mypy]" in pyproject
-    assert '"core"' in pyproject and '"models"' in pyproject
+    for pkg in ('"models"', '"cad"', '"domain"', '"infra"', '"app"'):
+        assert pkg in pyproject, f"В [tool.mypy] pyproject.toml отсутствует пакет {pkg}"
 
 
 def test_pre_commit_and_ci_configs_exist():
@@ -99,7 +100,7 @@ def test_pre_commit_and_ci_configs_exist():
 def test_no_dummy_build123d_references_in_production_code():
     """Ревизия 4 §1.2: в core/models/ui нет упоминаний тестового _Dummy."""
     offenders: list[str] = []
-    for folder in ("core", "models", "ui"):
+    for folder in PROD_DIRS:
         base = ROOT_DIR / folder
         if not base.is_dir():
             continue

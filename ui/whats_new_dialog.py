@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.changelog import ChangelogEntry, load_whats_new, markdown_to_html
+from infra.changelog import ChangelogEntry, load_whats_new, markdown_to_html
 from ui.theme import current_theme
 
 

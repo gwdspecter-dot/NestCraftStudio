@@ -2,8 +2,8 @@
 
 from pathlib import Path
 import tempfile
-from core.catalog.catalog_service import CatalogService
-from core.catalog.models import Material
+from infra.catalog.catalog_service import CatalogService
+from infra.catalog.models import Material
 
 
 def test_insert_update_delete_material_public_api():
@@ -27,7 +27,7 @@ def test_insert_update_delete_material_public_api():
         cat.insert_material(m)
     except Exception:
         # ensure categories exist via seed
-        from core.catalog.seed import seed_if_empty
+        from infra.catalog.seed import seed_if_empty
         seed_if_empty(cat._conn)
         cat.insert_material(m)
 

@@ -1,0 +1,86 @@
+<svg width="310" height="186" viewBox="0 0 310 186" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Терминальная петля 180° (фальш-панель): слева фальш-панель, справа компланарный фасад через зазор -->
+  <path d="M50 36C68 33 88 39 108 36C124 33 138 38 148 36V130C138 132 124 127 108 130C88 133 68 127 50 130C47 112 53 96 50 83C47 68 53 52 50 36Z" fill="#1E293B"/>
+  <path d="M164 36C182 34 202 39 220 36C232 34 242 38 250 36C253 52 247 68 250 83C253 98 247 114 250 130C242 132 232 128 220 130C202 133 182 128 164 130V36Z" fill="#1E293B"/>
+
+  <!-- Контуры фальш-панели и фасада -->
+  <path d="M50 36C68 33 88 39 108 36C124 33 138 38 148 36" stroke="#E2F1FF" stroke-opacity="0.55" stroke-width="1.2"/>
+  <path d="M50 130C68 127 88 133 108 130C124 127 138 132 148 130" stroke="#E2F1FF" stroke-opacity="0.55" stroke-width="1.2"/>
+  <path d="M50 36C53 52 47 68 50 83C53 96 47 112 50 130" stroke="#E2F1FF" stroke-opacity="0.55" stroke-width="1.2"/>
+  <path d="M148 35V131" stroke="#E2F1FF" stroke-width="2.1" stroke-linecap="round"/>
+
+  <path d="M164 36C182 34 202 39 220 36C232 34 242 38 250 36C253 52 247 68 250 83C253 98 247 114 250 130C242 132 232 128 220 130C202 133 182 128 164 130" stroke="#E2F1FF" stroke-opacity="0.55" stroke-width="1.2"/>
+  <path d="M164 35V131" stroke="#E2F1FF" stroke-width="2.1" stroke-linecap="round"/>
+
+  <!-- Отверстия ответной планки на фальш-панели (X1, X2 ±A2/2, X2 центр D3, X3) -->
+  <circle cx="122" cy="83" r="4.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="98" cy="83" r="4.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="98" cy="56" r="4.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="98" cy="110" r="4.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="74" cy="83" r="4.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+
+  <!-- Отверстия на фасаде: чашка D×H и пара винтов D1×H1 -->
+  <circle cx="200" cy="83" r="21" fill="#0F141C" stroke="#E2F1FF" stroke-width="2.1"/>
+  <circle cx="216" cy="49" r="4.2" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.7"/>
+  <circle cx="216" cy="117" r="4.2" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.7"/>
+
+  <!-- Осевые линии -->
+  <path d="M62 83H234" stroke="#F43F5E" stroke-opacity="0.85" stroke-width="1.2" stroke-dasharray="10 3 2 3"/>
+  <path d="M200 57V109" stroke="#F43F5E" stroke-opacity="0.7" stroke-width="1.1" stroke-dasharray="6 3 2 3"/>
+
+  <!-- Выноска D2 × H2 -->
+  <path d="M98 56L66 18H12" stroke="#38BDF8" stroke-width="1.3"/>
+  <path d="M92 52L98 56L96 49" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="38" y="14" fill="#7DD3FC" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">D2 × H2</text>
+
+  <!-- Выноска D3 × H3 (янтарный акцент) -->
+  <path d="M98 83L142 18H192" stroke="#FBBF24" stroke-width="1.3"/>
+  <path d="M104 80L98 83L100 76" stroke="#FBBF24" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="167" y="14" fill="#FDE68A" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">D3 × H3</text>
+
+  <!-- Выноска D1 × H1 -->
+  <path d="M216 49L246 31H298" stroke="#38BDF8" stroke-width="1.3"/>
+  <path d="M222 48L216 49L220 44" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="272" y="27" fill="#7DD3FC" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">D1 × H1</text>
+
+  <!-- Выноска D × H (чашка — янтарный акцент) -->
+  <path d="M180 89L220 77L248 67H298" stroke="#FBBF24" stroke-width="1.4"/>
+  <path d="M186 85L180 89L187 90M214 81L220 77L213 76" stroke="#FBBF24" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="272" y="63" fill="#FDE68A" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">D × H</text>
+
+  <!-- Размер A2 (слева) -->
+  <path d="M98 56H24M98 110H24" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.1"/>
+  <path d="M30 56V110" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M27.5 62L30 56L32.5 62M27.5 104L30 110L32.5 104" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="20" y="87" fill="#7DD3FC" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">A2</text>
+
+  <!-- Размер A1 (справа) -->
+  <path d="M216 49H288M216 117H288" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.1"/>
+  <path d="M282 49V117" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M279.5 55L282 49L284.5 55M279.5 111L282 117L284.5 111" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="296" y="87" fill="#7DD3FC" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">A1</text>
+
+  <!-- Размеры X1, X2, X3 от края фальш-панели -->
+  <path d="M148 131V181M122 83V150M98 110V165M74 83V181" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.1"/>
+  <path d="M122 146H148" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M127 143.8L122 146L127 148.2M143 143.8L148 146L143 148.2" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="135" y="142" fill="#7DD3FC" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">X1</text>
+
+  <path d="M98 161H148" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M103 158.8L98 161L103 163.2M143 158.8L148 161L143 163.2" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="123" y="157" fill="#7DD3FC" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">X2</text>
+
+  <path d="M74 177H148" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M79 174.8L74 177L79 179.2M143 174.8L148 177L143 179.2" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="111" y="173" fill="#7DD3FC" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">X3</text>
+
+  <!-- Размер Y (от края фальш-панели через зазор до центра чашки — янтарный акцент) и Y1 -->
+  <path d="M200 109V158M216 117V158" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.1"/>
+  <path d="M148 146H200" stroke="#FBBF24" stroke-width="1.5"/>
+  <path d="M153 143.8L148 146L153 148.2M195 143.8L200 146L195 148.2" stroke="#FBBF24" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="174" y="142" fill="#FDE68A" font-family="sans-serif" font-size="10.5" font-style="italic" font-weight="600" text-anchor="middle">Y</text>
+
+  <path d="M200 146H238" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M221 143.8L216 146L221 148.2" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="230" y="142" fill="#7DD3FC" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">Y1</text>
+</svg>

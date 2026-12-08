@@ -25,12 +25,19 @@ _RGB_COLOR_RE = re.compile(r"\brgba?\s*\(", re.IGNORECASE)
 
 
 def test_joint_schemes_tab_ast_and_theme_policy() -> None:
-    """Проверяет структуру ui/joint_schemes_tab.py, русские подписи и отсутствие hardcoded цветов."""
-    src = JOINT_SCHEMES_TAB_PY.read_text(encoding="utf-8")
-    tree = ast.parse(src, filename="ui/joint_schemes_tab.py")
-
-    cls_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
-    fn_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    """Проверяет структуру вкладки «Стыки», русские подписи и отсутствие hardcoded цветов."""
+    tab_files = [
+        JOINT_SCHEMES_TAB_PY,
+        ROOT_DIR / "ui" / "joint_schemes_pickers.py",
+        ROOT_DIR / "ui" / "joint_schemes_editor.py",
+    ]
+    src = "\n".join(f.read_text(encoding="utf-8") for f in tab_files)
+    cls_names: set[str] = set()
+    fn_names: set[str] = set()
+    for tf in tab_files:
+        tree = ast.parse(tf.read_text(encoding="utf-8"), filename=str(tf))
+        cls_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
+        fn_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef))
 
     assert "FastenerPickerDialog" in cls_names
     assert "JointSchemesTab" in cls_names
@@ -99,9 +106,16 @@ def test_stage3_svg_icons_valid_and_themed() -> None:
 
 def test_fastener_constructor_and_main_window_stage3_wiring() -> None:
     """FastenerConstructorDialog подключает вкладку «Стыки» и API выбора схемы, MainWindow её обрабатывает."""
-    ctor_src = CONSTRUCTOR_DIALOG_PY.read_text(encoding="utf-8")
-    ctor_tree = ast.parse(ctor_src, filename="ui/fastener_constructor_dialog.py")
-    ctor_fns = {n.name for n in ast.walk(ctor_tree) if isinstance(n, ast.FunctionDef)}
+    ctor_files = [
+        CONSTRUCTOR_DIALOG_PY,
+        ROOT_DIR / "ui" / "fastener_constructor_table.py",
+        ROOT_DIR / "ui" / "fastener_preview3d.py",
+    ]
+    ctor_src = "\n".join(f.read_text(encoding="utf-8") for f in ctor_files)
+    ctor_fns: set[str] = set()
+    for cf in ctor_files:
+        ctor_tree = ast.parse(cf.read_text(encoding="utf-8"), filename=str(cf))
+        ctor_fns.update(n.name for n in ast.walk(ctor_tree) if isinstance(n, ast.FunctionDef))
 
     for fn in (
         "active_selection_kind",
@@ -118,7 +132,8 @@ def test_fastener_constructor_and_main_window_stage3_wiring() -> None:
     assert "joint_schemes_tab.refresh_theme()" in ctor_src
     assert "struct_joint_scheme.svg" in ctor_src
 
-    mw_src = MAIN_WINDOW_PY.read_text(encoding="utf-8")
+    mw_files = [MAIN_WINDOW_PY] + sorted((ROOT_DIR / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
     assert 'active_selection_kind() == "scheme"' in mw_src
     assert "dlg.selected_scheme()" in mw_src
 
@@ -136,13 +151,13 @@ if pytest is not None:
         """GUI-проверка вкладки «Стыки»: дерево, динамический блок доп. фурнитуры, таблица и OK."""
         pytest.importorskip("PyQt6")
         assert qapp is not None
-        from core.joint_schemes import default_joint_scheme_library
+        from domain.joint_schemes import default_joint_scheme_library
         from ui.fastener_constructor_dialog import FastenerConstructorDialog
         from ui.joint_schemes_tab import JointSchemesTab
 
         store_file = tmp_path / "joint_schemes.json"
         monkeypatch.setattr(
-            "core.joint_schemes._schemes_storage_file",
+            "domain.joint_schemes._schemes_storage_file",
             lambda custom_path=None: store_file if custom_path is None else Path(custom_path),
         )
 

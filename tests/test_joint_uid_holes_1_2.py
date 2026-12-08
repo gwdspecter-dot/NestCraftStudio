@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from core.joint import (
+from domain.joint import (
     extract_manual_holes,
     hole_joint_uid,
     tag_joint_hole,
     holes_equal,
 )
-from core.project_io import migrate_project_dict, _migrate_to_0_0_8, version_cmp
-from core.version import FORMAT_VERSION
+from infra.project_io import migrate_project_dict, _migrate_to_0_0_8, version_cmp
+from infra.version import FORMAT_VERSION
 
 
 def test_format_version_is_current():

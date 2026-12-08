@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.clipboard import capture_selection, set_anchor, materialize
-from core.joint import JointRecord, apply_joints
+from app.clipboard import capture_selection, set_anchor, materialize
+from domain.joint import JointRecord, apply_joints
 from models.panel import Block, Panel
 
 
@@ -158,7 +158,7 @@ def test_copy_single_drilled_loose_panel_converts_orphan_joint_holes_to_manual()
 
 def test_rotated_panel_paste_preview_corners():
     from pathlib import Path
-    from core.clipboard import panel_dict_preview_corners
+    from app.clipboard import panel_dict_preview_corners
 
     p_rot = Panel("Rot", 10, 20, 30, 200, 16, 100, rz=45.0, rebuild=False)
     p_rot.selected = True
@@ -178,8 +178,10 @@ def test_rotated_panel_paste_preview_corners():
             assert abs(a - e) < 1e-6
 
     root = Path(__file__).resolve().parents[1]
-    mw_src = (root / "ui" / "main_window.py").read_text(encoding="utf-8")
-    vp_src = (root / "ui" / "viewport.py").read_text(encoding="utf-8")
+    mw_files = [root / "ui" / "main_window.py"] + sorted((root / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
+    vp_files = [root / "ui" / "viewport.py"] + sorted((root / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
     assert "Копировать (Ctrl+C)" in mw_src
     assert "Вставить (Ctrl+V)" in mw_src
     assert "def copy_selection_action" in mw_src

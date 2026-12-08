@@ -1,4 +1,4 @@
-from core.changelog import parse_changelog, markdown_to_html
+from infra.changelog import parse_changelog, markdown_to_html
 
 SAMPLE = """# Changelog
 
@@ -39,15 +39,15 @@ def test_markdown_to_html():
 
 
 def test_load_real_changelog():
-    from core.changelog import load_changelog
-    from core.version import APP_VERSION
+    from infra.changelog import load_changelog
+    from infra.version import APP_VERSION
     entries = load_changelog()
     assert entries
     assert entries[0].version == APP_VERSION
 
 
 def test_load_real_release_notes_and_merge():
-    from core.changelog import load_release_notes, load_whats_new
+    from infra.changelog import load_release_notes, load_whats_new
 
     rel = load_release_notes()
     merged, tech = load_whats_new()

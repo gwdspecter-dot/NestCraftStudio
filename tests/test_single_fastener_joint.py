@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from core.hole_nav import HoleHit, describe_hole_hit
-from core.joint import (
+from domain.hole_nav import HoleHit, describe_hole_hit
+from domain.joint import (
     FASTENER_PRESET_ORDER,
     FASTENER_PRESETS,
     SINGLE_FASTENER_PRESET_ID,
@@ -24,8 +24,8 @@ from core.joint import (
     tag_joint_hole,
     update_single_joint_position_state,
 )
-from core.project_io import load_project, save_project
-from core.undo import EditJointCommand, PlaceJointFastenerCommand, UndoStack
+from infra.project_io import load_project, save_project
+from app.undo import EditJointCommand, PlaceJointFastenerCommand, UndoStack
 from models.panel import Block, Panel
 from ui.panels.joints_panel import JointsPanelWidget
 
@@ -352,23 +352,25 @@ def test_structure_and_properties_single_fastener_contract():
     """AST-контракт: StructureDock рисует одиночный крепёж листом, PropertiesDock показывает read-only поля."""
     root = Path(__file__).resolve().parent.parent
     struct_src = (root / "ui" / "panels" / "structure_panel.py").read_text(encoding="utf-8")
-    props_src = (root / "ui" / "panels" / "properties_panel.py").read_text(encoding="utf-8")
-    mw_src = (root / "ui" / "main_window.py").read_text(encoding="utf-8")
+    props_files = [
+        root / "ui" / "panels" / "properties_panel.py",
+        root / "ui" / "panels" / "properties_joint_views.py",
+    ]
+    props_src = "\n".join(f.read_text(encoding="utf-8") for f in props_files)
+    mw_files = [root / "ui" / "main_window.py"] + sorted((root / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
 
     # Проверяем, что файлы корректно парсятся и содержат нужные сигналы/методы
     struct_tree = ast.parse(struct_src)
-    props_tree = ast.parse(props_src)
-    mw_tree = ast.parse(mw_src)
 
     assert '"single_fastener"' in struct_src
     assert "single_fastener_selected" in struct_src
     assert "joint_delete_requested" in struct_src
 
-    props_methods = {
-        node.name
-        for node in ast.walk(props_tree)
-        if isinstance(node, ast.FunctionDef)
-    }
+    props_methods: set[str] = set()
+    for pf in props_files:
+        ptree = ast.parse(pf.read_text(encoding="utf-8"), filename=str(pf))
+        props_methods.update(n.name for n in ast.walk(ptree) if isinstance(n, ast.FunctionDef))
     assert "show_single_fastener_properties" in props_methods
     assert '"Имя"' in props_src
     assert '"Артикул"' in props_src
@@ -376,11 +378,10 @@ def test_structure_and_properties_single_fastener_contract():
     assert '"Положение Y, мм"' in props_src
     assert '"Положение Z, мм"' in props_src
 
-    mw_methods = {
-        node.name
-        for node in ast.walk(mw_tree)
-        if isinstance(node, ast.FunctionDef)
-    }
+    mw_methods: set[str] = set()
+    for mf in mw_files:
+        mtree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        mw_methods.update(n.name for n in ast.walk(mtree) if isinstance(n, ast.FunctionDef))
     assert "_on_structure_single_fastener_selected" in mw_methods
     assert "single_fastener_selected.connect" in mw_src
     assert struct_tree is not None

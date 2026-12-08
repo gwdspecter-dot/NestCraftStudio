@@ -1,6 +1,6 @@
 import conftest
 conftest.pytest_configure(None)
-from core.undo import UndoStack, Command, MovePanelCommand
+from app.undo import UndoStack, Command, MovePanelCommand
 from models.panel import Panel
 
 

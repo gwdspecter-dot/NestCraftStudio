@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-from core.assoc import AssocRef, hole_assoc_uid
-from core.undo import (
+from domain.assoc import AssocRef, hole_assoc_uid
+from app.undo import (
     AddAssocRefCommand,
     DeleteAssocRefCommand,
     EditAssocRefCommand,

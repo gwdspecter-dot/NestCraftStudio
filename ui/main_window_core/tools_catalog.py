@@ -1,0 +1,341 @@
+"""Инструменты крепежа, линейки, перетаскивания, ручной присадки, ассоциаций и каталога материалов."""
+
+from __future__ import annotations
+
+from PyQt6.QtWidgets import QMessageBox
+from app.undo import AddAssocRefCommand, EditPropertyCommand, SetHolesCommand
+from models.panel import Panel, bind_scene_blocks, ensure_root_block
+from ui.dialogs import HoleDialog
+from ui.fastener_constructor_dialog import FastenerConstructorDialog
+
+
+class MainWindowToolsCatalogMixin:
+    """Инструменты крепежа, линейки, перетаскивания, ручной присадки, ассоциаций и каталога материалов."""
+
+    def add_hole_to_selected(self):
+        """Крепёж по стыку: сначала конструктор фурнитуры, затем режим стыка."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+
+        # Конструктор параметрической фурнитуры
+        sel_panel = vp.get_selected_panel() if hasattr(vp, "get_selected_panel") else None
+        panel_t = 16.0
+        if sel_panel is not None and hasattr(sel_panel, "material_thickness_mm"):
+            try:
+                panel_t = float(sel_panel.material_thickness_mm())
+            except (TypeError, ValueError):
+                panel_t = 16.0
+        dlg = FastenerConstructorDialog(self, panel_thickness=panel_t)
+        if not dlg.exec():
+            return
+        if hasattr(dlg, "active_selection_kind") and dlg.active_selection_kind() == "scheme":
+            sch = dlg.selected_scheme()
+            if sch is not None:
+                vp.start_scheme_placement(sch)
+            return
+        chosen = dlg.selected_fastener() or {}
+        diam = float(chosen.get("diameter", chosen.get("d1", 7.0)))
+        depth = float(chosen.get("depth", 42.0))
+        # По умолчанию из Конструктора ставится одиночный крепёж, свободно двигающийся вдоль стыка
+        from domain.joint import SINGLE_FASTENER_PRESET_ID, single_joint_edge_margin
+
+        vp.fastener_single_mode = True
+        vp.fastener_preset_id = SINGLE_FASTENER_PRESET_ID
+        vp.fastener_count = 1
+        vp.fastener_pitch = None
+        vp.fastener_margin = single_joint_edge_margin(diam)
+        vp.fastener_diameter = diam
+        vp.fastener_depth = depth
+        vp._last_fastener_params = dict(chosen)
+
+        panels = vp.get_selected_panels() if hasattr(vp, "get_selected_panels") else []
+        if not panels:
+            sel = vp.get_selected_panel()
+            panels = [sel] if sel else []
+
+        is_hinge_chosen = (
+            str(chosen.get("type") or "").strip().lower() == "hinge"
+            or isinstance(chosen.get("hinge_params"), dict)
+        )
+        chosen_name = chosen.get("name", "петля" if is_hinge_chosen else "конфирмат")
+
+        if len(panels) >= 2:
+            msg = vp._activate_joint_mode(
+                panels[0], panels[1], diam, depth, single_mode=True
+            )
+            if msg == "OK":
+                if is_hinge_chosen:
+                    self.statusBar().showMessage(
+                        f"Петля ({chosen_name}): водите вдоль стыка, "
+                        "R — поменять сторону фасада, ЛКМ — поставить, Tab — массив, Esc — выход",
+                        12000,
+                    )
+                else:
+                    self.statusBar().showMessage(
+                        f"Одиночный крепёж ({chosen_name}): "
+                        "водите вдоль стыка, ЛКМ — поставить (можно несколько), Tab — массив, Esc — выход",
+                        12000,
+                    )
+                return
+
+        if len(panels) == 1:
+            vp.begin_fastener_pick(
+                panels[0], diameter=diam, depth=depth, single_mode=True
+            )
+            self.statusBar().showMessage(
+                f"{'Петля' if is_hinge_chosen else 'Одиночный крепёж'} ({chosen_name}): "
+                "наведите и кликните вторую панель на стыке (Esc — отмена)",
+                12000,
+            )
+            return
+
+        vp.begin_fastener_two_click_pick(
+            diameter=diam, depth=depth, single_mode=True
+        )
+        self.statusBar().showMessage(
+            f"{'Петля' if is_hinge_chosen else 'Одиночный крепёж'} ({chosen_name}): "
+            "кликните первую и вторую панель на стыке без Shift (Esc — отмена)",
+            12000,
+        )
+
+    def _on_fastener_message(self, text: str):
+        if not text:
+            return
+        self._show_status(text, 10000)
+        low = text.lower()
+        if "пересечение" in low or "ошибка" in low or "предупреждение" in low:
+            self._refresh_issues_only()
+        if text.startswith("Стык не найден"):
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "Крепёж по стыку", text)
+
+    def _on_measurement_updated(self, msg: str):
+        vp = self.workspace.current_viewport()
+        if hasattr(self, "act_measure") and vp is not None:
+            self.act_measure.setChecked(vp.measure_mode)
+        if msg:
+            self._show_status(msg, 6000)
+        else:
+            self.statusBar().clearMessage()
+
+    def toggle_measure_tool(self, checked: bool | None = None):
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        if checked is None or not isinstance(checked, bool):
+            is_active = vp.toggle_measure_mode()
+        else:
+            if checked:
+                vp.start_measure_mode()
+            else:
+                vp.stop_measure_mode()
+            is_active = vp.measure_mode
+        if hasattr(self, "act_measure"):
+            self.act_measure.setChecked(is_active)
+
+    def clear_dimensions_action(self):
+        vp = self.workspace.current_viewport()
+        if vp:
+            vp.clear_dimensions()
+
+    def start_drag_move_tool(self):
+        """Запускает режим перемещения детали мышкой кликом (G)."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        sel = vp.get_selected_panel()
+        vp.start_drag_mode(sel)
+
+    def add_hole_manual(self):
+        """Старый диалог присадки по координатам на одной панели."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        sel = vp.get_selected_panel()
+        if not sel:
+            QMessageBox.information(self, "Присадка", "Сначала выберите одну панель.")
+            return
+        dlg = HoleDialog(sel, self)
+        if not dlg.exec():
+            return
+        hole = dlg.get_hole()
+        old_holes = list(sel.holes)
+        new_holes = old_holes + [hole]
+        vp.undo_stack.push(
+            SetHolesCommand(sel, old_holes, new_holes, f"Присадка Ø{hole[3]*2:.0f} на {sel.name}"),
+            execute=True,
+        )
+        self.properties_dock.show_object_properties(sel)
+        vp.update()
+
+    def add_assoc_ref_dialog(self):
+        """Диалог: отверстие на панели, привязанное к грани любой другой панели в модели."""
+        from ui.assoc_dialog import AssocRefDialog
+
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        bind_scene_blocks(vp.blocks)
+        sel = vp.get_selected_panel()
+        if not sel:
+            QMessageBox.information(
+                self,
+                "Ассоциативное отверстие",
+                "Сначала выберите панель, на которой нужно отверстие (target).",
+            )
+            return
+        all_panels = [
+            p
+            for b in vp.blocks
+            for p in (getattr(b, "panels", []) or [])
+            if str(getattr(p, "uid", "") or "")
+        ]
+        if len(all_panels) < 2:
+            QMessageBox.warning(
+                self,
+                "Ассоциативное отверстие",
+                "Нужны минимум две панели в модели.\n"
+                "Добавьте ещё одну панель и повторите.",
+            )
+            return
+        block = getattr(sel, "_block", None)
+        if block is None:
+            block = ensure_root_block(vp.blocks, name=self.project_name or "Изделие")
+            bind_scene_blocks(vp.blocks)
+
+        def _preview(pt):
+            if hasattr(vp, "set_assoc_preview_point"):
+                vp.set_assoc_preview_point(pt)
+
+        dlg = AssocRefDialog(
+            block,
+            target_panel=sel,
+            parent=self,
+            preview_callback=_preview,
+            all_blocks=vp.blocks,
+        )
+        if not dlg.exec():
+            return
+        try:
+            ref = dlg.build_ref()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Ассоциативное отверстие", str(exc))
+            return
+
+        vp.undo_stack.push(
+            AddAssocRefCommand(block, ref, f"Ассоциация → {getattr(sel, 'name', 'панель')}"),
+            execute=True,
+        )
+        self.mark_modified()
+        self._refresh_structure()
+        self.properties_dock.show_assoc_panel(vp.blocks, ref.uid)
+        self.structure_dock.highlight_assoc(ref.uid)
+        vp.update()
+        self.statusBar().showMessage(
+            f"Ассоциативное отверстие: {ref.source_face} → {getattr(sel, 'name', '')}",
+            4000,
+        )
+
+    def open_catalog_browser(self):
+        """Открывает окно библиотеки материалов и крепежа."""
+        from ui.catalog_browser import CatalogBrowserDialog
+
+        vp = self.workspace.current_viewport()
+        sel = vp.get_selected_panel() if vp else None
+        target_name = sel.name if isinstance(sel, Panel) else ""
+
+        ctx = getattr(self, "app_context", None)
+        catalog = ctx.catalog if ctx is not None else None
+        dlg = CatalogBrowserDialog(self, target_panel_name=target_name, catalog=catalog)
+        dlg.material_assign_requested.connect(
+            lambda mid: self._assign_material_from_catalog(mid, dlg)
+        )
+        dlg.edge_assign_requested.connect(
+            lambda eid, side: self._assign_edge_from_catalog(eid, side, dlg)
+        )
+        dlg.exec()
+
+    def _assign_edge_from_catalog(self, edge_id: str, side: str = "all", dlg=None):
+        """Наносит кромку из каталога на выделенную деталь (с Undo)."""
+        from infra.catalog import CatalogService
+
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        sel = vp.get_selected_panel()
+        if not isinstance(sel, Panel):
+            QMessageBox.information(
+                self, "Нанесение кромки",
+                "Сначала выделите деталь в сцене.",
+            )
+            return
+
+        ctx = getattr(self, "app_context", None)
+        cat = ctx.catalog if ctx is not None else CatalogService.instance()
+        edge = cat.get_edge(edge_id)
+        if edge is None:
+            QMessageBox.warning(self, "Нанесение кромки", "Кромка не найдена в каталоге.")
+            return
+
+        attr_name = "edges_all" if side == "all" else f"edge_{side}"
+        old_val = dict(sel.edges) if side == "all" else sel.edges.get(side, "")
+        cmd = EditPropertyCommand(sel, attr_name, old_val, edge_id)
+        vp.undo_stack.push(cmd, execute=True)
+        self.properties_dock.show_object_properties(sel)
+        vp.update()
+
+        side_names = {
+            "all": "на все 4 стороны",
+            "top": "на верхний торец",
+            "bottom": "на нижний торец",
+            "left": "на левый торец",
+            "right": "на правый торец",
+        }
+        where = side_names.get(side, f"на сторону «{side}»")
+        self.statusBar().showMessage(
+            f"Кромка «{edge.display_name}» нанесена {where} детали «{sel.name}»", 5000
+        )
+        if dlg is not None and hasattr(dlg, "_update_assign_button"):
+            dlg._target_panel_name = sel.name
+            dlg._update_assign_button()
+
+    def _assign_material_from_catalog(self, material_id: str, dlg=None):
+        """Назначает материал из библиотеки на выделенную панель (с Undo)."""
+        from infra.catalog import CatalogService
+
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        sel = vp.get_selected_panel()
+        if not isinstance(sel, Panel):
+            QMessageBox.information(
+                self, "Назначение материала",
+                "Сначала выделите панель в сцене.",
+            )
+            return
+
+        ctx = getattr(self, "app_context", None)
+        cat = ctx.catalog if ctx is not None else CatalogService.instance()
+        mat = cat.get_material(material_id)
+        if mat is None:
+            QMessageBox.warning(self, "Назначение материала", "Материал не найден в каталоге.")
+            return
+
+        if getattr(sel, "material_id", None) == material_id:
+            self.statusBar().showMessage(
+                f"Панель «{sel.name}» уже с материалом «{mat.display_name}»", 4000
+            )
+            return
+
+        old_display = sel.material
+        cmd = EditPropertyCommand(sel, "material", old_display, material_id)
+        vp.undo_stack.push(cmd, execute=True)
+        self.properties_dock.show_object_properties(sel)
+        vp.update()
+        self.statusBar().showMessage(
+            f"Материал «{mat.display_name}» назначен на «{sel.name}»", 5000
+        )
+        if dlg is not None and hasattr(dlg, "_update_assign_button"):
+            dlg._target_panel_name = sel.name
+            dlg._update_assign_button()

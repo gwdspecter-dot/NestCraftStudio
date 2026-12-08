@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.background_tasks import (
+from app.background_tasks import (
     BackgroundTaskManager,
     CollisionAnalysisResult,
     CollisionAnalysisSnapshot,
@@ -18,8 +18,8 @@ from core.background_tasks import (
     TASK_COLLISION,
     TASK_PROJECT_LOAD,
 )
-import core.project_io as project_io
-from core.project_io import (
+import infra.project_io as project_io
+from infra.project_io import (
     ProjectDataSnapshot,
     autosave_file_path,
     clear_autosave,

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import tests.conftest  # noqa: F401
 from models.panel import Panel, Block
-from core.scene_controller import SceneController
+from app.scene_controller import SceneController
 
 
 def test_panel_is_pure_dataclass_without_service_imports():
@@ -29,7 +29,7 @@ def test_panel_is_pure_dataclass_without_service_imports():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported_modules.add(node.module)
 
-    forbidden = {"core.catalog", "core.geometry_service", "core.cad_kernel"}
+    forbidden = {"infra.catalog", "app.geometry_service", "cad.cad_kernel"}
     overlap = imported_modules & forbidden
     assert not overlap, f"models/panel.py must not import services directly, found: {overlap}"
 
@@ -58,8 +58,8 @@ def test_panel_works_standalone_when_controller_unbound():
 
 def test_scene_controller_manages_materials_edges_and_geometry():
     """План §2.1: материалы, кромки и пересборка геометрии идут через SceneController."""
-    from core.catalog import CatalogService
-    from core.geometry_service import GeometryService
+    from infra.catalog import CatalogService
+    from app.geometry_service import GeometryService
 
     with tempfile.TemporaryDirectory() as td:
         CatalogService.reset()
@@ -105,12 +105,12 @@ def test_scene_controller_manages_materials_edges_and_geometry():
 
 
 def test_conftest_does_not_replace_service_modules_in_sys_modules():
-    """План §2.1: conftest не подменяет core.geometry_service и core.cad_kernel фейковыми модулями в sys.modules."""
-    import core.cad_kernel as ck
-    import core.geometry_service as gs
+    """План §2.1: conftest не подменяет app.geometry_service и cad.cad_kernel фейковыми модулями в sys.modules."""
+    import cad.cad_kernel as ck
+    import app.geometry_service as gs
 
-    assert getattr(ck, "__file__", None), "core.cad_kernel must be the real module, not a sys.modules stub"
-    assert getattr(gs, "__file__", None), "core.geometry_service must be the real module, not a sys.modules stub"
+    assert getattr(ck, "__file__", None), "cad.cad_kernel must be the real module, not a sys.modules stub"
+    assert getattr(gs, "__file__", None), "app.geometry_service must be the real module, not a sys.modules stub"
 
 
 def test_parametric_cabinet_auto_resolves_controller_and_builds_mesh():
