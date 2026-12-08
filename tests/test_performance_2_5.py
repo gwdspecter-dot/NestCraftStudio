@@ -7,7 +7,7 @@ import tests.conftest  # noqa: F401
 import pytest
 
 from models.panel import Panel, Block
-from core.cad_kernel import CADKernel
+from cad.cad_kernel import CADKernel
 
 
 class _FakeVector:
@@ -158,7 +158,7 @@ def test_cad_kernel_raises_importerror_without_build123d():
     import sys
 
     saved_b123d = sys.modules.get("build123d")
-    saved_ck = sys.modules.get("core.cad_kernel")
+    saved_ck = sys.modules.get("cad.cad_kernel")
     real_import = builtins.__import__
 
     def _blocked_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -168,10 +168,10 @@ def test_cad_kernel_raises_importerror_without_build123d():
 
     try:
         sys.modules.pop("build123d", None)
-        sys.modules.pop("core.cad_kernel", None)
+        sys.modules.pop("cad.cad_kernel", None)
         builtins.__import__ = _blocked_import
         try:
-            importlib.import_module("core.cad_kernel")
+            importlib.import_module("cad.cad_kernel")
             raise AssertionError("Expected ImportError when build123d is missing")
         except ImportError as exc:
             assert "build123d" in str(exc)
@@ -180,7 +180,7 @@ def test_cad_kernel_raises_importerror_without_build123d():
         if saved_b123d is not None:
             sys.modules["build123d"] = saved_b123d
         if saved_ck is not None:
-            sys.modules["core.cad_kernel"] = saved_ck
+            sys.modules["cad.cad_kernel"] = saved_ck
 
 
 def test_collision_error_not_cached_and_reported_as_unverified():

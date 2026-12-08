@@ -1,6 +1,6 @@
 """Пути БД каталога: AppData + seed (план §2.3)."""
 
-from core.catalog.db import (
+from infra.catalog.db import (
     get_bundled_db_path,
     get_user_db_path,
     get_default_db_path,

@@ -16,7 +16,7 @@ import tests.conftest as _conf
 _conf.pytest_configure(None)
 
 from models.panel import Panel, Block
-from core.project_io import (
+from infra.project_io import (
     FORMAT_VERSION,
     migrate_project_dict,
     save_project,
@@ -131,7 +131,7 @@ def test_b3d_migration_chain_from_0_0_1():
 
 def test_missing_edges_warning_and_roundtrip(tmp_path: Path):
     """План §2.8: для ссылок на удалённые кромки показывается предупреждение и ссылка сохраняется."""
-    from core.catalog import CatalogService
+    from infra.catalog import CatalogService
 
     _cat = CatalogService.instance(tmp_path / "catalog.db")
     try:

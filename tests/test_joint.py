@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from core.joint import (
+from domain.joint import (
     _overlap_1d,
     find_joint,
     make_joint_holes,
@@ -107,7 +107,7 @@ def test_narrow_strip_16x10x500_uses_get_thickness(make_panel):
     is_face_drilling и _hole_dims_for_fastener / make_joint_holes используют panel.get_thickness() (16 мм),
     а не min(width, height, depth) (10 мм).
     """
-    from core.joint import is_face_drilling, _hole_dims_for_fastener
+    from domain.joint import is_face_drilling, _hole_dims_for_fastener
 
     strip = make_panel(name="Планка", x=0, y=0, z=0, width=16, height=10, depth=500)
     strip.thickness_axis = 0  # толщина плиты по X = 16 мм, ширина планки по Y = 10 мм

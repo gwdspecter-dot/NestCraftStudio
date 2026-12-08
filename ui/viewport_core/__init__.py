@@ -1,0 +1,63 @@
+"""Подмодули 3D-вьюпорта NestCraft Studio (декомпозиция Viewport3D)."""
+
+from __future__ import annotations
+
+from ui.viewport_core.camera import ViewportCameraMixin
+from ui.viewport_core.snapping import ViewportSnappingMixin
+from ui.viewport_core.gl_resources import ViewportGpuMixin
+from ui.viewport_core.scene_render import ViewportSceneRenderMixin
+from ui.viewport_core.room_render import ViewportRoomRenderMixin
+from ui.viewport_core.section_collision import ViewportSectionCollisionMixin
+from ui.viewport_core.fastener_mode import ViewportFastenerModeMixin
+from ui.viewport_core.fastener_placement import ViewportFastenerPlacementMixin
+from ui.viewport_core.hole_nav import ViewportHoleNavMixin
+from ui.viewport_core.measure_tool import ViewportMeasureMixin
+from ui.viewport_core.drag_paste import ViewportDragPasteMixin
+from ui.viewport_core.resize_handles import ViewportResizeHandlesMixin
+from ui.viewport_core.mouse_press_move import ViewportMousePressMoveMixin
+from ui.viewport_core.mouse_release_pick import ViewportMouseReleasePickMixin
+from ui.viewport_core.keyboard_events import ViewportKeyboardEventsMixin
+from ui.viewport_core.shaders import (
+    _GL_ARRAYS_SEQ,
+    _GPU_ID_SEQ,
+    _LINE_FS,
+    _LINE_VS,
+    _SECTION_CAP_FS,
+    _SECTION_CAP_VS,
+    _SECTION_MASK_FS,
+    _SECTION_MASK_VS,
+    _SOLID_FS,
+    _SOLID_VS,
+    _compile_shader,
+    _link_program,
+)
+
+__all__ = [
+    "ViewportCameraMixin",
+    "ViewportSnappingMixin",
+    "ViewportGpuMixin",
+    "ViewportSceneRenderMixin",
+    "ViewportRoomRenderMixin",
+    "ViewportSectionCollisionMixin",
+    "ViewportFastenerModeMixin",
+    "ViewportFastenerPlacementMixin",
+    "ViewportHoleNavMixin",
+    "ViewportMeasureMixin",
+    "ViewportDragPasteMixin",
+    "ViewportResizeHandlesMixin",
+    "ViewportMousePressMoveMixin",
+    "ViewportMouseReleasePickMixin",
+    "ViewportKeyboardEventsMixin",
+    "_GL_ARRAYS_SEQ",
+    "_GPU_ID_SEQ",
+    "_LINE_FS",
+    "_LINE_VS",
+    "_SECTION_CAP_FS",
+    "_SECTION_CAP_VS",
+    "_SECTION_MASK_FS",
+    "_SECTION_MASK_VS",
+    "_SOLID_FS",
+    "_SOLID_VS",
+    "_compile_shader",
+    "_link_program",
+]

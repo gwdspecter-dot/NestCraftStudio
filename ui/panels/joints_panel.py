@@ -257,7 +257,7 @@ except ImportError:  # Headless / тестовый режим без PyQt6
         def value(self) -> int:
             return self._val
 
-from core.joint import (
+from domain.joint import (
     FASTENER_PRESET_ORDER,
     JointRecord,
     get_fastener_preset,
@@ -457,7 +457,7 @@ class JointsPanelWidget(QWidget):
                         txt = txt + " [нет детали]"
                     else:
                         try:
-                            from core.joint import find_joint
+                            from domain.joint import find_joint
 
                             if find_joint(pa, pb) is None and find_joint(pa, pb, tol=3.0) is None:
                                 broken = True

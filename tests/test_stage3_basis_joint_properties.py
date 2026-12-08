@@ -14,9 +14,19 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_properties_dock_replaces_joints_panel_with_basis_properties_ast() -> None:
     """PropertiesDock больше не встраивает старую JointsPanelWidget и не имеет кнопки X в верхней строке."""
-    prop_src = (ROOT / "ui" / "panels" / "properties_panel.py").read_text(encoding="utf-8")
-    mw_src = (ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
-    tab_src = (ROOT / "ui" / "joint_schemes_tab.py").read_text(encoding="utf-8")
+    prop_files = [
+        ROOT / "ui" / "panels" / "properties_panel.py",
+        ROOT / "ui" / "panels" / "properties_joint_views.py",
+    ]
+    prop_src = "\n".join(f.read_text(encoding="utf-8") for f in prop_files)
+    mw_files = [ROOT / "ui" / "main_window.py"] + sorted((ROOT / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
+    tab_files = [
+        ROOT / "ui" / "joint_schemes_tab.py",
+        ROOT / "ui" / "joint_schemes_pickers.py",
+        ROOT / "ui" / "joint_schemes_editor.py",
+    ]
+    tab_src = "\n".join(f.read_text(encoding="utf-8") for f in tab_files)
 
     assert "JointsPanelWidget" not in prop_src
     assert "self.properties_dock.joints_panel" not in mw_src
@@ -48,26 +58,30 @@ def test_properties_dock_replaces_joints_panel_with_basis_properties_ast() -> No
 
     # Нет захардкоженных hex/rgb цветов в новом коде JointSchemePickerDialog и properties_panel.py
     assert re.search(r"#[0-9a-fA-F]{3,6}\b|rgb\(", prop_src) is None
-    tab_tree = ast.parse(tab_src)
-    picker_cls = next(
-        n for n in tab_tree.body if isinstance(n, ast.ClassDef) and n.name == "JointSchemePickerDialog"
-    )
-    picker_src = ast.get_source_segment(tab_src, picker_cls) or ""
+    picker_src = ""
+    for tf in tab_files:
+        tsrc = tf.read_text(encoding="utf-8")
+        ttree = ast.parse(tsrc, filename=str(tf))
+        for n in ttree.body:
+            if isinstance(n, ast.ClassDef) and n.name == "JointSchemePickerDialog":
+                picker_src = ast.get_source_segment(tsrc, n) or ""
+                break
+    assert picker_src, "JointSchemePickerDialog не найден"
     assert re.search(r"#[0-9a-fA-F]{3,6}\b|rgb\(", picker_src) is None
 
 
 def test_basis_joint_property_edits_preserve_library_and_update_only_instance() -> None:
     """Локальная смена фурнитуры и параметров меняет только стык на сцене, не трогая библиотеку."""
-    from core.fastener_constructor import list_constructor_fasteners
-    from core.joint import (
+    from domain.fastener_constructor import list_constructor_fasteners
+    from domain.joint import (
         JointRecord,
         build_joint_property_update_state,
         build_joint_scheme_update_state,
         get_joint_fastener_items,
         resolve_joint_scheme,
     )
-    from core.joint_schemes import FastenerRef, default_joint_scheme_library
-    from core.undo import EditJointCommand, UndoStack
+    from domain.joint_schemes import FastenerRef, default_joint_scheme_library
+    from app.undo import EditJointCommand, UndoStack
     from models.panel import Block, Panel
 
     lib = default_joint_scheme_library()
@@ -138,8 +152,8 @@ def test_properties_dock_basis_joint_ui_and_scheme_picker_gui() -> None:
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication, QToolButton
 
-    from core.joint import JointRecord
-    from core.joint_schemes import default_joint_scheme_library
+    from domain.joint import JointRecord
+    from domain.joint_schemes import default_joint_scheme_library
     from models.panel import Block, Panel
     from ui.joint_schemes_tab import JointSchemePickerDialog
     from ui.panels.properties_panel import PropertiesDock

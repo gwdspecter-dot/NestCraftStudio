@@ -36,7 +36,7 @@ def test_explicit_controller_used():
 
 def test_get_logger_panel_propagates():
     """get_logger('panel') → nestcraft.panel, propagate=True (ревизия 4 §1.7)."""
-    from core.logging_setup import get_logger
+    from infra.logging_setup import get_logger
 
     log = get_logger("panel")
     assert log.name == "nestcraft.panel"
@@ -44,8 +44,8 @@ def test_get_logger_panel_propagates():
 
 
 def test_instance_failure_is_logged(monkeypatch, caplog):
-    import core.scene_controller as sc
-    from core.logging_setup import get_logger
+    import app.scene_controller as sc
+    from infra.logging_setup import get_logger
 
     prev = Panel._scene_controller
     prev_u = Panel._controller_unbound

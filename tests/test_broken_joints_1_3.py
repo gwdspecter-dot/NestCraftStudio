@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 
-from core.issues import check_broken_joints_in_blocks, check_scene_issues
-from core.joint import JointRecord, apply_joints, find_joint
+from domain.issues import check_broken_joints_in_blocks, check_scene_issues
+from domain.joint import JointRecord, apply_joints, find_joint
 from models.panel import Panel, Block
 
 

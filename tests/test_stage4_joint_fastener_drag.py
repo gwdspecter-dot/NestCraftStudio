@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from core.hole_nav import describe_hole_hit, hole_world_segment, pick_hole_at_ray
-from core.joint import (
+from domain.hole_nav import describe_hole_hit, hole_world_segment, pick_hole_at_ray
+from domain.joint import (
     JointRecord,
     apply_joints_in_blocks,
     clamp_joint_slot_position,
@@ -21,9 +21,9 @@ from core.joint import (
     single_joint_edge_margin,
     update_joint_fastener_slot_state,
 )
-from core.joint_schemes import default_joint_scheme_library
-from core.project_io import load_project, save_project
-from core.undo import EditJointCommand, UndoStack
+from domain.joint_schemes import default_joint_scheme_library
+from infra.project_io import load_project, save_project
+from app.undo import EditJointCommand, UndoStack
 from models.panel import Block, Panel, bind_scene_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -303,9 +303,12 @@ def test_cross_block_joint_fastener_drag_and_undo() -> None:
 
 def test_viewport_stage4_drag_wiring_ast() -> None:
     """AST-проверка подключения независимого перетаскивания крепежа стыка в Viewport3D."""
-    vp_src = (ROOT / "ui" / "viewport.py").read_text(encoding="utf-8")
-    tree = ast.parse(vp_src, filename="ui/viewport.py")
-    fn_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    vp_files = [ROOT / "ui" / "viewport.py"] + sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
+    fn_names: set[str] = set()
+    for vf in vp_files:
+        tree = ast.parse(vf.read_text(encoding="utf-8"), filename=str(vf))
+        fn_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef))
 
     assert "_find_draggable_joint_fastener" in fn_names
     assert "_find_draggable_single_joint" in fn_names
@@ -320,4 +323,4 @@ def test_viewport_stage4_drag_wiring_ast() -> None:
         "EditJointCommand",
         "Key_Escape",
     ):
-        assert symbol in vp_src, f"ui/viewport.py missing {symbol}"
+        assert symbol in vp_src, f"ui/viewport* missing {symbol}"

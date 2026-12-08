@@ -1,0 +1,658 @@
+"""Основной цикл paintGL, сетка, оси, габаритная рамка, рёбра, X-Ray и каркас отверстий."""
+
+from __future__ import annotations
+
+import math
+import numpy as np
+from OpenGL.GL import (
+    GL_BLEND,
+    GL_CCW,
+    GL_CLIP_DISTANCE0,
+    GL_COLOR_BUFFER_BIT,
+    GL_CULL_FACE,
+    GL_DEPTH_BUFFER_BIT,
+    GL_DEPTH_TEST,
+    GL_FALSE,
+    GL_GREATER,
+    GL_LEQUAL,
+    GL_LESS,
+    GL_ONE_MINUS_SRC_ALPHA,
+    GL_POLYGON_OFFSET_FILL,
+    GL_SCISSOR_TEST,
+    GL_SRC_ALPHA,
+    GL_STENCIL_BUFFER_BIT,
+    GL_STENCIL_TEST,
+    GL_TRUE,
+    glBindVertexArray,
+    glBlendFunc,
+    glClear,
+    glClearColor,
+    glClearStencil,
+    glColorMask,
+    glDepthFunc,
+    glDepthMask,
+    glDisable,
+    glEnable,
+    glFrontFace,
+    glStencilMask,
+    glUseProgram,
+    glViewport,
+)
+from PyQt6.QtGui import QColor
+from models.bounding_frame import BoundingFrame
+from models.panel import Panel
+from ui.theme import current_theme
+
+
+class ViewportSceneRenderMixin:
+    """Основной цикл paintGL, сетка, оси, габаритная рамка, рёбра, X-Ray и каркас отверстий."""
+
+    def paintGL(self):
+        # Контекст текущий — безопасно чистим отложенные VAO/VBO и осиротевшие записи
+        self._reconcile_panel_gpu()
+        self._flush_gpu_deletes()
+
+        w, h = max(1, self.width()), max(1, self.height())
+        # devicePixelRatio для HiDPI
+        dpr = float(self.devicePixelRatioF())
+        glViewport(0, 0, int(w * dpr), int(h * dpr))
+        self._rebuild_matrices(int(w * dpr), int(h * dpr))
+        # для unproject/project используем logical? Win coords in Qt are logical;
+        # glViewport is physical. Store physical viewport, convert mouse with dpr.
+        self._vp_size = (0, 0, int(w * dpr), int(h * dpr))
+
+        # Сброс состояния GL после QPainter оверлея / предыдущих проходов
+        glFrontFace(GL_CCW)
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+        glDepthMask(GL_TRUE)
+        glStencilMask(0xFF)
+        glDisable(GL_SCISSOR_TEST)
+        glDisable(GL_STENCIL_TEST)
+        glDisable(GL_BLEND)
+        glDisable(GL_CULL_FACE)
+        glDisable(GL_POLYGON_OFFSET_FILL)
+        glClearColor(1.0, 1.0, 1.0, 1.0)
+        glClearStencil(0)
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+        glEnable(GL_DEPTH_TEST)
+        glDepthFunc(GL_LESS)
+        self._detect_stencil_buffer()
+
+        self.draw_grid()
+        self.draw_axes()
+
+        # Активируем аппаратную плоскость сечения GL_CLIP_DISTANCE0 для геометрии деталей
+        if self.section_enabled:
+            glEnable(GL_CLIP_DISTANCE0)
+            self._clip_plane_active = True
+        else:
+            glDisable(GL_CLIP_DISTANCE0)
+            self._clip_plane_active = False
+
+        # Обновляем быстрый список живых 3D-коллизий по текущим позам панелей
+        if self.live_collision_mode:
+            self._refresh_live_collisions()
+        else:
+            self._live_collision_hits = []
+            self._live_colliding_panels = set()
+
+        if self.display_mode == "xray":
+            self._draw_scene_xray()
+        else:
+            focus_set = self._get_focus_panels_set() if self.ghost_others_mode else set()
+            has_ghosts = bool(self.ghost_others_mode and focus_set)
+            hover_panel = (
+                self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
+            )
+
+            if self.display_mode == "solid" and not self.wireframe_only:
+                glDepthMask(GL_TRUE)
+                glDepthFunc(GL_LESS)
+                glDisable(GL_BLEND)
+                opaque_panels: list[tuple[Panel, bool]] = []
+                # 1-й проход: непрозрачные (фокусные или все) панели
+                for block in self.blocks:
+                    for panel in block.panels:
+                        if has_ghosts and panel not in focus_set:
+                            continue
+                        is_selected = panel.selected or block.selected
+                        is_hovered = panel is hover_panel
+                        self._draw_panel_solid(
+                            panel, is_selected, alpha=1.0, is_hovered=is_hovered
+                        )
+                        opaque_panels.append((panel, is_selected))
+
+                # 1.5-й проход: «мясистая» stencil-заглушка среза с индивидуальной штриховкой каждой детали
+                if (
+                    self.section_enabled
+                    and self.section_cap_enabled
+                    and self._has_stencil_buffer
+                    and opaque_panels
+                ):
+                    self._draw_section_caps(opaque_panels)
+
+                # 2-й проход: полупрозрачные «призраки окружения» без записи в буфер глубины
+                if has_ghosts:
+                    glEnable(GL_BLEND)
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                    glDepthMask(GL_FALSE)
+                    for block in self.blocks:
+                        for panel in block.panels:
+                            if panel in focus_set:
+                                continue
+                            is_hovered = panel is hover_panel
+                            self._draw_panel_solid(
+                                panel,
+                                False,
+                                alpha=max(self.ghost_alpha, 0.55) if is_hovered else self.ghost_alpha,
+                                is_hovered=is_hovered,
+                            )
+                    glDepthMask(GL_TRUE)
+                    glDisable(GL_BLEND)
+
+            glDepthFunc(GL_LEQUAL)
+            self._begin_line_batch()
+            try:
+                colliding_set = self._live_colliding_panels
+                for block in self.blocks:
+                    for panel in block.panels:
+                        is_hovered = panel is hover_panel
+                        if has_ghosts and panel not in focus_set:
+                            edge_col = (0.12, 0.52, 0.96) if is_hovered else (0.72, 0.75, 0.80)
+                            self._draw_panel_edges(panel, edge_col, include_features=is_hovered)
+                        else:
+                            is_selected = panel.selected or block.selected
+                            if panel in colliding_set:
+                                color = (0.98, 0.08, 0.16)
+                            elif is_selected:
+                                color = (0.95, 0.1, 0.1)
+                            elif is_hovered:
+                                color = (0.12, 0.52, 0.96)
+                            else:
+                                color = (0.15, 0.15, 0.15)
+                            self._draw_panel_edges(panel, color, include_features=True)
+            finally:
+                self._flush_line_batch()
+            glDepthFunc(GL_LESS)
+
+        # Отключаем клиппинг для вспомогательных гизмо, габаритной рамки, превью крепежа и размерных линий
+        glDisable(GL_CLIP_DISTANCE0)
+        self._clip_plane_active = False
+
+        if (
+            self.workspace_mode == "room"
+            and self.room_workspace is not None
+            and self.display_mode != "xray"
+        ):
+            self._draw_room_workspace()
+
+        if self.bounding_frame is not None and self.bounding_frame.visible:
+            self._draw_bounding_frame()
+
+        if self.section_enabled:
+            self._draw_section_plane_gizmo()
+
+        if self.live_collision_mode and self._live_collision_hits:
+            self._draw_live_collision_zones()
+
+        if self.fastener_mode and self.fastener_joint is not None:
+            self._draw_joint_and_preview()
+
+        if self._joint_drag_state is not None:
+            self._draw_joint_drag_preview()
+
+        if self.assoc_preview_point is not None:
+            self._draw_assoc_preview()
+
+        if self._hovered_hole is not None or self._active_hole_owner is not None:
+            self._draw_highlighted_holes()
+
+        self._draw_dimensions()
+
+        if self.paste_mode:
+            self._draw_paste_preview()
+        if self.drag_mode:
+            self._draw_drag_preview()
+
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glDepthMask(GL_TRUE)
+        glDepthFunc(GL_LESS)
+        glDisable(GL_BLEND)
+
+    def set_bounding_frame(self, frame: BoundingFrame | None) -> None:
+        """Устанавливает или снимает габаритную рамку изделия без изменения панелей."""
+        self.bounding_frame = frame.clone() if frame is not None else None
+        self.update()
+
+    def set_bounding_frame_visible(self, visible: bool) -> bool:
+        """Переключает видимость габаритной рамки без её удаления."""
+        if self.bounding_frame is None:
+            return False
+        self.bounding_frame.visible = bool(visible)
+        self.update()
+        return self.bounding_frame.visible
+
+    def _draw_bounding_frame(self) -> None:
+        """Рисует тонкий контур габаритной рамки изделия без влияния на освещение и выделение."""
+        bf = getattr(self, "bounding_frame", None)
+        if bf is None or not getattr(bf, "visible", True):
+            return
+        verts: list[tuple[float, float, float]] = []
+        for a, b in bf.edge_segments():
+            verts.append(a)
+            verts.append(b)
+        if len(verts) < 2:
+            return
+        arr = np.asarray(verts, dtype=np.float32)
+        glDepthFunc(GL_LEQUAL)
+        glDepthMask(GL_FALSE)
+        try:
+            # Спокойный бирюзово-синий контур, отчётливо отличающийся от рёбер панелей и выделения
+            self._draw_lines(arr, (0.04, 0.54, 0.72))
+        finally:
+            glDepthMask(GL_TRUE)
+            glDepthFunc(GL_LESS)
+
+    def draw_axes(self):
+        pts = np.array([
+            [0, 0, 0], [300, 0, 0],
+            [0, 0, 0], [0, 300, 0],
+            [0, 0, 0], [0, 0, 300],
+        ], dtype=np.float32)
+        # три цвета — три вызова
+        self._draw_lines(pts[0:2], (0.9, 0.1, 0.1), 2.5)
+        self._draw_lines(pts[2:4], (0.1, 0.8, 0.1), 2.5)
+        self._draw_lines(pts[4:6], (0.1, 0.3, 0.9), 2.5)
+
+    def _grid_pixels_per_step(self, step: float) -> float:
+        """Сколько пикселей экрана приходится на один шаг сетки (по высоте вида)."""
+        h = max(1, self.height())
+        view_h = abs(float(self.zoom)) * 0.9  # ±scale, scale=|z|*0.45
+        if view_h < 1e-6:
+            return 1e6
+        return float(step) * h / view_h
+
+    def _build_view_grid_pts(self) -> tuple[np.ndarray | None, np.ndarray | None]:
+        """
+        «Бесконечная» сетка: покрывает весь видимый экран (углы → плоскость вида).
+        Линии всегда k * grid_step через начало координат.
+        LOD: если шаг мельче ~4–8 px — рисуем каждый N-й узел; если < 2 px — не рисуем.
+        """
+        axes = self._view_plane_axes()
+        if axes is None:
+            return None, None
+        bounds = self._visible_plane_bounds()
+        if bounds is None:
+            return None, None
+        lo_a, hi_a, lo_b, hi_b = bounds
+        ax_a, ax_b = axes
+        step = max(0.1, float(self.grid_step))
+
+        px = self._grid_pixels_per_step(step)
+        # Слишком мелко — рябь, сетку не показываем
+        if px < 2.0:
+            return None, None
+
+        # Подбираем кратный шаг, чтобы линии были ≥ ~7 px
+        min_px = 7.0
+        if px >= min_px:
+            mult = 1
+        else:
+            mult = max(1, int(math.ceil(min_px / max(px, 1e-9))))
+        draw_step = step * mult
+
+        # После огрубления всё ещё слишком плотно (огромный зум-аут)
+        if self._grid_pixels_per_step(draw_step) < 2.0:
+            return None, None
+
+        key = (
+            self.view_name,
+            round(step, 4),
+            mult,
+            round(lo_a, 0),
+            round(hi_a, 0),
+            round(lo_b, 0),
+            round(hi_b, 0),
+            round(float(self.zoom), 1),
+        )
+        if self._grid_cache_key == key and isinstance(self._grid_cache_pts, tuple):
+            return self._grid_cache_pts
+
+        def indices(lo, hi, st):
+            i0 = int(math.ceil(lo / st - 1e-12))
+            i1 = int(math.floor(hi / st + 1e-12))
+            # защита от взрыва
+            if i1 - i0 > 4000:
+                mid = (i0 + i1) // 2
+                half = 2000
+                i0, i1 = mid - half, mid + half
+            return range(i0, i1 + 1)
+
+        minor: list[float] = []
+        major: list[float] = []
+        # major ≈ каждые 10 исходных шагов сетки
+        major_every = max(1, int(math.ceil(10.0 / mult)))
+
+        def add_line(pts_list, va, axis_const, lo_t, hi_t, axis_t):
+            p0 = [0.0, 0.0, 0.0]
+            p1 = [0.0, 0.0, 0.0]
+            p0[axis_const] = va
+            p1[axis_const] = va
+            p0[axis_t] = lo_t
+            p1[axis_t] = hi_t
+            pts_list.extend(p0)
+            pts_list.extend(p1)
+
+        for i in indices(lo_a, hi_a, draw_step):
+            va = i * draw_step
+            bucket = major if (i % major_every == 0) else minor
+            add_line(bucket, va, ax_a, lo_b, hi_b, ax_b)
+        for j in indices(lo_b, hi_b, draw_step):
+            vb = j * draw_step
+            bucket = major if (j % major_every == 0) else minor
+            add_line(bucket, vb, ax_b, lo_a, hi_a, ax_a)
+
+        minor_arr = np.asarray(minor, dtype=np.float32).reshape(-1, 3) if minor else None
+        major_arr = np.asarray(major, dtype=np.float32).reshape(-1, 3) if major else None
+        self._grid_cache_key = key
+        self._grid_cache_pts = (minor_arr, major_arr)
+        return minor_arr, major_arr
+
+    def draw_grid(self):
+        """Сетка только в ортогональном виде и только если включена."""
+        if not self.is_ortho or not self.grid_enabled:
+            return
+        minor, major = self._build_view_grid_pts()
+        if minor is None and major is None:
+            return
+        glDisable(GL_DEPTH_TEST)
+        if minor is not None and len(minor) >= 2:
+            self._draw_lines(minor, (0.88, 0.89, 0.91), 1.0)
+        if major is not None and len(major) >= 2:
+            self._draw_lines(major, (0.72, 0.74, 0.78), 1.0)
+        glEnable(GL_DEPTH_TEST)
+
+    def _overlay_palette(self) -> tuple[QColor, QColor, QColor, QColor, QColor, QColor]:
+        """Возвращает цвета текущей темы программы для 2D-оверлеев вьюпорта:
+        ``(bg, border, text, text_dim, accent, warning)``.
+        """
+        t = current_theme()
+        bg = QColor(t.bg_panel)
+        bg.setAlpha(242)
+        return (
+            bg,
+            QColor(t.border),
+            QColor(t.text),
+            QColor(t.text_dim),
+            QColor(t.accent),
+            QColor(t.warning),
+        )
+
+    def _draw_panel_edges(self, p: Panel, color, include_features: bool = True):
+        """Контур панели (с учётом поворота) + опционально пазы и отверстия."""
+        if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "world_corners"):
+            corners = p.world_corners()
+            self._draw_oriented_box_wireframe(corners, color, 1.0)
+        else:
+            self._draw_box_wireframe(p.x, p.y, p.z, p.width, p.height, p.depth, color, 1.0)
+        if not include_features:
+            return
+        # Пазы/отверстия: при повороте переводим локальные точки в мир
+        for gx, gy, gz, gw, gh, gd in getattr(p, "grooves", []):
+            if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "local_to_world"):
+                # Рисуем AABB паза в локали через 8 углов → мир (упрощённо — box по world-aabb паза)
+                locals_g = [
+                    (gx, gy, gz), (gx+gw, gy, gz), (gx+gw, gy+gh, gz), (gx, gy+gh, gz),
+                    (gx, gy, gz+gd), (gx+gw, gy, gz+gd), (gx+gw, gy+gh, gz+gd), (gx, gy+gh, gz+gd),
+                ]
+                wc = [p.local_to_world(*c) for c in locals_g]
+                self._draw_oriented_box_wireframe(wc, color, 1.0)
+            else:
+                self._draw_box_wireframe(p.x + gx, p.y + gy, p.z + gz, gw, gh, gd, color, 1.0)
+        for hole in getattr(p, "holes", []):
+            hx, hy, hz, radius, length, axis = hole[:6]
+            self._draw_panel_hole_wire(p, hx, hy, hz, radius, length, axis, segs=16, color=color, width=1.0)
+
+    def _draw_scene_xray(self):
+        """
+        Прозрачный вид со скрытыми рёбрами (единый для панелей и помещения):
+        1) depth-prepass по заливам панелей и стен/пола/препятствий/мебели помещения
+        2) скрытые рёбра (за геометрией) — светло-серые
+        3) видимые рёбра — тёмно-серые / чёрные
+        """
+        panels = []
+        for block in self.blocks:
+            for panel in block.panels:
+                panels.append((panel, panel.selected or block.selected))
+
+        room_data = (
+            self._collect_room_render_data()
+            if self.workspace_mode == "room" and self.room_workspace is not None
+            else None
+        )
+
+        try:
+            # --- 1. Depth only (панели + геометрия помещения в едином буфере глубины) ---
+            glDisable(GL_BLEND)
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
+            glDepthMask(GL_TRUE)
+            glEnable(GL_DEPTH_TEST)
+            glDepthFunc(GL_LESS)
+            for p, sel in panels:
+                self._draw_panel_solid(p, sel, alpha=1.0)
+            if room_data is not None:
+                rf = room_data["rf"]
+                if rf.show_floor and room_data["floor_mesh"].vertices:
+                    self._draw_simple_mesh(room_data["floor_mesh"], (1.0, 1.0, 1.0), alpha=1.0)
+                for w_mesh, _is_sel in room_data["wall_meshes"]:
+                    self._draw_simple_mesh(w_mesh, (1.0, 1.0, 1.0), alpha=1.0)
+                for o_mesh, _is_sel in room_data["obstacle_meshes"]:
+                    self._draw_simple_mesh(o_mesh, (1.0, 1.0, 1.0), alpha=1.0)
+                for p_mesh, _rgb in room_data["product_panel_meshes"]:
+                    self._draw_simple_mesh(p_mesh, (1.0, 1.0, 1.0), alpha=1.0)
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+
+            hover_panel = (
+                self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
+            )
+
+            # --- 2. Hidden edges (behind surface) — light grey ---
+            glDepthFunc(GL_GREATER)
+            glDepthMask(GL_FALSE)
+            self._begin_line_batch()
+            try:
+                for p, sel in panels:
+                    if sel:
+                        hidden = (0.90, 0.55, 0.52)
+                    elif p is hover_panel:
+                        hidden = (0.50, 0.72, 0.96)
+                    else:
+                        hidden = (0.72, 0.72, 0.74)
+                    self._draw_panel_edges(p, hidden, include_features=True)
+                if room_data is not None:
+                    self._draw_room_edge_batches(room_data, hidden_pass=True)
+            finally:
+                self._flush_line_batch()
+
+            # --- 3. Visible edges — dark ---
+            glDepthFunc(GL_LEQUAL)
+            self._begin_line_batch()
+            try:
+                for p, sel in panels:
+                    if sel:
+                        vis = (0.85, 0.15, 0.12)
+                    elif p is hover_panel:
+                        vis = (0.12, 0.52, 0.96)
+                    else:
+                        vis = (0.12, 0.12, 0.14)
+                    self._draw_panel_edges(p, vis, include_features=True)
+                if room_data is not None:
+                    self._draw_room_edge_batches(room_data, hidden_pass=False)
+            finally:
+                self._flush_line_batch()
+        finally:
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+            glDepthMask(GL_TRUE)
+            glDepthFunc(GL_LESS)
+            glDisable(GL_BLEND)
+
+    def draw_panel(self, p: Panel, is_selected: bool = False):
+        if p.mesh_data is None:
+            p.rebuild_geometry()
+
+        # 1. Заливка — VBO/VAO + Phong shader
+        if self.display_mode == "solid" and not self.wireframe_only:
+            self._draw_panel_solid(p, is_selected, alpha=1.0)
+
+        # 2. Контур AABB + пазы + отверстия
+        if is_selected:
+            color = (0.95, 0.1, 0.1)
+        else:
+            color = (0.15, 0.15, 0.15)
+        self._draw_panel_edges(p, color, include_features=True)
+
+    def _draw_oriented_box_wireframe(self, corners, color=(0.15, 0.15, 0.15), width=1.2):
+        """Рёбра OBB по 8 углам: 0..3 нижнее основание, 4..7 верхнее."""
+        if not corners or len(corners) < 8:
+            return
+        edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+                 (0, 4), (1, 5), (2, 6), (3, 7)]
+        pts = []
+        for a, b in edges:
+            pts.append(corners[a])
+            pts.append(corners[b])
+        self._draw_lines(np.asarray(pts, dtype=np.float32), color, width)
+
+    def _draw_box_wireframe(self, x, y, z, w, h, d, color=(0.15, 0.15, 0.15), width=1.2):
+        x2, y2, z2 = x + w, y + h, z + d
+        v = [
+            (x, y, z), (x2, y, z), (x2, y2, z), (x, y2, z),
+            (x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)
+        ]
+        edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+                 (0, 4), (1, 5), (2, 6), (3, 7)]
+        pts = []
+        for a, b in edges:
+            pts.append(v[a])
+            pts.append(v[b])
+        self._draw_lines(np.asarray(pts, dtype=np.float32), color, width)
+
+    def _draw_cylinder_wire(self, cx, cy, cz, radius, length, axis, segs=20,
+                            color=(0.95, 0.55, 0.05), axis_vec=None, u_vec=None, v_vec=None, width=2.0):
+        r = max(float(radius), 0.5)
+        L = float(length)
+        if L < 1e-6:
+            return
+
+        if axis_vec is not None and u_vec is not None and v_vec is not None:
+            ax_x, ax_y, ax_z = float(axis_vec[0]), float(axis_vec[1]), float(axis_vec[2])
+            ux, uy, uz = float(u_vec[0]), float(u_vec[1]), float(u_vec[2])
+            vx, vy, vz = float(v_vec[0]), float(v_vec[1]), float(v_vec[2])
+
+            def circle(t0):
+                bx = cx + ax_x * t0
+                by = cy + ax_y * t0
+                bz = cz + ax_z * t0
+                pts = []
+                for i in range(segs):
+                    ang = 2.0 * math.pi * i / segs
+                    ca, sa = math.cos(ang) * r, math.sin(ang) * r
+                    pts.append((
+                        bx + ux * ca + vx * sa,
+                        by + uy * ca + vy * sa,
+                        bz + uz * ca + vz * sa,
+                    ))
+                return pts
+
+            c0 = circle(0.0)
+            c1 = circle(L)
+            pts = []
+            for i in range(segs):
+                j = (i + 1) % segs
+                pts.append(c0[i])
+                pts.append(c0[j])
+                pts.append(c1[i])
+                pts.append(c1[j])
+            step = max(1, segs // 8)
+            for i in range(0, segs, step):
+                pts.append(c0[i])
+                pts.append(c1[i])
+            pts.append((cx, cy, cz))
+            pts.append((cx + ax_x * L, cy + ax_y * L, cz + ax_z * L))
+            self._draw_lines(np.asarray(pts, dtype=np.float32), color, width)
+            return
+
+        def circle(t0):
+            pts = []
+            for i in range(segs):
+                ang = 2.0 * math.pi * i / segs
+                ca, sa = math.cos(ang), math.sin(ang)
+                if axis == "X":
+                    pts.append((cx + t0, cy + r * ca, cz + r * sa))
+                elif axis == "Y":
+                    pts.append((cx + r * ca, cy + t0, cz + r * sa))
+                else:
+                    pts.append((cx + r * ca, cy + r * sa, cz + t0))
+            return pts
+
+        c0 = circle(0.0)
+        c1 = circle(L)
+        pts = []
+        # торцы как LINE_LOOP → пары сегментов
+        for i in range(segs):
+            j = (i + 1) % segs
+            pts.append(c0[i])
+            pts.append(c0[j])
+            pts.append(c1[i])
+            pts.append(c1[j])
+        step = max(1, segs // 8)
+        for i in range(0, segs, step):
+            pts.append(c0[i])
+            pts.append(c1[i])
+        # ось
+        if axis == "X":
+            pts.append((cx, cy, cz))
+            pts.append((cx + L, cy, cz))
+        elif axis == "Y":
+            pts.append((cx, cy, cz))
+            pts.append((cx, cy + L, cz))
+        else:
+            pts.append((cx, cy, cz))
+            pts.append((cx, cy, cz + L))
+        self._draw_lines(np.asarray(pts, dtype=np.float32), color, width)
+
+    def _draw_panel_hole_wire(self, p: Panel, hx: float, hy: float, hz: float, radius: float,
+                              length: float, axis: str, segs: int = 20,
+                              color=(0.95, 0.55, 0.05), width: float = 2.0,
+                              dx: float = 0.0, dy: float = 0.0, dz: float = 0.0):
+        """Отрисовка каркаса отверстия с учётом поворота панели (OBB)."""
+        if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "local_to_world") and hasattr(p, "rotate_vector"):
+            cx, cy, cz = p.local_to_world(hx, hy, hz)
+            cx += dx
+            cy += dy
+            cz += dz
+            if axis == "X":
+                axis_vec = p.rotate_vector(1.0, 0.0, 0.0)
+                u_vec = p.rotate_vector(0.0, 1.0, 0.0)
+                v_vec = p.rotate_vector(0.0, 0.0, 1.0)
+            elif axis == "Y":
+                axis_vec = p.rotate_vector(0.0, 1.0, 0.0)
+                u_vec = p.rotate_vector(1.0, 0.0, 0.0)
+                v_vec = p.rotate_vector(0.0, 0.0, 1.0)
+            else:
+                axis_vec = p.rotate_vector(0.0, 0.0, 1.0)
+                u_vec = p.rotate_vector(1.0, 0.0, 0.0)
+                v_vec = p.rotate_vector(0.0, 1.0, 0.0)
+            self._draw_cylinder_wire(
+                cx, cy, cz, radius, length, axis, segs=segs, color=color,
+                axis_vec=axis_vec, u_vec=u_vec, v_vec=v_vec, width=width,
+            )
+        else:
+            cx, cy, cz = p.x + dx + hx, p.y + dy + hy, p.z + dz + hz
+            self._draw_cylinder_wire(cx, cy, cz, radius, length, axis, segs=segs, color=color, width=width)
+
+    def _draw_hole_marker(self, p: Panel, hole: tuple):
+        hx, hy, hz, radius, length, axis = hole[:6]
+        self._draw_panel_hole_wire(p, hx, hy, hz, radius, length, axis, segs=24,
+                                   color=(0.95, 0.55, 0.05), width=2.0)

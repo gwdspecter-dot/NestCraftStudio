@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from core.assoc import (
+from domain.assoc import (
     ANCHOR_LABELS,
     ANCHOR_MODES,
     FACE_NAMES,

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from core.assoc import (
+from domain.assoc import (
     AssocRef,
     apply_assoc_refs,
     capture_face_hint,
@@ -17,9 +17,9 @@ from core.assoc import (
     suggest_rebind_face,
     unfreeze_assoc_ref_state,
 )
-from core.joint import JointRecord, extract_manual_holes, hole_joint_uid
-from core.project_io import migrate_project_dict, scene_to_dict, _block_from_dict
-from core.version import FORMAT_VERSION
+from domain.joint import JointRecord, extract_manual_holes, hole_joint_uid
+from infra.project_io import migrate_project_dict, scene_to_dict, _block_from_dict
+from infra.version import FORMAT_VERSION
 from models.panel import Block, Panel
 from ui.panels.assoc_panel import AssocDock
 

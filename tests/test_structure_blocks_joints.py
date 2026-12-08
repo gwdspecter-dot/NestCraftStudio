@@ -33,17 +33,16 @@ def test_five_structure_svg_icons_exist_and_valid():
 
 
 def test_mainwindow_removes_standalone_joints_and_assoc_docks_ast():
-    mw_src = (ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
-    tree = ast.parse(mw_src)
+    mw_files = [ROOT / "ui" / "main_window.py"] + sorted((ROOT / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
     # Не создаём отдельных док-панелей joints_dock и assoc_dock
     assert "self.joints_dock" not in mw_src
     assert "self.assoc_dock" not in mw_src
     # Присутствуют обработчики структуры и создания блока
-    method_names = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
-    }
+    method_names: set[str] = set()
+    for mf in mw_files:
+        tree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        method_names.update(node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef))
     assert "_on_structure_joint_selected" in method_names
     assert "_on_structure_assoc_selected" in method_names
     assert "_on_create_block_requested" in method_names
@@ -51,7 +50,11 @@ def test_mainwindow_removes_standalone_joints_and_assoc_docks_ast():
 
 
 def test_properties_and_structure_panels_wire_embedded_views_ast():
-    prop_src = (ROOT / "ui" / "panels" / "properties_panel.py").read_text(encoding="utf-8")
+    prop_files = [
+        ROOT / "ui" / "panels" / "properties_panel.py",
+        ROOT / "ui" / "panels" / "properties_joint_views.py",
+    ]
+    prop_src = "\n".join(f.read_text(encoding="utf-8") for f in prop_files)
     struct_src = (ROOT / "ui" / "panels" / "structure_panel.py").read_text(encoding="utf-8")
     dlg_src = (ROOT / "ui" / "product_dialogs.py").read_text(encoding="utf-8")
 
@@ -84,10 +87,10 @@ def test_properties_and_structure_panels_wire_embedded_views_ast():
 
 
 def test_copy_paste_loose_panel_merges_into_root_and_allows_joint():
-    from core.clipboard import capture_selection, materialize, set_anchor
-    from core.issues import check_broken_joints_in_blocks
-    from core.joint import JointRecord, apply_joints_in_blocks, get_joint_fastener_items
-    from core.undo import PasteBlocksCommand, UndoStack
+    from app.clipboard import capture_selection, materialize, set_anchor
+    from domain.issues import check_broken_joints_in_blocks
+    from domain.joint import JointRecord, apply_joints_in_blocks, get_joint_fastener_items
+    from app.undo import PasteBlocksCommand, UndoStack
     from models.panel import Block, Panel, bind_scene_blocks
 
     root = Block("Изделие", "", "", is_assembly=False, is_root=True)
@@ -146,10 +149,10 @@ def test_copy_paste_loose_panel_merges_into_root_and_allows_joint():
 
 
 def test_cross_block_joint_has_no_broken_issue_and_roundtrips():
-    from core.hole_nav import collect_owner_holes
-    from core.issues import check_broken_joints_in_blocks
-    from core.joint import JointRecord, apply_joints_in_blocks
-    from core.project_io import scene_from_dict, scene_to_dict
+    from domain.hole_nav import collect_owner_holes
+    from domain.issues import check_broken_joints_in_blocks
+    from domain.joint import JointRecord, apply_joints_in_blocks
+    from infra.project_io import scene_from_dict, scene_to_dict
     from models.panel import Block, Panel, bind_scene_blocks
     from ui.panels.joints_panel import JointsDock
 
@@ -177,7 +180,7 @@ def test_cross_block_joint_has_no_broken_issue_and_roundtrips():
     # Навигация по отверстиям видит отверстия на обеих панелях из разных блоков
     owner_holes = collect_owner_holes(b1, "joint", jr.uid, blocks=blocks)
     assert len(owner_holes) == 6
-    from core.hole_nav import HoleHit, describe_hole_hit
+    from domain.hole_nav import HoleHit, describe_hole_hit
 
     sample_hit = HoleHit(
         block=b2,
@@ -206,7 +209,7 @@ def test_cross_block_joint_has_no_broken_issue_and_roundtrips():
     assert "[нет детали]" not in row_txt
 
     # Сохранение и загрузка проекта (.b3d) сохраняют межблочный стык и флаги блоков
-    from core.version import FORMAT_VERSION
+    from infra.version import FORMAT_VERSION
 
     data = scene_to_dict(blocks, "Тест")
     assert data["version"] == FORMAT_VERSION
@@ -220,8 +223,8 @@ def test_cross_block_joint_has_no_broken_issue_and_roundtrips():
 
 
 def test_cross_block_assoc_ref_works_and_roundtrips():
-    from core.assoc import AssocRef, apply_assoc_refs_in_blocks, evaluate_assoc_ref
-    from core.issues import check_broken_assocs_in_blocks
+    from domain.assoc import AssocRef, apply_assoc_refs_in_blocks, evaluate_assoc_ref
+    from domain.issues import check_broken_assocs_in_blocks
     from models.panel import Block, Panel, bind_scene_blocks
     from ui.panels.assoc_panel import AssocDock
 
@@ -260,7 +263,7 @@ def test_cross_block_assoc_ref_works_and_roundtrips():
 
 
 def test_create_block_command_assembly_flag_and_undo_redo():
-    from core.undo import CreateBlockCommand, EditPropertyCommand, UndoStack
+    from app.undo import CreateBlockCommand, EditPropertyCommand, UndoStack
     from models.panel import Block, Panel, bind_scene_blocks
 
     root = Block("Изделие", "", "", is_assembly=False, is_root=True)
@@ -316,8 +319,8 @@ def test_create_block_command_assembly_flag_and_undo_redo():
 
 
 def test_migration_0_0_11_to_0_0_12():
-    from core.project_io import migrate_project_dict
-    from core.version import FORMAT_VERSION
+    from infra.project_io import migrate_project_dict
+    from infra.version import FORMAT_VERSION
 
     legacy = {
         "version": "0.0.11",

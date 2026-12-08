@@ -8,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from core import glmath
-from core.assoc import AssocRef, capture_face_hint, freeze_assoc_ref_state
-from core.hole_nav import (
+from cad import math3d
+from domain.assoc import AssocRef, capture_face_hint, freeze_assoc_ref_state
+from domain.hole_nav import (
     classify_hole_owner,
     collect_owner_holes,
     describe_hole_hit,
@@ -18,7 +18,7 @@ from core.hole_nav import (
     pick_hole_at_ray,
     ray_segment_closest,
 )
-from core.joint import JointRecord
+from domain.joint import JointRecord
 from models.panel import Block, Panel
 from ui.panels.assoc_panel import AssocDock
 from ui.panels.joints_panel import JointsDock
@@ -207,12 +207,12 @@ def test_pick_hole_screen_space_halo_and_describe():
     # Строим реальную перспективную камеру (как в Viewport3D), смотрящую на ручное отверстие полки (416, 358, 280)
     target_pt = np.array([416.0, 358.0, 280.0], dtype=float)
     eye = np.array([416.0, 358.0, 900.0], dtype=float)
-    proj = glmath.perspective(45.0, 800.0 / 600.0, 10.0, 5000.0)
-    view = glmath.translate(-float(eye[0]), -float(eye[1]), -float(eye[2]))
+    proj = math3d.perspective(45.0, 800.0 / 600.0, 10.0, 5000.0)
+    view = math3d.translate(-float(eye[0]), -float(eye[1]), -float(eye[2]))
     mvp = proj @ view
     vp = (0, 0, 800, 600)
 
-    wx, wy, _wz = glmath.project(float(target_pt[0]), float(target_pt[1]), float(target_pt[2]), mvp, vp)
+    wx, wy, _wz = math3d.project(float(target_pt[0]), float(target_pt[1]), float(target_pt[2]), mvp, vp)
     sx = float(wx)
     sy = float(600.0 - wy)
 
@@ -285,13 +285,19 @@ def test_headless_navigation_to_joints_and_assoc_docks():
 
 def test_viewport_and_main_window_wire_hole_navigation():
     """AST-проверка подключения сигналов/обработчиков 3D-навигации и единого стиля 2D-оверлеев."""
-    vp_src = (ROOT / "ui" / "viewport.py").read_text(encoding="utf-8")
-    mw_src = (ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
-    vp_tree = ast.parse(vp_src, filename="ui/viewport.py")
-    mw_tree = ast.parse(mw_src, filename="ui/main_window.py")
+    vp_files = [ROOT / "ui" / "viewport.py"] + sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
+    mw_files = [ROOT / "ui" / "main_window.py"] + sorted((ROOT / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
 
-    vp_defs = {n.name for n in ast.walk(vp_tree) if isinstance(n, ast.FunctionDef)}
-    mw_defs = {n.name for n in ast.walk(mw_tree) if isinstance(n, ast.FunctionDef)}
+    vp_defs: set[str] = set()
+    for vf in vp_files:
+        vtree = ast.parse(vf.read_text(encoding="utf-8"), filename=str(vf))
+        vp_defs.update(n.name for n in ast.walk(vtree) if isinstance(n, ast.FunctionDef))
+    mw_defs: set[str] = set()
+    for mf in mw_files:
+        mtree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        mw_defs.update(n.name for n in ast.walk(mtree) if isinstance(n, ast.FunctionDef))
 
     for fn in (
         "pick_hole_at_screen",

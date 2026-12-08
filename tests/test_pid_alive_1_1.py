@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from core import project_io
+from infra import project_io
 
 
 def test_self_pid_is_alive():

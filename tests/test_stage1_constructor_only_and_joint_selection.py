@@ -9,27 +9,32 @@ from types import SimpleNamespace
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 JOINT_SCHEMES_TAB_PY = ROOT_DIR / "ui" / "joint_schemes_tab.py"
-JOINT_SCHEMES_CORE_PY = ROOT_DIR / "core" / "joint_schemes.py"
+JOINT_SCHEMES_CORE_PY = ROOT_DIR / "domain" / "joint_schemes.py"
 MAIN_WINDOW_PY = ROOT_DIR / "ui" / "main_window.py"
 VIEWPORT_PY = ROOT_DIR / "ui" / "viewport.py"
 
 
 def test_joint_schemes_have_zero_material_library_references() -> None:
     """Модули схем стыков (core и UI) не импортируют и не вызывают CatalogService (Библиотеку материалов)."""
-    for path in (JOINT_SCHEMES_CORE_PY, JOINT_SCHEMES_TAB_PY):
+    for path in (
+        JOINT_SCHEMES_CORE_PY,
+        JOINT_SCHEMES_TAB_PY,
+        ROOT_DIR / "ui" / "joint_schemes_pickers.py",
+        ROOT_DIR / "ui" / "joint_schemes_editor.py",
+    ):
         src = path.read_text(encoding="utf-8")
         assert "CatalogService" not in src, f"В {path.name} не должно быть обращений к CatalogService"
-        assert "core.catalog" not in src, f"В {path.name} не должно быть импортов core.catalog"
+        assert "infra.catalog" not in src, f"В {path.name} не должно быть импортов infra.catalog"
 
 
 def test_constructor_fasteners_provider_and_builtin_schemes_only_use_constructor() -> None:
     """Провайдер Конструктора и встроенные схемы стыков используют только параметрическую фурнитуру Конструктора."""
-    from core.fastener_constructor import (
+    from domain.fastener_constructor import (
         ConfirmatParams,
         find_constructor_fastener,
         list_constructor_fasteners,
     )
-    from core.joint_schemes import default_joint_scheme_library
+    from domain.joint_schemes import default_joint_scheme_library
 
     rows = [
         ConfirmatParams("Конфирмат 7×50 мм, Zn", 8.0, 5.0, 50.0, 0.0),
@@ -55,8 +60,8 @@ def test_constructor_fasteners_provider_and_builtin_schemes_only_use_constructor
 
 def test_resolve_scheme_fastener_ref_respects_save_model_flag() -> None:
     """При save_model_in_scheme=False параметры подтягиваются из Конструктора, при True — хранится снимок."""
-    from core.fastener_constructor import ConfirmatParams, list_constructor_fasteners
-    from core.joint_schemes import FastenerRef, resolve_scheme_fastener_ref
+    from domain.fastener_constructor import ConfirmatParams, list_constructor_fasteners
+    from domain.joint_schemes import FastenerRef, resolve_scheme_fastener_ref
 
     ctor = list_constructor_fasteners(
         confirmat_rows=[ConfirmatParams("Конфирмат 7×50 мм, Zn", 9.0, 5.5, 50.0, 40.0)],
@@ -88,46 +93,53 @@ def test_resolve_scheme_fastener_ref_respects_save_model_flag() -> None:
 def test_resolve_fastener_skips_catalog_for_constructor_ids(monkeypatch) -> None:
     """resolve_fastener с fastener_id='ctor_*' не обращается к CatalogService."""
     import sys
-    from core.joint import resolve_fastener
+    from domain.joint import resolve_fastener
 
     class _ExplodingCatalog:
         @classmethod
         def instance(cls):
             raise AssertionError("CatalogService не должен вызываться для ctor_* фурнитуры")
 
-    monkeypatch.setitem(sys.modules, "core.catalog", SimpleNamespace(CatalogService=_ExplodingCatalog))
+    monkeypatch.setitem(sys.modules, "infra.catalog", SimpleNamespace(CatalogService=_ExplodingCatalog))
     assert resolve_fastener(fastener_id="ctor_conf_1") is None
 
 
 def test_selecting_joint_deselects_panels_and_delete_removes_only_joint() -> None:
     """AST и логика: выбор стыка снимает выделение с панелей, а Delete удаляет только стык."""
-    mw_src = MAIN_WINDOW_PY.read_text(encoding="utf-8")
-    mw_tree = ast.parse(mw_src, filename="ui/main_window.py")
-    mw_cls = next(n for n in mw_tree.body if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
+    mw_files = [MAIN_WINDOW_PY] + sorted((ROOT_DIR / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
+    mw_method_sources: dict[str, str] = {}
+    for mf in mw_files:
+        msrc = mf.read_text(encoding="utf-8")
+        mtree = ast.parse(msrc, filename=str(mf))
+        for cls in mtree.body:
+            if isinstance(cls, ast.ClassDef) and (cls.name == "MainWindow" or cls.name.startswith("MainWindow")):
+                for fn in cls.body:
+                    if isinstance(fn, ast.FunctionDef):
+                        mw_method_sources[fn.name] = ast.get_source_segment(msrc, fn) or ""
 
     # Проверяем _on_joint_selected: ни одна панель не получает p.selected = True / in {pa_uid, pb_uid}
-    on_joint_sel = next(n for n in mw_cls.body if isinstance(n, ast.FunctionDef) and n.name == "_on_joint_selected")
-    on_joint_src = ast.get_source_segment(mw_src, on_joint_sel) or ""
+    on_joint_src = mw_method_sources["_on_joint_selected"]
     assert "p.selected = False" in on_joint_src
     assert "{pa_uid, pb_uid}" not in on_joint_src
 
     # Проверяем delete_selection: обрабатывает режим joints и _active_hole_owner до vp.delete_selected()
-    del_sel = next(n for n in mw_cls.body if isinstance(n, ast.FunctionDef) and n.name == "delete_selection")
-    del_sel_src = ast.get_source_segment(mw_src, del_sel) or ""
+    del_sel_src = mw_method_sources["delete_selection"]
     assert 'mode == "joints"' in del_sel_src
     assert "_active_hole_owner" in del_sel_src
     assert del_sel_src.index('mode == "joints"') < del_sel_src.index("vp.delete_selected()")
 
     # Проверяем Viewport3D: сигнал joint_delete_requested подключён и срабатывает на Key_Delete
-    vp_src = VIEWPORT_PY.read_text(encoding="utf-8")
+    vp_files = [VIEWPORT_PY] + sorted((ROOT_DIR / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
     assert "joint_delete_requested = pyqtSignal(object, str)" in vp_src
     assert "self.joint_delete_requested.emit(" in vp_src
     assert '("joint_delete_requested", self._on_joint_deleted)' in mw_src
 
     # Проверяем живое поведение на модели Block + Panel + DeleteJointCommand
-    from core.joint import JointRecord
-    from core.joint_schemes import default_joint_scheme_library
-    from core.undo import DeleteJointCommand, UndoStack
+    from domain.joint import JointRecord
+    from domain.joint_schemes import default_joint_scheme_library
+    from app.undo import DeleteJointCommand, UndoStack
     from models.panel import Block, Panel
 
     left = Panel("Бок Л", 0, 0, 0, 16, 720, 500, rebuild=False)

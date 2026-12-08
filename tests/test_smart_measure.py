@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from core.dimension import (
+from domain.dimension import (
     DimensionAngle,
     DimensionLine,
     build_measure_target,

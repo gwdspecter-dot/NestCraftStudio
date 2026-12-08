@@ -1,7 +1,7 @@
 """Стабильные uid Panel/Block (план §2.7)."""
 
 from models.panel import Block, new_uid
-from core.project_io import _panel_to_dict, _panel_from_dict, _block_to_dict, _block_from_dict
+from infra.project_io import _panel_to_dict, _panel_from_dict, _block_to_dict, _block_from_dict
 
 
 def test_new_uid_unique():

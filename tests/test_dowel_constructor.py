@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fastener_constructor import (
+from domain.fastener_constructor import (
     DOWEL_FORMULA_FIELDS,
     DowelParams,
     apply_dowel_cell_input,
@@ -21,7 +21,7 @@ from core.fastener_constructor import (
     save_dowel_rows,
     validate_dowel_row,
 )
-from core.joint import (
+from domain.joint import (
     JointRecord,
     apply_joints_in_blocks,
     build_fastener_preview_cylinders,
@@ -29,7 +29,7 @@ from core.joint import (
     hole_joint_uid,
     make_joint_holes,
 )
-from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
 from models.panel import Block, Panel
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -369,9 +369,14 @@ def test_dowel_svg_schemes_valid_and_themeable() -> None:
 
 def test_dowel_ui_wiring_ast() -> None:
     """Проверка AST-подключения вкладки «Шкант» и butt_edge_depth без запуска GUI."""
-    dialog_src = (_ROOT / "ui" / "fastener_constructor_dialog.py").read_text(encoding="utf-8")
-    tree = ast.parse(dialog_src)
-    assert tree is not None
+    dialog_files = [
+        _ROOT / "ui" / "fastener_constructor_dialog.py",
+        _ROOT / "ui" / "fastener_constructor_table.py",
+        _ROOT / "ui" / "fastener_preview3d.py",
+    ]
+    dialog_src = "\n".join(f.read_text(encoding="utf-8") for f in dialog_files)
+    for df in dialog_files:
+        assert ast.parse(df.read_text(encoding="utf-8"), filename=str(df)) is not None
     assert '"dowel"' in dialog_src
     assert "dowel_scheme1.svg" in dialog_src
     assert "dowel_scheme2.svg" in dialog_src
@@ -380,8 +385,10 @@ def test_dowel_ui_wiring_ast() -> None:
     assert "save_dowel_rows" in dialog_src
     assert "validate_dowel_row" in dialog_src
 
-    vp_src = (_ROOT / "ui" / "viewport.py").read_text(encoding="utf-8")
-    assert ast.parse(vp_src) is not None
+    vp_files = [_ROOT / "ui" / "viewport.py"] + sorted((_ROOT / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
+    for vf in vp_files:
+        assert ast.parse(vf.read_text(encoding="utf-8"), filename=str(vf)) is not None
     assert "butt_edge_depth" in vp_src
     assert "drill_butt_depth" in vp_src
 
@@ -393,16 +400,18 @@ def test_fastener_constructor_dialog_dowel_tab_gui(monkeypatch, tmp_path: Path) 
     """GUI-тест вкладки «Шкант» в FastenerConstructorDialog (колонки, формулы, выбор, темы)."""
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication
-    import core.fastener_constructor as fc
+    import domain.fastener_constructor as fc
     from ui.fastener_constructor_dialog import FastenerConstructorDialog
     from ui.theme import DARK, LIGHT, apply_theme
 
     monkeypatch.setattr(fc, "_storage_file", lambda custom_path=None: tmp_path / "confirmat.json")
     monkeypatch.setattr(fc, "_eccentric_storage_file", lambda custom_path=None: tmp_path / "eccentric.json")
     monkeypatch.setattr(fc, "_dowel_storage_file", lambda custom_path=None: tmp_path / "dowel.json")
+    monkeypatch.setattr(fc, "_hinge_storage_file", lambda custom_path=None: tmp_path / "hinge.json")
     monkeypatch.setattr(fc, "_SESSION_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_ECCENTRIC_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_DOWEL_ROWS", None)
+    monkeypatch.setattr(fc, "_SESSION_HINGE_ROWS", None)
 
     app = QApplication.instance() or QApplication([])
     assert app is not None

@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QColor
 
-from core.catalog.models import EdgeBand
+from infra.catalog.models import EdgeBand
 
 
 _EDGE_TYPES = [

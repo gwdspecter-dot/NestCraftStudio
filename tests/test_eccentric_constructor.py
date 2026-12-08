@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from core.fastener_constructor import (
+from domain.fastener_constructor import (
     ECCENTRIC_FORMULA_FIELDS,
     EccentricParams,
     apply_eccentric_cell_input,
@@ -20,7 +20,7 @@ from core.fastener_constructor import (
     save_eccentric_rows,
     validate_eccentric_row,
 )
-from core.joint import (
+from domain.joint import (
     JointRecord,
     apply_joints_in_blocks,
     find_joint,
@@ -28,7 +28,7 @@ from core.joint import (
     make_joint_eccentric_cam_hole,
     make_joint_holes,
 )
-from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
 from models.panel import Block, Panel
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -281,8 +281,16 @@ def test_minifix_svg_schematics_valid_and_labeled() -> None:
 
 def test_dialog_and_viewport_ast_wiring_for_eccentric() -> None:
     """AST-проверка: minifix включён в конструкторе, все 9 полей описаны, viewport сверлит чашку."""
-    dlg_src = (_ROOT / "ui" / "fastener_constructor_dialog.py").read_text(encoding="utf-8")
-    tree = ast.parse(dlg_src)
+    dlg_files = [
+        _ROOT / "ui" / "fastener_constructor_dialog.py",
+        _ROOT / "ui" / "fastener_constructor_table.py",
+        _ROOT / "ui" / "fastener_preview3d.py",
+    ]
+    dlg_src = "\n".join(f.read_text(encoding="utf-8") for f in dlg_files)
+    cls_names: set[str] = set()
+    for df in dlg_files:
+        tree = ast.parse(df.read_text(encoding="utf-8"), filename=str(df))
+        cls_names.update(n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
     assert '"minifix"' in dlg_src
     assert '"minifix_scheme1.svg"' in dlg_src
     assert '"minifix_scheme2.svg"' in dlg_src
@@ -295,10 +303,10 @@ def test_dialog_and_viewport_ast_wiring_for_eccentric() -> None:
     for expected in ('"D1"', '"H1"', '"D"', '"H"', '"D2"', '"H2"', '"X"', '"Y"', '"A"'):
         assert expected in dlg_src
 
-    cls_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     assert {"_SchemeWidget", "ConfirmatPreview3D", "FastenerConstructorDialog"} <= cls_names
 
-    vp_src = (_ROOT / "ui" / "viewport.py").read_text(encoding="utf-8")
+    vp_files = [_ROOT / "ui" / "viewport.py"] + sorted((_ROOT / "ui" / "viewport_core").glob("*.py"))
+    vp_src = "\n".join(f.read_text(encoding="utf-8") for f in vp_files)
     assert "make_joint_eccentric_cam_hole" in vp_src
     assert "build_fastener_preview_cylinders" in vp_src
     assert "_draw_fastener_preview_parts" in vp_src
@@ -308,7 +316,7 @@ def test_dialog_and_viewport_ast_wiring_for_eccentric() -> None:
 
 def test_zero_disabled_holes_vb20_table_validation_and_drilling() -> None:
     """Ввод 0 отключает отверстие (VB20: D=0, H=0, X=9.5, D1=5, H1=13, D2=20, H2=13)."""
-    from core.joint import (
+    from domain.joint import (
         JointRecord,
         apply_joints_in_blocks,
         find_joint,
@@ -316,7 +324,7 @@ def test_zero_disabled_holes_vb20_table_validation_and_drilling() -> None:
         make_joint_eccentric_cam_hole,
         make_joint_holes,
     )
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
     from models.panel import Block, Panel
 
     vb20 = EccentricParams(
@@ -429,7 +437,7 @@ def test_zero_disabled_holes_vb20_table_validation_and_drilling() -> None:
 
 def test_build_fastener_preview_cylinders_confirmat_rastex_vb20() -> None:
     """Превью-геометрия строит реальные ступенчатые цилиндры крепежа (без фиктивных 2*depth)."""
-    from core.joint import build_fastener_preview_cylinders, find_joint
+    from domain.joint import build_fastener_preview_cylinders, find_joint
     from models.panel import Panel
 
     left = Panel("Бок Л", 0, 0, 0, 16, 720, 500, rebuild=False)
@@ -505,9 +513,9 @@ def test_build_fastener_preview_cylinders_confirmat_rastex_vb20() -> None:
 
 def test_eccentric_issues_ignore_intentional_orthogonal_pair_but_catch_real_collisions() -> None:
     """Штатная пара шток+чашка одной стяжки не даёт ложного предупреждения, а реальные пересечения ловятся."""
-    from core.issues import check_holes_intersection_in_blocks
-    from core.joint import JointRecord, apply_joints_in_blocks, tag_joint_hole
-    from core.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from domain.issues import check_holes_intersection_in_blocks
+    from domain.joint import JointRecord, apply_joints_in_blocks, tag_joint_hole
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
     from models.panel import Block, Panel
 
     # 1) 4-крепежная схема Rastex (как в реальной полке/дне): 0 ложных предупреждений
@@ -602,16 +610,18 @@ def test_fastener_constructor_dialog_minifix_tab_gui(tmp_path: Path, monkeypatch
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication
 
-    import core.fastener_constructor as fc
+    import domain.fastener_constructor as fc
     from ui.fastener_constructor_dialog import FastenerConstructorDialog
     from ui.theme import DARK, LIGHT, apply_theme
 
     monkeypatch.setattr(fc, "_storage_file", lambda custom_path=None: tmp_path / "conf.json")
     monkeypatch.setattr(fc, "_eccentric_storage_file", lambda custom_path=None: tmp_path / "ecc.json")
     monkeypatch.setattr(fc, "_dowel_storage_file", lambda custom_path=None: tmp_path / "dowel.json")
+    monkeypatch.setattr(fc, "_hinge_storage_file", lambda custom_path=None: tmp_path / "hinge.json")
     monkeypatch.setattr(fc, "_SESSION_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_ECCENTRIC_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_DOWEL_ROWS", None)
+    monkeypatch.setattr(fc, "_SESSION_HINGE_ROWS", None)
 
     app = QApplication.instance() or QApplication([])
     apply_theme(app, LIGHT)

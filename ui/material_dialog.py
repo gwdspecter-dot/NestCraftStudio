@@ -249,7 +249,7 @@ class MaterialEditDialog(QDialog):
             mid = base
             # Гарантируем уникальность id
             try:
-                from core.catalog import CatalogService
+                from infra.catalog import CatalogService
                 cat = CatalogService.instance()
                 if cat.get_material(mid) is not None:
                     mid = f"{base}_{uuid.uuid4().hex[:6]}"
@@ -258,7 +258,7 @@ class MaterialEditDialog(QDialog):
             is_builtin = False
             created_at = ts
 
-        from core.catalog.models import Material
+        from infra.catalog.models import Material
 
         self._result_material = Material(
             id=mid,

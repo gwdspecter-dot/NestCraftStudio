@@ -9,8 +9,8 @@ import tests.conftest as _conf
 
 _conf.pytest_configure(None)
 
-from core.assoc import AssocRef, capture_face_hint, freeze_assoc_ref_state
-from core.issues import (
+from domain.assoc import AssocRef, capture_face_hint, freeze_assoc_ref_state
+from domain.issues import (
     ISSUE_CHECKS,
     Issue,
     check,
@@ -68,8 +68,8 @@ def test_missing_material_and_missing_edge_checks():
 
 def test_edge_width_smaller_than_panel_thickness(tmp_path: Path):
     """Проверка: ширина кромки меньше толщины детали."""
-    from core.catalog import CatalogService
-    from core.catalog.models import EdgeBand
+    from infra.catalog import CatalogService
+    from infra.catalog.models import EdgeBand
 
     CatalogService.reset()
     cat = CatalogService.instance(tmp_path / "cat_edge.db")

@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ("ui/viewport.py", "ui/panels/joints_panel.py")
+FILES = (
+    "ui/viewport.py",
+    *(
+        p.relative_to(ROOT).as_posix()
+        for p in sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
+    ),
+    "ui/panels/joints_panel.py",
+)
 _BROAD = {"Exception", "BaseException"}
 
 

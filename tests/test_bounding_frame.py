@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from core.issues import check_scene_issues
-from core.project_io import (
+from domain.issues import check_scene_issues
+from infra.project_io import (
     create_autosave_snapshot,
     load_autosave,
     load_project,
@@ -25,8 +25,8 @@ from core.project_io import (
     scene_to_dict,
     write_autosave_snapshot,
 )
-from core.undo import EditProductParamsCommand, UndoStack
-from core.version import FORMAT_VERSION
+from app.undo import EditProductParamsCommand, UndoStack
+from infra.version import FORMAT_VERSION
 from models.bounding_frame import (
     BoundingFrame,
     MAX_FRAME_DIM_MM,
@@ -414,10 +414,14 @@ def test_product_dialogs_main_window_and_viewport_wiring_ast():
     assert '"Наименование:"' in dlg_src
     assert '"Номер заказа:"' in dlg_src
 
-    mw_src = MAIN_WINDOW_PY.read_text(encoding="utf-8")
-    mw_tree = ast.parse(mw_src, filename="ui/main_window.py")
-    mw_cls = next(n for n in mw_tree.body if isinstance(n, ast.ClassDef) and n.name == "MainWindow")
-    mw_methods = {n.name for n in mw_cls.body if isinstance(n, ast.FunctionDef)}
+    mw_files = [MAIN_WINDOW_PY] + sorted((ROOT / "ui" / "main_window_core").glob("*.py"))
+    mw_src = "\n".join(f.read_text(encoding="utf-8") for f in mw_files)
+    mw_methods: set[str] = set()
+    for mf in mw_files:
+        mtree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        for n in mtree.body:
+            if isinstance(n, ast.ClassDef) and (n.name == "MainWindow" or n.name.startswith("MainWindow")):
+                mw_methods.update(m.name for m in n.body if isinstance(m, ast.FunctionDef))
     for req in (
         "_on_home_create_model",
         "_create_model_with_settings",
@@ -430,10 +434,13 @@ def test_product_dialogs_main_window_and_viewport_wiring_ast():
     assert '"Параметры изделия…"' in mw_src
     assert '"Показать габаритную рамку"' in mw_src
 
-    vp_src = VIEWPORT_PY.read_text(encoding="utf-8")
-    vp_tree = ast.parse(vp_src, filename="ui/viewport.py")
-    vp_cls = next(n for n in vp_tree.body if isinstance(n, ast.ClassDef) and n.name == "Viewport3D")
-    vp_methods = {n.name for n in vp_cls.body if isinstance(n, ast.FunctionDef)}
+    vp_files = [VIEWPORT_PY] + sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
+    vp_methods: set[str] = set()
+    for vf in vp_files:
+        vtree = ast.parse(vf.read_text(encoding="utf-8"), filename=str(vf))
+        for n in vtree.body:
+            if isinstance(n, ast.ClassDef) and (n.name == "Viewport3D" or n.name.startswith("Viewport")):
+                vp_methods.update(m.name for m in n.body if isinstance(m, ast.FunctionDef))
     for req in ("set_bounding_frame", "set_bounding_frame_visible", "_draw_bounding_frame"):
         assert req in vp_methods, f"Viewport3D не содержит метод {req}"
 

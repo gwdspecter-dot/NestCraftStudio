@@ -11,7 +11,7 @@ _conf.pytest_configure(None)
 
 import numpy as np
 from models.panel import Panel
-from core.joint import find_joint, make_joint_holes, world_to_local_hole
+from domain.joint import find_joint, make_joint_holes, world_to_local_hole
 
 
 class TestRotationOBB15(unittest.TestCase):

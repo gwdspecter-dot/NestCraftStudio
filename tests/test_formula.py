@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from core.formula import eval_math_expression, is_formula_text
+from domain.formula import eval_math_expression, is_formula_text
 
 
 class TestFormulaMultiArgAndDecimalComma(unittest.TestCase):

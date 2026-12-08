@@ -1,7 +1,7 @@
 """Сверление по правилам Fastener из каталога (план §2.4)."""
 
 from types import SimpleNamespace
-from core.joint import _hole_dims_for_fastener, is_face_drilling
+from domain.joint import _hole_dims_for_fastener, is_face_drilling
 
 
 class P:
@@ -76,8 +76,8 @@ def test_legacy_without_fastener():
 
 def test_fastener_thickness_incompatibility_collected_as_issue(make_panel):
     """Пункт 1.8: несовместимость крепежа с min/max_panel_thickness собирается в Issue и check_scene_issues."""
-    from core.issues import check_scene_issues
-    from core.joint import find_joint, make_joint_holes
+    from domain.issues import check_scene_issues
+    from domain.joint import find_joint, make_joint_holes
     from models.panel import Block
 
     thin = make_panel(name="Тонкая боковина", x=0, y=0, z=0, width=10, height=500, depth=400)

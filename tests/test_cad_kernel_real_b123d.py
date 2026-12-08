@@ -26,11 +26,11 @@ def _real_build123d_cad_kernel():
     """
     Временно выгружает стаб `build123d` из `sys.modules`, импортирует реальный
     `build123d` (или пропускает тест через `pytest.importorskip`) и загружает
-    реальный `core.cad_kernel.CADKernel`, работающий на настоящем B-Rep.
+    реальный `cad.cad_kernel.CADKernel`, работающий на настоящем B-Rep.
     После выхода восстанавливает исходное состояние `sys.modules`.
     """
     saved_b123d = sys.modules.get("build123d")
-    saved_cad_kernel = sys.modules.get("core.cad_kernel")
+    saved_cad_kernel = sys.modules.get("cad.cad_kernel")
     try:
         if saved_b123d is not None and not getattr(saved_b123d, "__file__", None):
             sys.modules.pop("build123d", None)
@@ -42,15 +42,15 @@ def _real_build123d_cad_kernel():
         if not getattr(real_b123d, "__file__", None):
             pytest.skip("build123d is a stub, real OpenCASCADE package is not installed")
 
-        sys.modules.pop("core.cad_kernel", None)
-        cad_kernel_mod = importlib.import_module("core.cad_kernel")
+        sys.modules.pop("cad.cad_kernel", None)
+        cad_kernel_mod = importlib.import_module("cad.cad_kernel")
         cad_kernel_mod.CADKernel.clear_collision_cache()
         yield cad_kernel_mod.CADKernel
     finally:
         if saved_b123d is not None:
             sys.modules["build123d"] = saved_b123d
         if saved_cad_kernel is not None:
-            sys.modules["core.cad_kernel"] = saved_cad_kernel
+            sys.modules["cad.cad_kernel"] = saved_cad_kernel
 
 
 @pytest.mark.slow

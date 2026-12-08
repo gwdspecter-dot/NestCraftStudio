@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from core.project_io import (
+from infra.project_io import (
     create_autosave_snapshot,
     load_autosave,
     load_project,
@@ -32,7 +32,7 @@ from core.project_io import (
     scene_to_dict,
     write_autosave_snapshot,
 )
-from core.room_geometry import (
+from cad.room_geometry import (
     build_floor_ceiling_meshes,
     build_opening_visual_edges,
     build_wall_mesh,
@@ -45,8 +45,8 @@ from core.room_geometry import (
     room_display_style,
     snap_product_to_wall,
 )
-from core.undo import EditRoomWorkspaceCommand, UndoStack
-from core.version import FORMAT_VERSION
+from app.undo import EditRoomWorkspaceCommand, UndoStack
+from infra.version import FORMAT_VERSION
 from models.bounding_frame import BoundingFrame
 from models.panel import Block, Panel
 from models.room_frame import (
@@ -436,25 +436,32 @@ def test_undo_redo_room_workspace_command():
     stack.redo()
     assert len(state["ws"].products) == 1
 
-    # Регрессия: проверяем, что main_window.py передаёт корректные именованные аргументы
-    mw_src = (ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
-    mw_tree = ast.parse(mw_src, filename="ui/main_window.py")
+    # Регрессия: проверяем, что MainWindow передаёт корректные именованные аргументы
+    mw_files = [ROOT / "ui" / "main_window.py"] + sorted((ROOT / "ui" / "main_window_core").glob("*.py"))
     sig_params = set(EditRoomWorkspaceCommand.__init__.__code__.co_varnames)
     found_call = False
-    for node in ast.walk(mw_tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "EditRoomWorkspaceCommand":
-            found_call = True
-            for kw in node.keywords:
-                assert kw.arg in sig_params, f"Неизвестный аргумент {kw.arg!r} в EditRoomWorkspaceCommand"
-    assert found_call, "Вызов EditRoomWorkspaceCommand не найден в ui/main_window.py"
+    for mf in mw_files:
+        mw_tree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        for node in ast.walk(mw_tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "EditRoomWorkspaceCommand":
+                found_call = True
+                for kw in node.keywords:
+                    assert kw.arg in sig_params, f"Неизвестный аргумент {kw.arg!r} в EditRoomWorkspaceCommand"
+    assert found_call, "Вызов EditRoomWorkspaceCommand не найден в подсистеме ui/main_window"
 
 
 # ── 6. Правила оформления (AGENTS.md §10) и наличие SVG-иконок ─
 
 
 def test_room_ui_has_no_hardcoded_colors_and_all_svg_icons_exist():
-    """AGENTS.md §10: нулевые жёсткие hex/rgb-цвета в room_layout_dialog.py и валидные SVG-иконки."""
-    for path in (ROOM_DIALOG_PY, PRODUCT_DIALOGS_PY):
+    """AGENTS.md §10: нулевые жёсткие hex/rgb-цвета в диалогах помещения и валидные SVG-иконки."""
+    room_ui_files = (
+        ROOM_DIALOG_PY,
+        ROOT / "ui" / "room_plan_canvas.py",
+        ROOT / "ui" / "room_layout_tabs.py",
+        PRODUCT_DIALOGS_PY,
+    )
+    for path in room_ui_files:
         src = path.read_text(encoding="utf-8")
         hex_hits = re.findall(r"#[0-9a-fA-F]{3,8}\b", src)
         rgb_hits = re.findall(r"\brgba?\s*\(", src)
@@ -491,15 +498,22 @@ def test_room_ui_has_no_hardcoded_colors_and_all_svg_icons_exist():
     assert "Планировка помещения" in dlg_src
     assert "Планировка закончена" in dlg_src
 
-    rl_src = ROOM_DIALOG_PY.read_text(encoding="utf-8")
+    rl_files = [
+        ROOM_DIALOG_PY,
+        ROOT / "ui" / "room_plan_canvas.py",
+        ROOT / "ui" / "room_layout_tabs.py",
+    ]
+    rl_src = "\n".join(f.read_text(encoding="utf-8") for f in rl_files)
     assert "Закончить планировку" in rl_src
     assert "vertex_selected" in rl_src
     assert "vertex_angle_spin" in rl_src
     assert "btn_del_wall" in rl_src
     assert "_bind_enter_apply" in rl_src
     assert "btn_apply_wall" not in rl_src
-    tree = ast.parse(rl_src, filename="ui/room_layout_dialog.py")
-    classes = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    classes: set[str] = set()
+    for rf in rl_files:
+        tree = ast.parse(rf.read_text(encoding="utf-8"), filename=str(rf))
+        classes.update(n.name for n in tree.body if isinstance(n, ast.ClassDef))
     assert {"RoomPlan2DCanvas", "RoomLayoutDialog", "SnapProductToWallDialog", "WallGapReportDialog"} <= classes
 
 
@@ -605,12 +619,14 @@ def test_wireframe_and_xray_wall_display_matches_panel_logic():
     assert math.isclose(compute_room_wall_alpha("solid", walls_translucent=True, custom_alpha=0.45), 0.45)
 
     # Проверяем, что Viewport3D учитывает room_workspace в _scene_view_depth_bounds и _draw_scene_xray
-    vp_src = (ROOT / "ui" / "viewport.py").read_text(encoding="utf-8")
-    vp_tree = ast.parse(vp_src, filename="ui/viewport.py")
+    vp_files = [ROOT / "ui" / "viewport.py"] + sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
     methods = {}
-    for node in ast.walk(vp_tree):
-        if isinstance(node, ast.FunctionDef) and node.name in ("_scene_view_depth_bounds", "_draw_scene_xray"):
-            methods[node.name] = ast.get_source_segment(vp_src, node) or ""
+    for vf in vp_files:
+        vf_src = vf.read_text(encoding="utf-8")
+        vf_tree = ast.parse(vf_src, filename=str(vf))
+        for node in ast.walk(vf_tree):
+            if isinstance(node, ast.FunctionDef) and node.name in ("_scene_view_depth_bounds", "_draw_scene_xray"):
+                methods[node.name] = ast.get_source_segment(vf_src, node) or ""
     assert "room_workspace" in methods["_scene_view_depth_bounds"]
     assert "_collect_room_render_data" in methods["_draw_scene_xray"]
     assert "_draw_room_edge_batches" in methods["_draw_scene_xray"]
@@ -654,8 +670,8 @@ def test_room_ui_call_signatures_match_core_apis():
     """Регрессия: все вызовы API помещения (SimpleMesh.add_quad, EditRoomWorkspaceCommand и др.) в ui/ совпадают по сигнатурам."""
     import inspect
 
-    import core.room_geometry as rg_mod
-    import core.undo as undo_mod
+    import cad.room_geometry as rg_mod
+    import app.undo as undo_mod
     import models.room_frame as rf_mod
 
     targets: dict[str, object] = {}

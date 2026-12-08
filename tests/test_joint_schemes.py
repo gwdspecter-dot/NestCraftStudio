@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.joint_schemes import (
+from domain.joint_schemes import (
     DEFAULT_LENGTH_TABLE_ROWS,
     FastenerRef,
     JointScheme,
@@ -332,13 +332,13 @@ def test_library_crud_validation_and_atomic_json_persistence(tmp_path: Path):
     assert reset_lib.get_scheme("sch_conf_16_sym50") is not None
 
 
-# ── Интеграционные тесты с core.joint / Panel / project_io (требуют numpy) ───
+# ── Интеграционные тесты с domain.joint / Panel / project_io (требуют numpy) ───
 
 
 def test_joint_record_from_scheme_drills_main_and_aux_and_roundtrips(tmp_path: Path):
     """JointRecord.from_scheme сверлит и конфирматы, и шканты, пересчитывается при ресайзе и сохраняется в .b3d."""
-    from core.hole_nav import HoleHit, describe_hole_hit
-    from core.joint import (
+    from domain.hole_nav import HoleHit, describe_hole_hit
+    from domain.joint import (
         JOINT_SCHEME_PRESET_ID,
         JointRecord,
         apply_joints,
@@ -346,7 +346,7 @@ def test_joint_record_from_scheme_drills_main_and_aux_and_roundtrips(tmp_path: P
         is_scheme_joint_record,
         is_single_joint_record,
     )
-    from core.project_io import load_project, save_project
+    from infra.project_io import load_project, save_project
     from models.panel import Block, Panel
     from ui.panels.joints_panel import JointsPanelWidget
 

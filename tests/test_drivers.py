@@ -3,15 +3,15 @@
 
 from __future__ import annotations
 
-from core.drivers import (
+from domain.drivers import (
     apply_block_drivers,
     apply_panel_drivers,
     evaluate_driver,
     set_driver,
     should_persist_formula,
 )
-from core.project_io import _panel_to_dict, migrate_project_dict
-from core.version import FORMAT_VERSION
+from infra.project_io import _panel_to_dict, migrate_project_dict
+from infra.version import FORMAT_VERSION
 from models.panel import Block, Panel
 
 

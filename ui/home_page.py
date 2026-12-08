@@ -32,9 +32,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.logging_setup import get_logger
-from core.project_io import RecentFileEntry, build_recent_file_entries
-from core.version import APP_VERSION
+from infra.logging_setup import get_logger
+from infra.project_io import RecentFileEntry, build_recent_file_entries
+from infra.version import APP_VERSION
 from ui.theme import current_theme
 
 _log = get_logger("ui.home_page")
@@ -53,7 +53,7 @@ HOME_LAUNCH_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
         "open_model",
         "Открыть модель",
         "home_open_model.svg",
-        "Открыть существующий проект (.b3d, .json)",
+        "Открыть существующий проект (.ncs, .b3d, .json)",
     ),
     (
         "create_fastener",
@@ -325,7 +325,7 @@ class HomePage(QWidget):
         empty_title.setObjectName("homeEmptyTitle")
         empty_l.addWidget(empty_title)
         empty_hint = QLabel(
-            "Откройте существующую модель (.b3d), и она появится в этом списке.",
+            "Откройте существующую модель (.ncs, .b3d), и она появится в этом списке.",
             self._empty_box,
         )
         empty_hint.setObjectName("homeEmptyHint")

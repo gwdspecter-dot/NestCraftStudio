@@ -59,26 +59,33 @@ def test_input_border_is_theme_token():
 
 
 def test_joint_schemes_tab_uses_theme_input_border():
-    src = (_ROOT / "ui" / "joint_schemes_tab.py").read_text(encoding="utf-8")
+    tab_files = [
+        _ROOT / "ui" / "joint_schemes_tab.py",
+        _ROOT / "ui" / "joint_schemes_pickers.py",
+        _ROOT / "ui" / "joint_schemes_editor.py",
+    ]
+    src = "\n".join(f.read_text(encoding="utf-8") for f in tab_files)
     assert "c.input_border" in src
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b", src)
 
 
 def test_no_duplicate_shortcuts_in_main_window():
     """Один шорткат — одно QAction (AGENTS.md §4.6): иначе Qt считает его неоднозначным."""
-    tree = ast.parse((_ROOT / "ui" / "main_window.py").read_text(encoding="utf-8"))
-    seen: dict[str, list[int]] = defaultdict(list)
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "setShortcut"
-            and node.args
-        ):
-            arg = node.args[0]
-            if isinstance(arg, ast.Call) and arg.args:
-                arg = arg.args[0]
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                seen[arg.value].append(node.lineno)
+    mw_files = [_ROOT / "ui" / "main_window.py"] + sorted((_ROOT / "ui" / "main_window_core").glob("*.py"))
+    seen: dict[str, list[str]] = defaultdict(list)
+    for mf in mw_files:
+        tree = ast.parse(mf.read_text(encoding="utf-8"), filename=str(mf))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "setShortcut"
+                and node.args
+            ):
+                arg = node.args[0]
+                if isinstance(arg, ast.Call) and arg.args:
+                    arg = arg.args[0]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    seen[arg.value].append(f"{mf.name}:{node.lineno}")
     dups = {k: v for k, v in seen.items() if len(v) > 1}
     assert not dups, f"Повторяющиеся шорткаты: {dups}"
