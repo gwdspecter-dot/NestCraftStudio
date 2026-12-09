@@ -93,6 +93,7 @@ def _collect_available_fasteners(
         cam_x = raw.get("cam_offset_x")
         edge_y = raw.get("edge_offset_y")
         face_a = raw.get("face_offset_a")
+        sp_y = raw.get("shelf_pin_offset_y")
         hinge_params = raw.get("hinge_params")
         ref = FastenerRef(
             fastener_id=fid,
@@ -110,6 +111,7 @@ def _collect_available_fasteners(
             cam_offset_x=cam_x,
             edge_offset_y=edge_y,
             face_offset_a=face_a,
+            shelf_pin_offset_y=sp_y,
             hinge_params=dict(hinge_params) if isinstance(hinge_params, dict) else None,
         )
         key = (ref.fastener_id, ref.name)
@@ -145,6 +147,14 @@ def _collect_available_fasteners(
                 h_tot = float(raw.get("h", (float(h_butt) * 2.0) if h_butt is not None else 0.0) or 0.0)
                 h1_s = f"{float(h1_face):g}" if h1_face is not None else "0"
                 params = f"D={d1:g} / H={h_tot:g} / H1={h1_s} / H2={h_edge:g} мм"
+            elif ftype == "shelf_pin" or fid.startswith("ctor_shelf_pin_") or ref.is_shelf_pin:
+                h1_s = f"{float(h1_face):g}" if h1_face is not None else f"{eff_dep:g}"
+                y_val = (
+                    ref.shelf_pin_offset_y
+                    if ref.shelf_pin_offset_y is not None
+                    else float(raw.get("y", 0.0) or 0.0)
+                )
+                params = f"D={d1:g} / H={h1_s} / Y={y_val:g} мм"
             else:
                 params = f"D1={d1:g} / D2={d_edge:g} / H1={h_edge:g} мм"
             items.append((source, ref, params))

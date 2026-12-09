@@ -486,6 +486,7 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
                 edge_diameter=pl["edge_diameter"],
                 edge_depth=pl["edge_depth"],
                 butt_edge_depth=pl.get("butt_edge_depth"),
+                shelf_pin_offset_y=pl.get("shelf_pin_offset_y"),
             )
             if ha is not None:
                 ha_t = tag_joint_hole(ha, jr.uid)
@@ -735,6 +736,7 @@ def build_scheme_joint_commit(
             face_diameter=pl.face_diameter, face_depth=getattr(pl, "face_depth", None),
             edge_diameter=pl.edge_diameter, edge_depth=pl.edge_depth,
             butt_edge_depth=getattr(pl, "butt_edge_depth", None),
+            shelf_pin_offset_y=getattr(pl, "shelf_pin_offset_y", None),
         )
         if ha is not None:
             holes_a.append(tag_joint_hole(ha, joint_record.uid))

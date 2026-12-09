@@ -15,6 +15,7 @@ from domain.joint_schemes_models import (
     _MIN_EDGE_CLEARANCE_MM,
     _MIN_HOLE_WALL_MM,
     _safe_float,
+    _safe_opt_float,
     _safe_opt_nonneg_float,
     _safe_opt_pos_float,
 )
@@ -264,6 +265,7 @@ def resolve_scheme_fastener_ref(
         or out.drill_edge_diameter is not None
         or out.drill_edge_depth is not None
         or bool(out.hinge_params)
+        or out.shelf_pin_offset_y is not None
     )
     if has_embedded and not prefer_constructor:
         return out
@@ -306,10 +308,17 @@ def resolve_scheme_fastener_ref(
     out.drill_face_depth = h1_face
     if d2 is not None:
         out.drill_edge_diameter = d2
+    eff_dep = _safe_float(match.get("depth"), 0.0)
     if h_edge is not None:
         if h_edge > _LENGTH_EPS_MM:
             out.depth = h_edge
+        elif eff_dep > _LENGTH_EPS_MM:
+            out.depth = eff_dep
+        elif h1_face is not None and h1_face > _LENGTH_EPS_MM:
+            out.depth = h1_face
         out.drill_edge_depth = h_edge
+    elif eff_dep > _LENGTH_EPS_MM:
+        out.depth = eff_dep
     out.drill_butt_depth = _safe_opt_nonneg_float(match.get("drill_butt_depth"))
     out.cam_diameter = _safe_opt_pos_float(match.get("cam_diameter"))
     out.cam_depth = _safe_opt_pos_float(match.get("cam_depth"))
@@ -321,6 +330,7 @@ def resolve_scheme_fastener_ref(
         out.face_offset_a = va if abs(va) > 1e-9 else None
     else:
         out.face_offset_a = None
+    out.shelf_pin_offset_y = _safe_opt_float(match.get("shelf_pin_offset_y"))
     if not out.name and match.get("name"):
         out.name = str(match["name"]).strip()
     if not out.fastener_id and match.get("fastener_id"):
@@ -437,6 +447,7 @@ def evaluate_scheme_fasteners(
                 cam_offset_x=main_ref.cam_offset_x,
                 edge_offset_y=main_ref.edge_offset_y,
                 face_offset_a=main_ref.face_offset_a,
+                shelf_pin_offset_y=main_ref.shelf_pin_offset_y,
                 slot_key=slot_key,
                 hinge_params=dict(main_ref.hinge_params) if main_ref.hinge_params else None,
             )
@@ -489,6 +500,7 @@ def evaluate_scheme_fasteners(
                     cam_offset_x=aux_ref.cam_offset_x,
                     edge_offset_y=aux_ref.edge_offset_y,
                     face_offset_a=aux_ref.face_offset_a,
+                    shelf_pin_offset_y=aux_ref.shelf_pin_offset_y,
                     slot_key=slot_key,
                     hinge_params=dict(aux_ref.hinge_params) if aux_ref.hinge_params else None,
                 )

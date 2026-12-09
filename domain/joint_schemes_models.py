@@ -47,6 +47,17 @@ def _safe_opt_nonneg_float(value: Any) -> float | None:
     return max(0.0, v) if v >= 0.0 else None
 
 
+def _safe_opt_float(value: Any) -> float | None:
+    """Преобразует знаковое конечное число с сохранением ``0.0`` и отрицательных значений."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _safe_int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
@@ -109,6 +120,7 @@ class FastenerRef:
     cam_offset_x: float | None = None
     edge_offset_y: float | None = None
     face_offset_a: float | None = None
+    shelf_pin_offset_y: float | None = None
     hinge_params: dict[str, float] | None = None
 
     def __post_init__(self) -> None:
@@ -129,6 +141,7 @@ class FastenerRef:
         if self.face_offset_a is not None:
             v = _safe_float(self.face_offset_a, 0.0)
             self.face_offset_a = v if abs(v) > 1e-9 else None
+        self.shelf_pin_offset_y = _safe_opt_float(self.shelf_pin_offset_y)
         if isinstance(self.hinge_params, dict) and self.hinge_params:
             self.hinge_params = {
                 str(k).lower().strip(): max(0.0, _safe_float(v, 0.0))
@@ -146,6 +159,11 @@ class FastenerRef:
     def is_hinge(self) -> bool:
         """True, если ссылка указывает на мебельную петлю."""
         return bool(self.hinge_params) or self.fastener_id.startswith("ctor_hinge_")
+
+    @property
+    def is_shelf_pin(self) -> bool:
+        """True, если ссылка указывает на полкодержатель."""
+        return self.shelf_pin_offset_y is not None or self.fastener_id.startswith("ctor_shelf_pin_")
 
     def effective_diameter(self, fallback: float = 7.0) -> float:
         if self.hinge_params:
@@ -169,6 +187,8 @@ class FastenerRef:
             return float(self.drill_edge_depth)
         if self.depth > 0:
             return float(self.depth)
+        if self.drill_face_depth is not None and self.drill_face_depth > 0:
+            return float(self.drill_face_depth)
         return float(fallback)
 
     def display_label(self) -> str:
@@ -197,6 +217,7 @@ class FastenerRef:
             cam_offset_x=self.cam_offset_x,
             edge_offset_y=self.edge_offset_y,
             face_offset_a=self.face_offset_a,
+            shelf_pin_offset_y=self.shelf_pin_offset_y,
             hinge_params=dict(self.hinge_params) if self.hinge_params else None,
         )
 
@@ -231,6 +252,8 @@ class FastenerRef:
                 out["edge_offset_y"] = float(self.edge_offset_y)
             if self.face_offset_a is not None:
                 out["face_offset_a"] = float(self.face_offset_a)
+            if self.shelf_pin_offset_y is not None:
+                out["shelf_pin_offset_y"] = float(self.shelf_pin_offset_y)
             if self.hinge_params:
                 out["hinge_params"] = dict(self.hinge_params)
         return out
@@ -260,6 +283,7 @@ class FastenerRef:
             cam_offset_x=data.get("cam_offset_x"),
             edge_offset_y=data.get("edge_offset_y"),
             face_offset_a=data.get("face_offset_a"),
+            shelf_pin_offset_y=data.get("shelf_pin_offset_y"),
             hinge_params=dict(raw_hp) if isinstance(raw_hp, dict) else None,
         )
         return None if ref.is_empty else ref
@@ -552,6 +576,7 @@ class SchemeFastenerPlacement:
     cam_offset_x: float | None = None
     edge_offset_y: float | None = None
     face_offset_a: float | None = None
+    shelf_pin_offset_y: float | None = None
     slot_key: str = ""
     hinge_params: dict[str, float] | None = None
 

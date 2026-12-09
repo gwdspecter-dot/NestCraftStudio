@@ -90,10 +90,14 @@ class JointRecord:
             raw_params.setdefault("drill_edge_diameter", raw_params["d2"])
         if "drill_face_diameter" in raw_params and raw_params["drill_face_diameter"] is not None:
             raw_params["drill_face_diameter"] = float(raw_params["drill_face_diameter"])
+        if "drill_face_depth" in raw_params and raw_params["drill_face_depth"] is not None:
+            raw_params["drill_face_depth"] = float(raw_params["drill_face_depth"])
         if "drill_edge_diameter" in raw_params and raw_params["drill_edge_diameter"] is not None:
             raw_params["drill_edge_diameter"] = float(raw_params["drill_edge_diameter"])
         if "drill_edge_depth" in raw_params and raw_params["drill_edge_depth"] is not None:
             raw_params["drill_edge_depth"] = float(raw_params["drill_edge_depth"])
+        if "shelf_pin_offset_y" in raw_params and raw_params["shelf_pin_offset_y"] is not None:
+            raw_params["shelf_pin_offset_y"] = float(raw_params["shelf_pin_offset_y"])
         if "h" in raw_params and raw_params["h"] is not None:
             raw_params["h"] = float(raw_params["h"])
         if "h1" in raw_params and raw_params["h1"] is not None:
@@ -286,10 +290,17 @@ class JointRecord:
         }
         if main_ref.drill_face_diameter is not None:
             params["drill_face_diameter"] = float(main_ref.drill_face_diameter)
+        if main_ref.drill_face_depth is not None:
+            params["drill_face_depth"] = float(main_ref.drill_face_depth)
         if main_ref.drill_edge_diameter is not None:
             params["drill_edge_diameter"] = float(main_ref.drill_edge_diameter)
         if main_ref.drill_edge_depth is not None:
             params["drill_edge_depth"] = float(main_ref.drill_edge_depth)
+        if main_ref.shelf_pin_offset_y is not None:
+            params["fastener_type"] = "shelf_pin"
+            params["shelf_pin_offset_y"] = float(main_ref.shelf_pin_offset_y)
+        elif getattr(main_ref, "is_shelf_pin", False):
+            params["fastener_type"] = "shelf_pin"
         if main_ref.hinge_params:
             params["fastener_type"] = "hinge"
             params["hinge_params"] = dict(main_ref.hinge_params)
@@ -660,6 +671,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "cam_offset_x": getattr(pl, "cam_offset_x", None),
                 "edge_offset_y": getattr(pl, "edge_offset_y", None),
                 "face_offset_a": getattr(pl, "face_offset_a", None),
+                "shelf_pin_offset_y": getattr(pl, "shelf_pin_offset_y", None),
                 "hinge_params": getattr(pl, "hinge_params", None),
             }
             for pl in evaluate_scheme_fasteners(
@@ -696,6 +708,8 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
     cam_dia = float(raw_cam_d) if (raw_cam_d is not None and float(raw_cam_d) > 0) else None
     cam_dep = float(raw_cam_h) if (raw_cam_h is not None and float(raw_cam_h) > 0) else None
     cam_off_x = float(raw_cam_x) if (raw_cam_x is not None and float(raw_cam_x) > 0) else None
+    raw_sp_y = params.get("shelf_pin_offset_y")
+    shelf_pin_y = float(raw_sp_y) if raw_sp_y is not None else None
     raw_hp = params.get("hinge_params")
     hinge_params = dict(raw_hp) if isinstance(raw_hp, dict) and raw_hp else None
     base_name = _fastener_display_name(record)
@@ -728,6 +742,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "cam_diameter": cam_dia,
                 "cam_depth": cam_dep,
                 "cam_offset_x": cam_off_x,
+                "shelf_pin_offset_y": shelf_pin_y,
                 "hinge_params": hinge_params,
             }
         )
@@ -740,14 +755,17 @@ def _fastener_display_name(jr: JointRecord) -> str:
     custom_name = str(params.get("custom_name") or "").strip()
     if custom_name:
         return custom_name
-    if str(params.get("fastener_type") or "").lower().strip() == "hinge" or isinstance(
-        params.get("hinge_params"), dict
-    ):
+    ftype = str(params.get("fastener_type") or "").lower().strip()
+    if ftype == "hinge" or isinstance(params.get("hinge_params"), dict):
         return "Петля"
+    if ftype == "shelf_pin" or params.get("shelf_pin_offset_y") is not None:
+        return "Полкодержатель"
     preset = get_fastener_preset(jr.preset_id) if jr.preset_id else {}
     fid = str(jr.fastener_id or preset.get("fastener_id") or "").lower()
     if "hinge" in fid:
         return "Петля"
+    if "shelf_pin" in fid:
+        return "Полкодержатель"
     if "minifix" in fid or "eccentric" in fid:
         return "Эксцентрик (Minifix)"
     if "dowel" in fid or str(jr.preset_id or "").startswith("dowel"):

@@ -20,6 +20,9 @@ from domain.fastener_formulas import (
     HINGE_FIELD_BOUNDS,
     HINGE_FIELD_LABELS,
     HINGE_FORMULA_FIELDS,
+    SHELF_PIN_FIELD_BOUNDS,
+    SHELF_PIN_FIELD_LABELS,
+    SHELF_PIN_FORMULA_FIELDS,
     _topological_formula_order,
     apply_typed_cell_input,
     detect_formula_cycle,
@@ -53,6 +56,18 @@ from domain.fastener_params import (
     validate_eccentric_row,
     validate_hinge_row,
 )
+from domain.fastener_shelf_pin import (
+    ShelfPinParams,
+    _shelf_pin_storage_file,
+    apply_shelf_pin_cell_input,
+    default_shelf_pin_rows,
+    load_shelf_pin_rows,
+    recalculate_shelf_pin_row,
+    reset_shelf_pin_rows,
+    save_shelf_pin_rows,
+    shelf_pin_formula_vars,
+    validate_shelf_pin_row,
+)
 from domain.ports import get_user_data_dir
 
 _log = logging.getLogger("nestcraft.fastener_constructor")
@@ -62,21 +77,25 @@ __all__ = [
     "DowelParams", "ECCENTRIC_FIELD_BOUNDS", "ECCENTRIC_FIELD_LABELS", "ECCENTRIC_FORMULA_FIELDS",
     "EccentricParams", "FASTENER_FIELD_BOUNDS", "FASTENER_FIELD_LABELS", "FASTENER_FORMULA_FIELDS",
     "HINGE_FIELD_BOUNDS", "HINGE_FIELD_LABELS", "HINGE_FORMULA_FIELDS", "HingeParams",
-    "_topological_formula_order", "apply_dowel_cell_input", "apply_eccentric_cell_input",
-    "apply_fastener_cell_input", "apply_hinge_cell_input", "apply_typed_cell_input",
+    "SHELF_PIN_FIELD_BOUNDS", "SHELF_PIN_FIELD_LABELS", "SHELF_PIN_FORMULA_FIELDS",
+    "ShelfPinParams", "_shelf_pin_storage_file", "_topological_formula_order",
+    "apply_dowel_cell_input", "apply_eccentric_cell_input", "apply_fastener_cell_input",
+    "apply_hinge_cell_input", "apply_shelf_pin_cell_input", "apply_typed_cell_input",
     "compute_rows_dirty_state", "default_confirmat_rows", "default_dowel_rows",
-    "default_eccentric_rows", "default_hinge_rows", "detect_formula_cycle",
-    "dowel_formula_vars", "eccentric_formula_vars", "extract_formula_deps",
-    "fastener_formula_vars", "find_constructor_fastener", "format_constructor_title",
-    "format_row_number_label", "hinge_formula_vars", "is_fastener_formula",
-    "list_constructor_fasteners", "load_confirmat_rows", "load_dowel_rows",
-    "load_eccentric_rows", "load_hinge_rows", "normalize_fastener_formula",
-    "recalculate_confirmat_row", "recalculate_dowel_row", "recalculate_eccentric_row",
-    "recalculate_hinge_row", "recalculate_typed_row", "reset_confirmat_rows",
-    "reset_dowel_rows", "reset_eccentric_rows", "reset_hinge_rows",
+    "default_eccentric_rows", "default_hinge_rows", "default_shelf_pin_rows",
+    "detect_formula_cycle", "dowel_formula_vars", "eccentric_formula_vars",
+    "extract_formula_deps", "fastener_formula_vars", "find_constructor_fastener",
+    "format_constructor_title", "format_row_number_label", "hinge_formula_vars",
+    "is_fastener_formula", "list_constructor_fasteners", "load_confirmat_rows",
+    "load_dowel_rows", "load_eccentric_rows", "load_hinge_rows", "load_shelf_pin_rows",
+    "normalize_fastener_formula", "recalculate_confirmat_row", "recalculate_dowel_row",
+    "recalculate_eccentric_row", "recalculate_hinge_row", "recalculate_shelf_pin_row",
+    "recalculate_typed_row", "reset_confirmat_rows", "reset_dowel_rows",
+    "reset_eccentric_rows", "reset_hinge_rows", "reset_shelf_pin_rows",
     "save_confirmat_rows", "save_dowel_rows", "save_eccentric_rows", "save_hinge_rows",
-    "validate_confirmat_row", "validate_dowel_row", "validate_eccentric_row",
-    "validate_hinge_row",
+    "save_shelf_pin_rows", "shelf_pin_formula_vars", "validate_confirmat_row",
+    "validate_dowel_row", "validate_eccentric_row", "validate_hinge_row",
+    "validate_shelf_pin_row",
 ]
 
 
@@ -585,16 +604,20 @@ def list_constructor_fasteners(
     hinge_rows: list[HingeParams] | None = None,
     hinge_custom_path: Path | None = None,
     include_hinge: bool | None = None,
+    shelf_pin_rows: list[ShelfPinParams] | None = None,
+    shelf_pin_custom_path: Path | None = None,
+    include_shelf_pin: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Возвращает единый список параметрической фурнитуры Конструктора (без Библиотеки материалов).
 
     Включает параметрические конфирматы (``ctor_conf_*``), эксцентриковые стяжки (``ctor_ecc_*``),
-    шканты (``ctor_dowel_*``) и петли (``ctor_hinge_*``). Если явно переданы только отдельные
-    списки строк без флагов ``include_*``, возвращает только переданные категории для обратной
-    совместимости.
+    шканты (``ctor_dowel_*``), петли (``ctor_hinge_*``) и полкодержатели (``ctor_shelf_pin_*``).
+    Если явно переданы только отдельные списки строк без флагов ``include_*``, возвращает только
+    переданные категории для обратной совместимости.
     """
     any_explicit_rows = any(
-        x is not None for x in (confirmat_rows, eccentric_rows, dowel_rows, hinge_rows)
+        x is not None
+        for x in (confirmat_rows, eccentric_rows, dowel_rows, hinge_rows, shelf_pin_rows)
     )
     if confirmat_rows is not None:
         c_rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
@@ -663,6 +686,24 @@ def list_constructor_fasteners(
             hd["type_label"] = "Петля"
             hd["article"] = ""
             items.append(hd)
+
+    want_shelf_pin = (
+        bool(include_shelf_pin)
+        if include_shelf_pin is not None
+        else (shelf_pin_rows is not None or not any_explicit_rows)
+    )
+    if want_shelf_pin:
+        if shelf_pin_rows is not None:
+            sp_rows = [r.clone() for r in shelf_pin_rows] or default_shelf_pin_rows()
+        else:
+            sp_rows, _ = load_shelf_pin_rows(custom_path=shelf_pin_custom_path)
+        for idx, sp_row in enumerate(sp_rows, start=1):
+            sd = sp_row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+            sd["fastener_id"] = f"ctor_shelf_pin_{idx}"
+            sd["source"] = "Параметрическая"
+            sd["type_label"] = "Полкодержатель"
+            sd["article"] = ""
+            items.append(sd)
 
     return items
 

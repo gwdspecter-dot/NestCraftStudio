@@ -47,13 +47,15 @@ class ViewportFastenerPlacementMixin:
         cam_diameter: float | None = None,
         cam_depth: float | None = None,
         cam_offset_x: float | None = None,
+        shelf_pin_offset_y: float | None = None,
         hinge_params: dict | None = None,
     ) -> bool:
         """Отрисовывает реальную многокомпонентную 3D-геометрию крепежа в точке стыка.
 
         Показывает ступенчатый конфирмат (пласть ØD1×t + торец ØD2×H1), эксцентриковую
         стяжку (шпилька ØD1×H1 + шток ØD×H + чашка ØD2×H2 на X), VB20 без торцевого
-        отверстия, шкант (пласть ØD×H1 + торец ØD×H2 либо торец-торец 0,5 H) или
+        отверстия, шкант (пласть ØD×H1 + торец ØD×H2 либо торец-торец 0,5 H),
+        полкодержатель (отверстие ØD×H со смещением Y + буртик + опорный штифт) или
         петлю 90°/180° (чашка ØD×H + винты чашки ØD1×H1 + ответная планка ØD2×H2/ØD3×H3).
         Отключённые через 0 отверстия не рисуются.
         """
@@ -71,6 +73,7 @@ class ViewportFastenerPlacementMixin:
             cam_diameter=cam_diameter,
             cam_depth=cam_depth,
             cam_offset_x=cam_offset_x,
+            shelf_pin_offset_y=shelf_pin_offset_y,
             hinge_params=hinge_params,
         )
         if not cyls:
@@ -90,10 +93,14 @@ class ViewportFastenerPlacementMixin:
                 part_color = (0.38, 0.94, 0.98) if is_aux else (0.22, 0.86, 1.0)
                 segs = 14
                 width = 2.0
-            elif part == "cam":
+            elif part in ("cam", "collar"):
                 part_color = (0.28, 0.94, 0.98) if is_aux else (1.0, 0.86, 0.14)
                 segs = 24
                 width = 2.2
+            elif part == "pin_support":
+                part_color = (0.25, 0.82, 1.0) if is_aux else (1.0, 0.62, 0.12)
+                segs = 20
+                width = 2.0
             elif part == "face":
                 part_color = (0.35, 0.84, 1.0) if is_aux else (1.0, 0.72, 0.16)
                 segs = 20
@@ -150,6 +157,7 @@ class ViewportFastenerPlacementMixin:
                     cam_diameter=getattr(pl, "cam_diameter", None),
                     cam_depth=getattr(pl, "cam_depth", None),
                     cam_offset_x=getattr(pl, "cam_offset_x", None),
+                    shelf_pin_offset_y=getattr(pl, "shelf_pin_offset_y", None),
                     hinge_params=getattr(pl, "hinge_params", None),
                 )
             glEnable(GL_DEPTH_TEST)
@@ -172,6 +180,7 @@ class ViewportFastenerPlacementMixin:
             cam_dia: float | None = None
             cam_dep: float | None = None
             cam_x: float | None = None
+            shelf_pin_y: float | None = None
             hinge_p: dict | None = None
             if use_custom and custom is not None:
                 if custom.get("fastener_id"):
@@ -198,6 +207,8 @@ class ViewportFastenerPlacementMixin:
                     cam_dep = float(custom["cam_depth"])
                 if custom.get("cam_offset_x") is not None and float(custom["cam_offset_x"]) > 0:
                     cam_x = float(custom["cam_offset_x"])
+                if custom.get("shelf_pin_offset_y") is not None:
+                    shelf_pin_y = float(custom["shelf_pin_offset_y"])
                 if isinstance(custom.get("hinge_params"), dict):
                     hinge_p = dict(custom["hinge_params"])
             for c in pts:
@@ -216,6 +227,7 @@ class ViewportFastenerPlacementMixin:
                     cam_diameter=cam_dia,
                     cam_depth=cam_dep,
                     cam_offset_x=cam_x,
+                    shelf_pin_offset_y=shelf_pin_y,
                     hinge_params=hinge_p,
                 )
 
@@ -256,6 +268,7 @@ class ViewportFastenerPlacementMixin:
                 cam_diameter=st.get("cam_diameter"),
                 cam_depth=st.get("cam_depth"),
                 cam_offset_x=st.get("cam_offset_x"),
+                shelf_pin_offset_y=st.get("shelf_pin_offset_y"),
                 hinge_params=st.get("hinge_params"),
             )
         finally:
@@ -470,6 +483,7 @@ class ViewportFastenerPlacementMixin:
         cam_dia: float | None = None
         cam_dep: float | None = None
         cam_x: float | None = None
+        shelf_pin_y: float | None = None
         hinge_p: dict | None = None
         eff_margin = (
             single_joint_edge_margin(self.fastener_diameter, self.fastener_margin)
@@ -515,6 +529,8 @@ class ViewportFastenerPlacementMixin:
                 cam_dep = float(raw_cam_dep)
             if raw_cam_x is not None and float(raw_cam_x) > 0:
                 cam_x = float(raw_cam_x)
+            if custom.get("shelf_pin_offset_y") is not None:
+                shelf_pin_y = float(custom["shelf_pin_offset_y"])
             if isinstance(custom.get("hinge_params"), dict):
                 hinge_p = dict(custom["hinge_params"])
             record_params.update(
@@ -543,6 +559,8 @@ class ViewportFastenerPlacementMixin:
                 record_params["cam_depth"] = cam_dep
             if cam_x is not None:
                 record_params["cam_offset_x"] = cam_x
+            if shelf_pin_y is not None:
+                record_params["shelf_pin_offset_y"] = shelf_pin_y
             if hinge_p is not None:
                 record_params["fastener_type"] = "hinge"
                 record_params["hinge_params"] = dict(hinge_p)
@@ -602,6 +620,7 @@ class ViewportFastenerPlacementMixin:
                 edge_diameter=edge_dia,
                 edge_depth=edge_dep,
                 butt_edge_depth=butt_dep,
+                shelf_pin_offset_y=shelf_pin_y,
             )
             if ha is not None:
                 holes_a.append(tag_joint_hole(ha, joint_record.uid))

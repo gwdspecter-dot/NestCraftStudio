@@ -1,6 +1,6 @@
 [project]
 name = "nestcraft-studio"
-version = "0.0.25"
+version = "0.0.26"
 description = "NestCraft Studio — мебельный 3D CAD с поддержкой B-Rep (build123d)"
 requires-python = ">=3.11"
 

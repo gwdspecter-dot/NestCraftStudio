@@ -196,6 +196,7 @@ class ViewportMousePressMoveMixin:
                             "cam_diameter": placement.get("cam_diameter"),
                             "cam_depth": placement.get("cam_depth"),
                             "cam_offset_x": placement.get("cam_offset_x"),
+                            "shelf_pin_offset_y": placement.get("shelf_pin_offset_y"),
                             "hinge_params": placement.get("hinge_params"),
                         }
                         self._active_hole_owner = (blk, "joint", rec.uid)
