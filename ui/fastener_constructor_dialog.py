@@ -8,7 +8,7 @@
   │ ки │  таблица параметров │                  │
   │    │  [+] [×] [копия]    │                  │
   └────┴─────────────────────┴──────────────────┘
-Пока реализованы типы «Петля», «Конфирмат», «Эксцентриковая стяжка» и «Шкант»; остальные кнопки-заглушки.
+Пока реализованы типы «Петля», «Конфирмат», «Эксцентриковая стяжка», «Полкодержатель» и «Шкант»; остальные кнопки-заглушки.
 """
 
 from __future__ import annotations
@@ -52,14 +52,17 @@ from domain.fastener_constructor import (
     DowelParams,
     EccentricParams,
     HingeParams,
+    ShelfPinParams,
     load_confirmat_rows,
     load_dowel_rows,
     load_eccentric_rows,
     load_hinge_rows,
+    load_shelf_pin_rows,
     recalculate_confirmat_row,
     recalculate_dowel_row,
     recalculate_eccentric_row,
     recalculate_hinge_row,
+    recalculate_shelf_pin_row,
 )
 from ui.icon_utils import render_svg_icon
 from ui.joint_schemes_tab import JointSchemesTab
@@ -316,12 +319,20 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
             if row.formulas:
                 recalculate_hinge_row(row, panel_thickness=self._panel_thickness)
 
+        loaded_sp, initial_sp_sel = load_shelf_pin_rows()
+        self._shelf_pin_rows: list[ShelfPinParams] = [r.clone() for r in loaded_sp]
+        self._saved_shelf_pin_rows: list[ShelfPinParams] = [r.clone() for r in loaded_sp]
+        for row in self._shelf_pin_rows:
+            if row.formulas:
+                recalculate_shelf_pin_row(row, panel_thickness=self._panel_thickness)
+
         self._initial_selected_row: int = initial_sel
         self._selected_row_by_type: dict[str, int] = {
             "hinge": initial_hinge_sel,
             "confirmat": initial_sel,
             "minifix": initial_ecc_sel,
             "dowel": initial_dowel_sel,
+            "shelf_pin": initial_sp_sel,
         }
         self._type_buttons: dict[str, QToolButton] = {}
         self._last_error: str = ""

@@ -21,10 +21,13 @@ from domain.fastener_constructor import (
     FASTENER_FIELD_LABELS,
     HINGE_FIELD_LABELS,
     HingeParams,
+    SHELF_PIN_FIELD_LABELS,
+    ShelfPinParams,
     apply_dowel_cell_input,
     apply_eccentric_cell_input,
     apply_fastener_cell_input,
     apply_hinge_cell_input,
+    apply_shelf_pin_cell_input,
     compute_rows_dirty_state,
     format_constructor_title,
     format_row_number_label,
@@ -33,14 +36,17 @@ from domain.fastener_constructor import (
     recalculate_dowel_row,
     recalculate_eccentric_row,
     recalculate_hinge_row,
+    recalculate_shelf_pin_row,
     save_confirmat_rows,
     save_dowel_rows,
     save_eccentric_rows,
     save_hinge_rows,
+    save_shelf_pin_rows,
     validate_confirmat_row,
     validate_dowel_row,
     validate_eccentric_row,
     validate_hinge_row,
+    validate_shelf_pin_row,
 )
 from domain.joint_schemes import JointScheme
 from ui.theme import current_theme
@@ -132,10 +138,15 @@ _HINGE_HEADERS: list[str] = [
     "H3",
 ]
 
+# Колонки «Полкодержатель»: все поля кроме «Цвет», отсортированы по аналогии с конфирматом
+_SHELF_PIN_COL_TO_FIELD: dict[int, str] = {2: "d", 3: "h", 4: "y"}
+_SHELF_PIN_FIELD_TO_COL: dict[str, int] = {v: k for k, v in _SHELF_PIN_COL_TO_FIELD.items()}
+_SHELF_PIN_HEADERS: list[str] = ["№", "Наименование", "D", "H", "Y"]
+
 _FORMULA_ROLE = Qt.ItemDataRole.UserRole + 1
 
 # Реализованные типы
-_IMPLEMENTED_TYPES = {"hinge", "confirmat", "minifix", "dowel"}
+_IMPLEMENTED_TYPES = {"hinge", "confirmat", "minifix", "dowel", "shelf_pin"}
 
 
 class FastenerTableLogicMixin:
@@ -144,52 +155,47 @@ class FastenerTableLogicMixin:
     # ── type selection ──────────────────────────────────────────────
 
     def _active_rows(self) -> list[Any]:
-        if self._current_type == "hinge":
-            return self._hinge_rows
-        if self._current_type == "minifix":
-            return self._eccentric_rows
-        if self._current_type == "dowel":
-            return self._dowel_rows
-        return self._rows
+        return {
+            "hinge": self._hinge_rows,
+            "minifix": self._eccentric_rows,
+            "dowel": self._dowel_rows,
+            "shelf_pin": self._shelf_pin_rows,
+        }.get(self._current_type, self._rows)
 
     def _active_saved_rows(self) -> list[Any]:
-        if self._current_type == "hinge":
-            return self._saved_hinge_rows
-        if self._current_type == "minifix":
-            return self._saved_eccentric_rows
-        if self._current_type == "dowel":
-            return self._saved_dowel_rows
-        return self._saved_rows
+        return {
+            "hinge": self._saved_hinge_rows,
+            "minifix": self._saved_eccentric_rows,
+            "dowel": self._saved_dowel_rows,
+            "shelf_pin": self._saved_shelf_pin_rows,
+        }.get(self._current_type, self._saved_rows)
 
     def _active_col_to_field(self) -> dict[int, str]:
-        if self._current_type == "hinge":
-            return _HINGE_COL_TO_FIELD
-        if self._current_type == "minifix":
-            return _ECCENTRIC_COL_TO_FIELD
-        if self._current_type == "dowel":
-            return _DOWEL_COL_TO_FIELD
-        return _COL_TO_FIELD
+        return {
+            "hinge": _HINGE_COL_TO_FIELD,
+            "minifix": _ECCENTRIC_COL_TO_FIELD,
+            "dowel": _DOWEL_COL_TO_FIELD,
+            "shelf_pin": _SHELF_PIN_COL_TO_FIELD,
+        }.get(self._current_type, _COL_TO_FIELD)
 
     def _active_field_to_col(self) -> dict[str, int]:
-        if self._current_type == "hinge":
-            return _HINGE_FIELD_TO_COL
-        if self._current_type == "minifix":
-            return _ECCENTRIC_FIELD_TO_COL
-        if self._current_type == "dowel":
-            return _DOWEL_FIELD_TO_COL
-        return _FIELD_TO_COL
+        return {
+            "hinge": _HINGE_FIELD_TO_COL,
+            "minifix": _ECCENTRIC_FIELD_TO_COL,
+            "dowel": _DOWEL_FIELD_TO_COL,
+            "shelf_pin": _SHELF_PIN_FIELD_TO_COL,
+        }.get(self._current_type, _FIELD_TO_COL)
 
     def _active_field_labels(self) -> dict[str, str]:
-        if self._current_type == "hinge":
-            return HINGE_FIELD_LABELS
-        if self._current_type == "minifix":
-            return ECCENTRIC_FIELD_LABELS
-        if self._current_type == "dowel":
-            return DOWEL_FIELD_LABELS
-        return FASTENER_FIELD_LABELS
+        return {
+            "hinge": HINGE_FIELD_LABELS,
+            "minifix": ECCENTRIC_FIELD_LABELS,
+            "dowel": DOWEL_FIELD_LABELS,
+            "shelf_pin": SHELF_PIN_FIELD_LABELS,
+        }.get(self._current_type, FASTENER_FIELD_LABELS)
 
     def _active_default_field(self) -> str:
-        if self._current_type in ("hinge", "minifix", "dowel"):
+        if self._current_type in ("hinge", "minifix", "dowel", "shelf_pin"):
             return "y"
         return "h1"
 
@@ -203,18 +209,12 @@ class FastenerTableLogicMixin:
             self.preview.set_hinge_mode(norm)
 
     def _configure_table_for_type(self, type_id: str) -> None:
-        if type_id == "hinge":
-            headers = _HINGE_HEADERS
-            col_map = _HINGE_COL_TO_FIELD
-        elif type_id == "minifix":
-            headers = _ECCENTRIC_HEADERS
-            col_map = _ECCENTRIC_COL_TO_FIELD
-        elif type_id == "dowel":
-            headers = _DOWEL_HEADERS
-            col_map = _DOWEL_COL_TO_FIELD
-        else:
-            headers = _CONFIRMAT_HEADERS
-            col_map = _COL_TO_FIELD
+        headers, col_map = {
+            "hinge": (_HINGE_HEADERS, _HINGE_COL_TO_FIELD),
+            "minifix": (_ECCENTRIC_HEADERS, _ECCENTRIC_COL_TO_FIELD),
+            "dowel": (_DOWEL_HEADERS, _DOWEL_COL_TO_FIELD),
+            "shelf_pin": (_SHELF_PIN_HEADERS, _SHELF_PIN_COL_TO_FIELD),
+        }.get(type_id, (_CONFIRMAT_HEADERS, _COL_TO_FIELD))
         self.table.blockSignals(True)
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
@@ -234,22 +234,15 @@ class FastenerTableLogicMixin:
         if hasattr(self, "_hinge_mode_bar"):
             self._hinge_mode_bar.setVisible(type_id == "hinge")
         if hasattr(self, "formula_edit"):
-            if type_id == "hinge":
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =D / 2 + 4.5, =t - 2, =X1 + 32, =X2"
-                )
-            elif type_id == "minifix":
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =t / 2, =X, =H - 4, round(t * 0.5, 1)"
-                )
-            elif type_id == "dowel":
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =t / 2, =H - H1, =H1 + H2, round(t * 0.5, 1)"
-                )
-            else:
-                self.formula_edit.setPlaceholderText(
-                    "Число или формула: =H - t + 4, D1 - 3, round(H*0.76, 1)"
-                )
+            placeholders = {
+                "hinge": "Число или формула: =D / 2 + 4.5, =t - 2, =X1 + 32, =X2",
+                "minifix": "Число или формула: =t / 2, =X, =H - 4, round(t * 0.5, 1)",
+                "dowel": "Число или формула: =t / 2, =H - H1, =H1 + H2, round(t * 0.5, 1)",
+                "shelf_pin": "Число или формула: =D / 2, =t / 2, -3, += 0.5",
+            }
+            self.formula_edit.setPlaceholderText(
+                placeholders.get(type_id, "Число или формула: =H - t + 4, D1 - 3, round(H*0.76, 1)")
+            )
 
     def _select_type(self, type_id: str, *, initial: bool = False) -> None:
         if type_id not in _IMPLEMENTED_TYPES:
@@ -283,12 +276,12 @@ class FastenerTableLogicMixin:
         row = rows[row_idx]
         col_to_field = self._active_col_to_field()
         field_labels = self._active_field_labels()
-        if self._current_type == "hinge":
-            formula_hint = "=D / 2 + 4.5"
-        elif self._current_type in ("minifix", "dowel"):
-            formula_hint = "=t / 2"
-        else:
-            formula_hint = "=H - t + 4"
+        formula_hint = {
+            "hinge": "=D / 2 + 4.5",
+            "minifix": "=t / 2",
+            "dowel": "=t / 2",
+            "shelf_pin": "=D / 2",
+        }.get(self._current_type, "=H - t + 4")
 
         num = self.table.item(row_idx, 0)
         if num is None:
@@ -374,27 +367,16 @@ class FastenerTableLogicMixin:
         return self._active_col_to_field().get(col, self._active_default_field())
 
     def _all_parametric_dirty_state(self) -> tuple[bool, set[int]]:
-        conf_dirty, conf_idx = compute_rows_dirty_state(
-            self._rows, self._saved_rows, panel_thickness=self._panel_thickness
-        )
-        ecc_dirty, ecc_idx = compute_rows_dirty_state(
-            self._eccentric_rows, self._saved_eccentric_rows, panel_thickness=self._panel_thickness
-        )
-        dowel_dirty, dowel_idx = compute_rows_dirty_state(
-            self._dowel_rows, self._saved_dowel_rows, panel_thickness=self._panel_thickness
-        )
-        hinge_dirty, hinge_idx = compute_rows_dirty_state(
-            self._hinge_rows, self._saved_hinge_rows, panel_thickness=self._panel_thickness
-        )
-        if self._current_type == "hinge":
-            active_indices = hinge_idx
-        elif self._current_type == "minifix":
-            active_indices = ecc_idx
-        elif self._current_type == "dowel":
-            active_indices = dowel_idx
-        else:
-            active_indices = conf_idx
-        return (conf_dirty or ecc_dirty or dowel_dirty or hinge_dirty), active_indices
+        states = {
+            "confirmat": compute_rows_dirty_state(self._rows, self._saved_rows, panel_thickness=self._panel_thickness),
+            "minifix": compute_rows_dirty_state(self._eccentric_rows, self._saved_eccentric_rows, panel_thickness=self._panel_thickness),
+            "dowel": compute_rows_dirty_state(self._dowel_rows, self._saved_dowel_rows, panel_thickness=self._panel_thickness),
+            "hinge": compute_rows_dirty_state(self._hinge_rows, self._saved_hinge_rows, panel_thickness=self._panel_thickness),
+            "shelf_pin": compute_rows_dirty_state(self._shelf_pin_rows, self._saved_shelf_pin_rows, panel_thickness=self._panel_thickness),
+        }
+        any_dirty = any(d for d, _ in states.values())
+        active_indices = states.get(self._current_type, states["confirmat"])[1]
+        return any_dirty, active_indices
 
     def _refresh_dirty_state(self) -> None:
         is_dirty, dirty_indices = self._all_parametric_dirty_state()
@@ -423,39 +405,41 @@ class FastenerTableLogicMixin:
         rows = self._active_rows()
         idx = self._current_row_index()
         if 0 <= idx < len(rows):
-            if self._current_type == "hinge":
-                warnings = validate_hinge_row(rows[idx], panel_thickness=self._panel_thickness)
-            elif self._current_type == "minifix":
-                warnings = validate_eccentric_row(rows[idx], panel_thickness=self._panel_thickness)
-            elif self._current_type == "dowel":
-                warnings = validate_dowel_row(rows[idx], panel_thickness=self._panel_thickness)
-            else:
-                warnings = validate_confirmat_row(rows[idx], panel_thickness=self._panel_thickness)
+            validators = {
+                "hinge": validate_hinge_row,
+                "minifix": validate_eccentric_row,
+                "dowel": validate_dowel_row,
+                "shelf_pin": validate_shelf_pin_row,
+            }
+            val_fn = validators.get(self._current_type, validate_confirmat_row)
+            warnings = val_fn(rows[idx], panel_thickness=self._panel_thickness)
             if warnings:
                 prefix = "Не сохранено (*) · " if is_dirty else ""
                 self.status_label.setText(prefix + "; ".join(warnings))
                 self.status_label.setStyleSheet(f"color: {c.warning}; font-size: 11px;")
                 return
-        if self._current_type == "hinge":
-            vars_hint = "D, H, Y, D1, H1, Y1, A1, D2, H2, A2, X1, X2, X3, D3, H3, t"
-            example_hint = (
-                "D/H/Y/D1/H1/Y1/A1/D2/H2/A2/X1/X2/X3/D3/H3 поддерживаются формулы (=D/2+4.5, =t-2)"
-            )
-        elif self._current_type == "minifix":
-            vars_hint = "D1, H1, D, H, D2, H2, X, Y, A, t"
-            example_hint = (
-                "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)"
-            )
-        elif self._current_type == "dowel":
-            vars_hint = "D, H, H1, H2, Y, t"
-            example_hint = (
-                "D/H/H1/H2/Y поддерживаются формулы (например =t / 2, =H - H1, += 2)"
-            )
-        else:
-            vars_hint = "D1, D2, H, H1, t"
-            example_hint = (
-                "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"
-            )
+        hints = {
+            "hinge": (
+                "D, H, Y, D1, H1, Y1, A1, D2, H2, A2, X1, X2, X3, D3, H3, t",
+                "D/H/Y/D1/H1/Y1/A1/D2/H2/A2/X1/X2/X3/D3/H3 поддерживаются формулы (=D/2+4.5, =t-2)",
+            ),
+            "minifix": (
+                "D1, H1, D, H, D2, H2, X, Y, A, t",
+                "D1/H1/D/H/D2/H2/X/Y/A поддерживаются формулы (например =t / 2, =X, += 2)",
+            ),
+            "dowel": (
+                "D, H, H1, H2, Y, t",
+                "D/H/H1/H2/Y поддерживаются формулы (например =t / 2, =H - H1, += 2)",
+            ),
+            "shelf_pin": (
+                "D, H, Y, t",
+                "D/H/Y поддерживаются формулы и отрицательные значения Y (например =D / 2, -3, += 0.5)",
+            ),
+        }
+        vars_hint, example_hint = hints.get(
+            self._current_type,
+            ("D1, D2, H, H1, t", "D1/D2/H/H1 поддерживаются формулы (например =H - t + 4, D1 - 3, += 2)"),
+        )
         if is_dirty:
             self.status_label.setText(
                 f"Есть несохранённые изменения (*) · Ctrl+S или OK для сохранения · Формулы: {vars_hint}"
@@ -506,21 +490,29 @@ class FastenerTableLogicMixin:
 
     def _on_thickness_changed(self, val: float) -> None:
         self._panel_thickness = max(4.0, float(val))
-        for row in self._rows:
-            if row.formulas:
-                recalculate_confirmat_row(row, panel_thickness=self._panel_thickness)
-        for row in self._eccentric_rows:
-            if row.formulas:
-                recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
-        for row in self._dowel_rows:
-            if row.formulas:
-                recalculate_dowel_row(row, panel_thickness=self._panel_thickness)
-        for row in self._hinge_rows:
-            if row.formulas:
-                recalculate_hinge_row(row, panel_thickness=self._panel_thickness)
+        for seq, fn in (
+            (self._rows, recalculate_confirmat_row),
+            (self._eccentric_rows, recalculate_eccentric_row),
+            (self._dowel_rows, recalculate_dowel_row),
+            (self._hinge_rows, recalculate_hinge_row),
+            (self._shelf_pin_rows, recalculate_shelf_pin_row),
+        ):
+            for row in seq:
+                if row.formulas:
+                    fn(row, panel_thickness=self._panel_thickness)
         self._refresh_dirty_state()
         self._sync_formula_bar()
         self._sync_preview()
+
+    def _apply_cell_input(self, row: Any, fld: str, raw: str) -> tuple[bool, str]:
+        appliers = {
+            "hinge": apply_hinge_cell_input,
+            "minifix": apply_eccentric_cell_input,
+            "dowel": apply_dowel_cell_input,
+            "shelf_pin": apply_shelf_pin_cell_input,
+        }
+        fn = appliers.get(self._current_type, apply_fastener_cell_input)
+        return fn(row, fld, raw, panel_thickness=self._panel_thickness)
 
     def _apply_formula_bar(self) -> None:
         if self._syncing_formula_bar:
@@ -529,35 +521,7 @@ class FastenerTableLogicMixin:
         idx = self._current_row_index()
         if idx < 0 or idx >= len(rows):
             return
-        fld = self._active_formula_field()
-        if self._current_type == "hinge":
-            ok, err = apply_hinge_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        elif self._current_type == "minifix":
-            ok, err = apply_eccentric_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        elif self._current_type == "dowel":
-            ok, err = apply_dowel_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
-        else:
-            ok, err = apply_fastener_cell_input(
-                rows[idx],
-                fld,
-                self.formula_edit.text(),
-                panel_thickness=self._panel_thickness,
-            )
+        ok, err = self._apply_cell_input(rows[idx], self._active_formula_field(), self.formula_edit.text())
         self._last_error = "" if ok else err
         self._refresh_dirty_state()
         self._sync_formula_bar()
@@ -571,10 +535,12 @@ class FastenerTableLogicMixin:
         save_eccentric_rows(self._eccentric_rows, self._selected_row_by_type.get("minifix", 0))
         save_dowel_rows(self._dowel_rows, self._selected_row_by_type.get("dowel", 0))
         save_hinge_rows(self._hinge_rows, self._selected_row_by_type.get("hinge", 0))
+        save_shelf_pin_rows(self._shelf_pin_rows, self._selected_row_by_type.get("shelf_pin", 0))
         self._saved_rows = [r.clone() for r in self._rows]
         self._saved_eccentric_rows = [r.clone() for r in self._eccentric_rows]
         self._saved_dowel_rows = [r.clone() for r in self._dowel_rows]
         self._saved_hinge_rows = [r.clone() for r in self._hinge_rows]
+        self._saved_shelf_pin_rows = [r.clone() for r in self._shelf_pin_rows]
         self._last_error = ""
         self._refresh_dirty_state()
 
@@ -591,35 +557,7 @@ class FastenerTableLogicMixin:
             row.name = text or row.name
             self._last_error = ""
         elif c in col_to_field:
-            fld = col_to_field[c]
-            if self._current_type == "hinge":
-                ok, err = apply_hinge_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            elif self._current_type == "minifix":
-                ok, err = apply_eccentric_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            elif self._current_type == "dowel":
-                ok, err = apply_dowel_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
-            else:
-                ok, err = apply_fastener_cell_input(
-                    row,
-                    fld,
-                    text,
-                    panel_thickness=self._panel_thickness,
-                )
+            ok, err = self._apply_cell_input(row, col_to_field[c], text)
             self._last_error = "" if ok else err
         self._refresh_dirty_state()
         self._sync_formula_bar()
@@ -631,50 +569,21 @@ class FastenerTableLogicMixin:
         if self._current_type == "hinge":
             rows.append(
                 HingeParams(
-                    name=f"Петля {n}",
-                    d=35.0,
-                    h=14.0,
-                    y=22.0,
-                    d1=0.0,
-                    h1=0.0,
-                    y1=9.5,
-                    a1=45.0,
-                    d2=3.0,
-                    h2=1.0,
-                    a2=0.0,
-                    x1=20.0,
-                    x2=0.0,
-                    x3=52.0,
-                    d3=0.0,
-                    h3=0.0,
+                    name=f"Петля {n}", d=35.0, h=14.0, y=22.0, d1=0.0, h1=0.0, y1=9.5,
+                    a1=45.0, d2=3.0, h2=1.0, a2=0.0, x1=20.0, x2=0.0, x3=52.0, d3=0.0, h3=0.0,
                 )
             )
         elif self._current_type == "minifix":
             rows.append(
                 EccentricParams(
-                    name=f"Стяжка эксцентриковая {n}",
-                    d1=5.0,
-                    h1=13.0,
-                    d=8.0,
-                    h=34.0,
-                    d2=15.0,
-                    h2=13.0,
-                    x=34.0,
-                    y=8.0,
-                    a=0.0,
+                    name=f"Стяжка эксцентриковая {n}", d1=5.0, h1=13.0, d=8.0, h=34.0,
+                    d2=15.0, h2=13.0, x=34.0, y=8.0, a=0.0,
                 )
             )
         elif self._current_type == "dowel":
-            rows.append(
-                DowelParams(
-                    name=f"Шкант {n}",
-                    d=8.0,
-                    h=38.0,
-                    h1=12.0,
-                    h2=26.0,
-                    y=8.0,
-                )
-            )
+            rows.append(DowelParams(name=f"Шкант {n}", d=8.0, h=38.0, h1=12.0, h2=26.0, y=8.0))
+        elif self._current_type == "shelf_pin":
+            rows.append(ShelfPinParams(name=f"Полкодержатель {n}", d=5.0, h=8.0, y=2.5))
         else:
             rows.append(ConfirmatParams(f"Конфирмат {n}", 8.0, 5.0, 50.0, 0.0))
         new_idx = len(rows) - 1
@@ -730,6 +639,7 @@ class FastenerTableLogicMixin:
             eccentric_rows=self._eccentric_rows,
             dowel_rows=self._dowel_rows,
             hinge_rows=self._hinge_rows,
+            shelf_pin_rows=self._shelf_pin_rows,
             panel_thickness=self._panel_thickness,
         )
 

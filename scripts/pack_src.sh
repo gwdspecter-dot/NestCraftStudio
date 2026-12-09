@@ -2,7 +2,7 @@
 # Сборка исходного архива поставки (ревизия 4 §1.6).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-$ROOT/../NestCraft_Studio_V0.0.18_src.zip}"
+OUT="${1:-$ROOT/../NestCraft_Studio_V0.0.26_src.zip}"
 cd "$ROOT"
 rm -f "$OUT"
 zip -r "$OUT" . \

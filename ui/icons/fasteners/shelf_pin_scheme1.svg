@@ -1,0 +1,41 @@
+<svg width="240" height="148" viewBox="0 0 240 148" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Тела панелей (вертикальная боковина слева, горизонтальная полка справа с зазором) -->
+  <path d="M52 18H94V78H66V94H94V114H52V18Z" fill="#1E293B"/>
+  <rect x="102" y="32" width="98" height="46" fill="#1E293B"/>
+  <!-- Глухое отверстие в боковине D×H -->
+  <rect x="66" y="78" width="28" height="16" fill="#0F141C"/>
+  <!-- Стандартный полкодержатель (штифт с центральным упорным буртиком) -->
+  <path d="M68 78H94V73H102V78H132L135 81V91L132 94H102V99H94V94H68L66 92V80L68 78Z" fill="#787880" fill-opacity="0.32"/>
+
+  <!-- Контуры панелей и полкодержателя -->
+  <path d="M52 18V114M94 18V73M94 99V114" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M200 32H102V78H200" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M94 78H66V94H94" stroke="#E2F1FF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M94 73H102V99H94V73Z" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M102 78H132L135 81V91L132 94H102" stroke="#E2F1FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Осевая линия полкодержателя -->
+  <path d="M44 86H212" stroke="#F43F5E" stroke-opacity="0.85" stroke-width="1.3" stroke-dasharray="10 3 2 3"/>
+
+  <!-- Размер D (диаметр сверления в боковину) -->
+  <path d="M66 78H14M66 94H14" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M20 62V78M20 132V94" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M20 78V94" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M17.5 73L20 78L22.5 73M17.5 99L20 94L22.5 99" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20 132H38" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <text x="30" y="127" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">D</text>
+
+  <!-- Размер H (глубина глухого отверстия в боковину — выделен янтарным) -->
+  <path d="M66 94V138M94 114V138" stroke="#FBBF24" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M66 132H116" stroke="#FBBF24" stroke-width="1.5"/>
+  <path d="M71 129.5L66 132L71 134.5M89 129.5L94 132L89 134.5" stroke="#FBBF24" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="106" y="127" fill="#FDE68A" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">H</text>
+
+  <!-- Размер Y (смещение оси полкодержателя от нижней пласти полки) -->
+  <path d="M200 78H224M212 86H224" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M218 62V78M218 132V86" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M218 78V86" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <path d="M215.5 73L218 78L220.5 73M215.5 91L218 86L220.5 91" stroke="#38BDF8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M218 132H200" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.2"/>
+  <text x="209" y="127" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-style="italic" font-weight="600" text-anchor="middle">Y</text>
+</svg>

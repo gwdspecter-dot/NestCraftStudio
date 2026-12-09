@@ -117,6 +117,19 @@ HINGE_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
     "d3": (0.0, 100.0),
     "h3": (0.0, 200.0),
 }
+
+# Полкодержатель: порядок колонок согласован с конфирматом (D, H, Y; Y допускает отрицательные значения)
+SHELF_PIN_FORMULA_FIELDS: tuple[str, ...] = ("d", "h", "y")
+SHELF_PIN_FIELD_LABELS: dict[str, str] = {
+    "d": "D",
+    "h": "H",
+    "y": "Y",
+}
+SHELF_PIN_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
+    "d": (0.0, 100.0),
+    "h": (0.0, 200.0),
+    "y": (-100.0, 100.0),
+}
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _REL_PREFIXES = ("+=", "-=", "*=", "/=")
 

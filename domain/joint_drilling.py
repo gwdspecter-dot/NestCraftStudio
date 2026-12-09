@@ -266,6 +266,40 @@ def _avoid_grooves(panel, hole: tuple, max_passes: int = 3) -> tuple:
     return (lx, ly, lz, radius, depth, axis)
 
 
+def _shelf_up_vector(panel, exclude_axis: str = "") -> np.ndarray:
+    """Возвращает мировой единичный вектор вдоль толщины полки, ориентированный вверх (+Y)."""
+    dims = {
+        "X": float(getattr(panel, "width", 16.0)),
+        "Y": float(getattr(panel, "height", 16.0)),
+        "Z": float(getattr(panel, "depth", 16.0)),
+    }
+    t_axis = str(getattr(panel, "thickness_axis", "") or "").upper()
+    if t_axis not in dims or (exclude_axis and t_axis == exclude_axis):
+        others = [ax for ax in ("X", "Y", "Z") if ax != exclude_axis]
+        t_axis = min(others, key=lambda ax: dims[ax])
+    if t_axis == "X":
+        lv = (1.0, 0.0, 0.0)
+    elif t_axis == "Y":
+        lv = (0.0, 1.0, 0.0)
+    else:
+        lv = (0.0, 0.0, 1.0)
+    if hasattr(panel, "rotate_vector") and getattr(panel, "has_rotation", lambda: False)():
+        vec = np.asarray(panel.rotate_vector(*lv), dtype=float)
+    else:
+        vec = np.asarray(lv, dtype=float)
+    norm = float(np.linalg.norm(vec))
+    if norm > 1e-9:
+        vec = vec / norm
+    if abs(vec[1]) > 0.25:
+        if vec[1] < 0.0:
+            vec = -vec
+    else:
+        dom = int(np.argmax(np.abs(vec)))
+        if vec[dom] < 0.0:
+            vec = -vec
+    return vec
+
+
 def make_joint_holes(
     joint: Joint,
     world_pt,
@@ -280,12 +314,14 @@ def make_joint_holes(
     edge_diameter: float | None = None,
     edge_depth: float | None = None,
     butt_edge_depth: float | None = None,
+    shelf_pin_offset_y: float | None = None,
 ):
     """
     Парные отверстия от плоскости стыка внутрь каждой панели.
 
     Правила сверления:
-    - явные параметры конструктора (face_diameter / face_depth / edge_diameter / edge_depth / butt_edge_depth), если переданы;
+    - явные параметры конструктора (face_diameter / face_depth / edge_diameter / edge_depth / butt_edge_depth / shelf_pin_offset_y), если переданы;
+    - для полкодержателя (``shelf_pin_offset_y is not None``) на Т-стыке сверлится только глухое отверстие в пласть боковины со смещением ``Y`` от нижней пласти полки (+ вниз, - вверх);
     - для стыка торец-в-торец (обе панели сверлятся в торец) при заданном ``butt_edge_depth`` применяется глубина ``0,5 H``;
     - объект Fastener из каталога (или fastener_id);
     - diameter/depth — fallback, если каталог недоступен.
@@ -303,8 +339,19 @@ def make_joint_holes(
     pa, pb = joint.panel_a, joint.panel_b
     loc_a0 = _panel_local_drill_axis(pa, drill_dir, axis)
     loc_b0 = _panel_local_drill_axis(pb, drill_dir, axis)
-    is_butt_joint = (not is_face_drilling(pa, loc_a0)) and (not is_face_drilling(pb, loc_b0))
+    face_a0 = is_face_drilling(pa, loc_a0)
+    face_b0 = is_face_drilling(pb, loc_b0)
+    is_butt_joint = (not face_a0) and (not face_b0)
+    is_t_joint = (face_a0 and not face_b0) or (face_b0 and not face_a0)
     eff_edge_depth = butt_edge_depth if (is_butt_joint and butt_edge_depth is not None) else edge_depth
+
+    is_shelf_pin_mode = shelf_pin_offset_y is not None and is_t_joint
+    if is_shelf_pin_mode:
+        shelf_panel = pb if (face_a0 and not face_b0) else pa
+        shelf_axis = loc_b0 if (face_a0 and not face_b0) else loc_a0
+        shelf_up = _shelf_up_vector(shelf_panel, exclude_axis=shelf_axis)
+        shelf_t = _panel_thickness(shelf_panel)
+        pt = pt - (0.5 * shelf_t + float(shelf_pin_offset_y)) * shelf_up
 
     def build_raw(panel, world):
         if hasattr(panel, "world_to_local") and getattr(panel, "has_rotation", lambda: False)():
@@ -315,6 +362,9 @@ def make_joint_holes(
             lz = float(world[2] - panel.z)
         loc_axis = _panel_local_drill_axis(panel, drill_dir, axis)
         is_face = is_face_drilling(panel, loc_axis)
+        # Полкодержатель сверлит только глухое отверстие в пласть боковины (торец полки не сверлится)
+        if is_shelf_pin_mode and not is_face:
+            return None
         # Явный 0 в параметрах конструктора отключает соответствующее отверстие (например D=0, H=0 для VB20)
         if is_face:
             if (face_diameter is not None and float(face_diameter) <= 1e-6) or (
@@ -530,6 +580,7 @@ def build_fastener_preview_cylinders(
     cam_diameter: float | None = None,
     cam_depth: float | None = None,
     cam_offset_x: float | None = None,
+    shelf_pin_offset_y: float | None = None,
     hinge_params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Строит точный набор 3D-цилиндров (мировые координаты) для превью крепежа на стыке.
@@ -539,6 +590,8 @@ def build_fastener_preview_cylinders(
     - для эксцентриковой стяжки: шпилька ØD1×H1 в пласть, шток ØD×H в торец и чашка ØD2×H2 на X;
     - для VB20 (D=0, H=0): только шпилька ØD1×H1 и чашка ØD2×H2 без торцевого штока;
     - для шканта: ØD×H1 в пласть и ØD×H2 в торец (или по 0,5 H в стыке торец-торец);
+    - для полкодержателя: глухое отверстие ØD×H в пласть боковины со смещением Y от низа полки,
+      центральный буртик и опорный штифт под полкой;
     - для мебельной петли (90° и 180°): чашка ØD×H, винты ØD1×H1 и ответная планка ØD2×H2 / ØD3×H3.
     """
     if joint is None or world_pt is None:
@@ -556,14 +609,81 @@ def build_fastener_preview_cylinders(
         edge_diameter=edge_diameter,
         edge_depth=edge_depth,
         butt_edge_depth=butt_edge_depth,
+        shelf_pin_offset_y=shelf_pin_offset_y,
     )
     out: list[dict[str, Any]] = []
+    face_cyl: dict[str, Any] | None = None
+    shelf_panel = None
     if ha is not None:
         part_a = "face" if is_face_drilling(joint.panel_a, str(ha[5])) else "edge"
-        out.append(_hole_local_to_world_cylinder(joint.panel_a, ha, part_a))
+        cyl_a = _hole_local_to_world_cylinder(joint.panel_a, ha, part_a)
+        out.append(cyl_a)
+        if part_a == "face":
+            face_cyl = cyl_a
+            shelf_panel = joint.panel_b
     if hb is not None:
         part_b = "face" if is_face_drilling(joint.panel_b, str(hb[5])) else "edge"
-        out.append(_hole_local_to_world_cylinder(joint.panel_b, hb, part_b))
+        cyl_b = _hole_local_to_world_cylinder(joint.panel_b, hb, part_b)
+        out.append(cyl_b)
+        if part_b == "face":
+            face_cyl = cyl_b
+            shelf_panel = joint.panel_a
+
+    # Выступающий буртик и опорный штифт полкодержателя под полкой для наглядного 3D-превью
+    if shelf_pin_offset_y is not None and face_cyl is not None and shelf_panel is not None:
+        p0 = np.asarray(face_cyl["start"], dtype=float)
+        ax_vec = np.asarray(face_cyl["axis_vec"], dtype=float)
+        p1 = p0 + float(face_cyl["length"]) * ax_vec
+        mid = 0.5 * (p0 + p1)
+        if hasattr(shelf_panel, "local_to_world") and getattr(shelf_panel, "has_rotation", lambda: False)():
+            sh_c = np.asarray(
+                shelf_panel.local_to_world(
+                    shelf_panel.width * 0.5,
+                    shelf_panel.height * 0.5,
+                    shelf_panel.depth * 0.5,
+                ),
+                dtype=float,
+            )
+        else:
+            sh_c = np.array(
+                [
+                    float(getattr(shelf_panel, "x", 0.0)) + float(getattr(shelf_panel, "width", 0.0)) * 0.5,
+                    float(getattr(shelf_panel, "y", 0.0)) + float(getattr(shelf_panel, "height", 0.0)) * 0.5,
+                    float(getattr(shelf_panel, "z", 0.0)) + float(getattr(shelf_panel, "depth", 0.0)) * 0.5,
+                ],
+                dtype=float,
+            )
+        toward_pos = float(np.dot(sh_c - mid, ax_vec)) >= 0.0
+        face_pt = p1 if toward_pos else p0
+        out_dir = ax_vec if toward_pos else -ax_vec
+        pin_r = float(face_cyl["radius"])
+        collar_len = max(1.2, min(2.4, pin_r * 0.7))
+        collar_r = pin_r * 1.38
+        support_len = max(6.0, min(10.0, pin_r * 3.2))
+        out.append(
+            {
+                "part": "collar",
+                "start": face_pt,
+                "axis_vec": out_dir,
+                "u_vec": face_cyl["u_vec"],
+                "v_vec": face_cyl["v_vec"],
+                "radius": collar_r,
+                "length": collar_len,
+                "axis": face_cyl["axis"],
+            }
+        )
+        out.append(
+            {
+                "part": "pin_support",
+                "start": face_pt + collar_len * out_dir,
+                "axis_vec": out_dir,
+                "u_vec": face_cyl["u_vec"],
+                "v_vec": face_cyl["v_vec"],
+                "radius": pin_r,
+                "length": support_len,
+                "axis": face_cyl["axis"],
+            }
+        )
 
     if (
         cam_diameter is not None

@@ -492,6 +492,7 @@ def test_fastener_constructor_dialog_hinge_tab_gui(monkeypatch, tmp_path: Path) 
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication
     import domain.fastener_constructor as fc
+    import domain.fastener_shelf_pin as fsp
     from ui.fastener_constructor_dialog import FastenerConstructorDialog
     from ui.theme import DARK, LIGHT, apply_theme
 
@@ -499,10 +500,12 @@ def test_fastener_constructor_dialog_hinge_tab_gui(monkeypatch, tmp_path: Path) 
     monkeypatch.setattr(fc, "_eccentric_storage_file", lambda custom_path=None: tmp_path / "eccentric.json")
     monkeypatch.setattr(fc, "_dowel_storage_file", lambda custom_path=None: tmp_path / "dowel.json")
     monkeypatch.setattr(fc, "_hinge_storage_file", lambda custom_path=None: tmp_path / "hinge.json")
+    monkeypatch.setattr(fsp, "_shelf_pin_storage_file", lambda custom_path=None: tmp_path / "shelf_pin.json")
     monkeypatch.setattr(fc, "_SESSION_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_ECCENTRIC_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_DOWEL_ROWS", None)
     monkeypatch.setattr(fc, "_SESSION_HINGE_ROWS", None)
+    monkeypatch.setattr(fsp, "_SESSION_SHELF_PIN_ROWS", None)
 
     app = QApplication.instance() or QApplication([])
     assert app is not None

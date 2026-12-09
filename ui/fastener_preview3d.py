@@ -23,6 +23,7 @@ from domain.fastener_constructor import (
     DowelParams,
     EccentricParams,
     HingeParams,
+    ShelfPinParams,
 )
 from ui.theme import current_theme
 
@@ -32,6 +33,7 @@ _SCHEME_FILES_BY_TYPE: dict[str, tuple[str, ...]] = {
     "confirmat": ("group.svg", "group2.svg"),
     "minifix": ("minifix_scheme1.svg", "minifix_scheme2.svg"),
     "dowel": ("dowel_scheme1.svg", "dowel_scheme2.svg"),
+    "shelf_pin": ("shelf_pin_scheme1.svg",),
 }
 
 
@@ -50,7 +52,7 @@ class ConfirmatPreview3D(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip("ЛКМ — вращать · колесо — масштаб · двойной клик — сброс")
 
-        self._params: ConfirmatParams | EccentricParams | DowelParams | HingeParams = ConfirmatParams()
+        self._params: ConfirmatParams | EccentricParams | DowelParams | HingeParams | ShelfPinParams = ConfirmatParams()
         self._panel_thickness = 16.0
         self._hinge_preview_mode: str = "90"
         # Камера: углы в градусах, zoom
@@ -63,7 +65,7 @@ class ConfirmatPreview3D(QWidget):
 
     def set_params(
         self,
-        p: ConfirmatParams | EccentricParams | DowelParams | HingeParams,
+        p: ConfirmatParams | EccentricParams | DowelParams | HingeParams | ShelfPinParams,
         *,
         panel_thickness: float | None = None,
     ) -> None:
@@ -640,6 +642,43 @@ class ConfirmatPreview3D(QWidget):
             if h_tot > 0.05:
                 parts_info_d.append(f"торец-торец 0,5 H={0.5 * h_tot:g} мм")
             label_line2 = " · ".join(parts_info_d)
+        elif isinstance(pr, ShelfPinParams):
+            # ── 3D-геометрия полкодержателя (боковина + полка с зазором + штифт с буртиком) ─
+            d_dia = max(float(pr.d), 0.0)
+            h_dep = max(float(pr.h), 0.0)
+            y_off = float(pr.y)
+            has_pin = d_dia > 0.05 and h_dep > 0.05
+
+            gap_mm = 1.5
+            stand_h = max(84.0, t * 4.5, abs(y_off) * 2.0 + 48.0)
+            stand_w = max(36.0, d_dia * 4.0)
+            shelf_len = 54.0
+
+            panel_a = (-t, -stand_h * 0.5, -stand_w * 0.5, t, stand_h, stand_w)
+            panel_b = (gap_mm, -t * 0.5, -stand_w * 0.5, shelf_len, t, stand_w)
+            add_box(*panel_a, self._panel, self._panel_edge)
+            add_box(*panel_b, self._panel, self._panel_edge)
+
+            # Ось полкодержателя на расстоянии Y вниз от нижней пласти полки (y = -t/2 - Y)
+            y_axis = -t * 0.5 - y_off
+            h_vis = min(h_dep, t) if has_pin else 0.0
+            if has_pin:
+                add_cylinder(-h_vis, y_axis, 0.0, h_vis, d_dia * 0.5, hole_fill, hole_edge)
+                add_cylinder(-h_vis, y_axis, 0.0, h_vis, d_dia * 0.46, self._screw, self._screw_edge)
+                collar_len = max(1.2, min(2.2, gap_mm))
+                collar_r = max(d_dia * 0.66, d_dia * 0.5 + 0.8)
+                support_len = max(6.0, min(10.0, d_dia * 1.6))
+                add_cylinder(0.0, y_axis, 0.0, collar_len, collar_r, self._screw, self._screw_edge)
+                add_cylinder(
+                    collar_len, y_axis, 0.0, support_len, d_dia * 0.46, self._screw, self._screw_edge
+                )
+
+            label_line1 = f"D={pr.d:g} · H={pr.h:g} · Y={pr.y:g} мм"
+            label_line2 = (
+                f"Плита t={t:g} мм · глубина в боковину {h_vis:g} мм"
+                if has_pin
+                else f"Плита t={t:g} мм · отверстие отключено"
+            )
         else:
             d1 = max(float(pr.d1), 0.0)      # Ø пласть (сквозное; 0 = отключено)
             d2 = max(float(pr.d2), 0.0)      # Ø торец (глухое; 0 = отключено)

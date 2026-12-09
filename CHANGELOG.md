@@ -4,6 +4,31 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.0.26] - 2026-12-08
+
+### Added
+- **Полкодержатель в Конструкторе параметрической фурнитуры, схемах стыков и 3D-присадке** (`domain/fastener_shelf_pin.py`, `domain/fastener_formulas.py`, `domain/fastener_params.py`, `domain/fastener_constructor.py`, `domain/joint_schemes_models.py`, `domain/joint_schemes_eval.py`, `domain/joint_drilling.py`, `domain/joint_records.py`, `domain/joint.py`, `ui/fastener_constructor_dialog.py`, `ui/fastener_constructor_table.py`, `ui/fastener_preview3d.py`, `ui/joint_schemes_pickers.py`, `ui/viewport_core/fastener_placement.py`, `ui/viewport_core/mouse_press_move.py`, `ui/icons/fasteners/shelf_pin_scheme1.svg`, `tests/test_shelf_pin_constructor.py`):
+  - вместо заглушки в Конструкторе фурнитуры активирована вкладка **«Полкодержатель»** с таблицей параметров (`№`, `Наименование`, `D`, `H`, `Y`), встроенными пресетами `Стеклодержатель` (`D=2, H=2, Y=-3`) и `Полкодержатель для деревянных полок, оцинкованный` (`D=5, H=8, Y=2.5`), поддержкой формул (`fx` с переменной толщины плиты `t`), отрицательного/нулевого смещения `Y`, инженерными предупреждениями и сохранением в `fastener_constructor_shelf_pin_rows.json`;
+  - отрисована CAD-схема стандартного цилиндрического полкодержателя с центральным буртиком (`shelf_pin_scheme1.svg`) с перекраской под светлую и тёмную тему (`ui/theme.py`) и добавлен 3D-предпросмотр в Конструкторе;
+  - реализована 3D-присадка и 3D-превью полкодержателя (глухое отверстие `ØD×H` только в пласть боковины со смещением оси `Y` от нижней пласти полки, без сверления полки, с поддержкой зазора, схем стыков и перетаскивания в 3D-вьюпорте).
+
+### Changed
+- **Переход на строгую 6-слойную DAG-архитектуру и удаление `core/`** (`models/`, `cad/`, `domain/`, `infra/`, `app/`, `ui/`, `tests/test_architecture.py`, `PROJECT_MAP.MD`):
+  - исторический пакет `core/` полностью расформирован и запрещён к повторному созданию; все модули распределены по 6 слоям (`models` → `cad` → `domain` → `infra` → `app` → `ui`) без обратных и циклических импортов;
+  - введены порты инверсии зависимостей (`models/hooks.py`, `domain/ports.py`, `domain/relations.py`), отделяющие чистые структуры данных и предметную логику от I/O, БД и Qt/OpenGL.
+- **Декомпозиция крупных модулей под лимит 900 строк** (`cad/`, `domain/`, `infra/`, `app/`, `ui/viewport_core/`, `ui/main_window_core/`, `ui/panels/`):
+  - `ui/viewport.py` разделён на фасад и 15 специализированных миксинов и шейдеров в `ui/viewport_core/`;
+  - `ui/main_window.py` разделён на фасад и 7 функциональных миксинов в `ui/main_window_core/`;
+  - крупные модули стыков, ассоциаций, конструктора фурнитуры, планировщика помещения, сериализации проектов и стека Undo разбиты на сфокусированные подмодули с обнулением всех легаси-исключений в `tests/test_architecture.py`;
+  - добавлена компактная архитектурная карта проекта `PROJECT_MAP.MD`.
+- **Единая точка композиции сервисов `AppContext`** (`app/context.py`, `main.py`, `app/scene_controller.py`, `ui/main_window.py`, `ui/viewport.py`, `ui/panels/properties_panel.py`, `ui/catalog_browser.py`, `tests/test_stage6_app_context.py`):
+  - жизненный цикл `CatalogService`, `GeometryService`, `SceneController` и `BackgroundTaskManager` объединен в `AppContext` (`create_default`, `create_isolated`, `shutdown`) с передачей через зависимости в UI;
+  - `APP_VERSION` → **0.0.26** (формат проекта `.ncs` / `.b3d` без изменений — **0.0.13**).
+
+### Fixed
+- Исправлено автоматическое переоткрытие `CatalogService.instance()` при закрытом соединении и восстановление глобального состояния в тестах `AppContext`.
+- Очищены дублирующие локальные импорты в `ui/main_window_core/tools_catalog.py` и `ui/panels/properties_panel.py`.
+
 ## [0.0.25] - 2026-12-04
 
 ### Added
