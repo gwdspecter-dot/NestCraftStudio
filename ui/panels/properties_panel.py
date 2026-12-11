@@ -26,6 +26,7 @@ from models.panel import (
 )
 from ui.icon_utils import render_svg_icon
 from ui.panels.assoc_panel import AssocPanelWidget
+from ui.panels.panel_placement_panel import PanelPlacementPanelWidget
 from ui.theme import current_theme
 from ui.panels.properties_joint_views import PropertiesJointViewsMixin, _fmt_joint_num
 
@@ -73,17 +74,22 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self.assoc_panel = AssocPanelWidget(self)
         self.assoc_panel.title_changed.connect(self._on_embedded_title_changed)
 
+        self.panel_placement_panel = PanelPlacementPanelWidget(self, context=context)
+
         self._stack.addWidget(self.table)
         self._stack.addWidget(self.assoc_panel)
+        self._stack.addWidget(self.panel_placement_panel)
 
         self.setWidget(self._stack)
         self.show_object_properties(None)
 
     def active_mode(self) -> str:
-        """Текущий режим панели свойств: ``properties`` | ``single_fastener`` | ``joint_fastener`` | ``joints`` | ``assoc``."""
+        """Текущий режим панели свойств: ``properties`` | ``single_fastener`` | ``joint_fastener`` | ``joints`` | ``assoc`` | ``panel_placement``."""
         cur = self._stack.currentWidget()
         if cur is self.assoc_panel:
             return "assoc"
+        if cur is self.panel_placement_panel:
+            return "panel_placement"
         if self._single_fastener_target is not None:
             return "single_fastener"
         if self._joint_fastener_target is not None:
@@ -98,9 +104,25 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             return self._joint_target
         return None, ""
 
+    def show_panel_placement(self, config, *, reload_materials: bool = True) -> None:
+        """Показывает встроенную панель параметров постановки панели без модального окна."""
+        self._room_target = None
+        self._room_ws_ref = None
+        self._single_fastener_target = None
+        self._joint_target = None
+        self._joint_fastener_target = None
+        self._joint_record_ref = None
+        self.panel_placement_panel.load_config(config, reload_materials=reload_materials)
+        self._stack.setCurrentWidget(self.panel_placement_panel)
+        self.setWindowTitle("Свойства — Постановка панели")
+        if self.isVisible():
+            self.raise_()
+
     def refresh_theme(self) -> None:
         if hasattr(self.assoc_panel, "refresh_theme"):
             self.assoc_panel.refresh_theme()
+        if hasattr(self.panel_placement_panel, "refresh_theme"):
+            self.panel_placement_panel.refresh_theme()
         if self._joint_target is not None:
             blk, juid = self._joint_target
             self.show_joint_properties(blk, juid, self._joint_blocks_ref)

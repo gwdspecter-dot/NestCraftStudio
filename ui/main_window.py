@@ -121,6 +121,15 @@ class MainWindow(
         self.properties_dock.assoc_panel.assoc_deleted.connect(self._on_assoc_deleted)
         self.properties_dock.assoc_panel.add_assoc_requested.connect(self.add_assoc_ref_dialog)
         self.properties_dock.assoc_panel.edit_assoc_requested.connect(self._on_assoc_edit_dialog)
+        self.properties_dock.panel_placement_panel.config_changed.connect(
+            self._on_panel_placement_config_changed
+        )
+        self.properties_dock.panel_placement_panel.manual_dialog_requested.connect(
+            self._on_panel_placement_manual_requested
+        )
+        self.properties_dock.panel_placement_panel.finish_requested.connect(
+            self._on_panel_placement_finish_requested
+        )
 
         self.browser_dock.template_double_clicked.connect(self.add_cabinet_from_template)
         self.analysis_dock.run_analysis_requested.connect(self.run_collision_analysis)

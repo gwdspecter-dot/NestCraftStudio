@@ -346,7 +346,7 @@ def make_joint_holes(
     eff_edge_depth = butt_edge_depth if (is_butt_joint and butt_edge_depth is not None) else edge_depth
 
     is_shelf_pin_mode = shelf_pin_offset_y is not None and is_t_joint
-    if is_shelf_pin_mode:
+    if shelf_pin_offset_y is not None and is_t_joint:
         shelf_panel = pb if (face_a0 and not face_b0) else pa
         shelf_axis = loc_b0 if (face_a0 and not face_b0) else loc_a0
         shelf_up = _shelf_up_vector(shelf_panel, exclude_axis=shelf_axis)

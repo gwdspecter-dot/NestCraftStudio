@@ -26,6 +26,8 @@ class ViewportMeasureMixin:
     def start_measure_mode(self):
         """Включает режим умной 3D-рулетки (точки, рёбра, грани в свету, отверстия, углы)."""
         self.stop_fastener_mode()
+        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
+            self.stop_panel_placement(quiet=True)
         self.measure_mode = True
         self.measure_pt1 = None
         self.measure_pt2 = None

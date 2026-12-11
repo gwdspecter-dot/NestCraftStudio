@@ -57,6 +57,8 @@ class ViewportDragPasteMixin:
 
         self.stop_measure_mode()
         self.stop_fastener_mode()
+        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
+            self.stop_panel_placement(quiet=True)
         self.setMouseTracking(True)
 
         self.drag_mode = True
@@ -97,6 +99,8 @@ class ViewportDragPasteMixin:
     def copy_selection(self) -> None:
         """Ctrl+C: снимок выделения → ждём клик точки привязки."""
         self.cancel_drag_mode(quiet=True)
+        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
+            self.stop_panel_placement(quiet=True)
         if (
             getattr(self, "fastener_mode", False)
             or getattr(self, "fastener_pick_stage", 0) != 0
@@ -137,6 +141,8 @@ class ViewportDragPasteMixin:
             self.fastener_message.emit("Сначала кликните точку привязки на оригинале")
             return
         self.cancel_drag_mode(quiet=True)
+        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
+            self.stop_panel_placement(quiet=True)
         self.paste_mode = True
         self.clipboard_await_anchor = False
         self.setMouseTracking(True)

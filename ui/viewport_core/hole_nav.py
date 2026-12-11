@@ -246,6 +246,7 @@ class ViewportHoleNavMixin:
             or self.resize_mode
             or self.paste_mode
             or self.clipboard_await_anchor
+            or self.panel_place_mode
         )
 
     def _find_draggable_joint_fastener(self, hit: HoleHit | None):
