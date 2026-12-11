@@ -73,6 +73,7 @@ class ViewportMousePressMoveMixin:
                 and self.fastener_pick_stage == 0
                 and not self.measure_mode
                 and not self.paste_mode
+                and not self.panel_place_mode
             ):
                 picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
                 if picked is not None:
@@ -211,7 +212,7 @@ class ViewportMousePressMoveMixin:
                         self.update()
                         return
 
-            if self.is_ortho and not self.drag_mode and self.fastener_pick_stage == 0:
+            if self.is_ortho and not self.drag_mode and not self.panel_place_mode and self.fastener_pick_stage == 0:
                 self.selecting_rect = QRect(event.pos(), event.pos())
 
     def mouseMoveEvent(self, event):
@@ -348,6 +349,7 @@ class ViewportMousePressMoveMixin:
             and not self.fastener_mode
             and self.fastener_pick_stage == 0
             and not self.measure_mode
+            and not self.panel_place_mode
         ):
             picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
             if picked is not None:
@@ -377,6 +379,13 @@ class ViewportMousePressMoveMixin:
         # Hover 3D-отверстий (для подсветки группы стыка/ассоциации и навигации)
         if not event.buttons():
             self._update_hole_hover(event.pos().x(), event.pos().y())
+
+        if self.panel_place_mode:
+            self.ctrl_held = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            if not (event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton)):
+                self._handle_panel_place_move(event.pos().x(), event.pos().y())
+                self.last_mouse_pos = event.pos()
+                return
 
         if self.paste_mode and self.clipboard is not None and self.clipboard.anchor is not None:
             raw, desc = self._find_target_snap_point(event.pos().x(), event.pos().y())
@@ -544,7 +553,13 @@ class ViewportMousePressMoveMixin:
         if not is_in_viewcube_region(float(mx), float(my), layout):
             if self._viewcube_hover is not None:
                 self._viewcube_hover = None
-                if not (self.drag_mode or self.fastener_mode or self.measure_mode or self.resize_mode):
+                if not (
+                    self.drag_mode
+                    or self.fastener_mode
+                    or self.measure_mode
+                    or self.resize_mode
+                    or self.panel_place_mode
+                ):
                     try:
                         self.unsetCursor()
                     except Exception as exc:
@@ -555,7 +570,13 @@ class ViewportMousePressMoveMixin:
         hit = hit_test(float(mx), float(my), drawable, layout)
         if hit != self._viewcube_hover:
             self._viewcube_hover = hit
-            if not (self.drag_mode or self.fastener_mode or self.measure_mode or self.resize_mode):
+            if not (
+                self.drag_mode
+                or self.fastener_mode
+                or self.measure_mode
+                or self.resize_mode
+                or self.panel_place_mode
+            ):
                 try:
                     if hit is not None:
                         self.setCursor(Qt.CursorShape.PointingHandCursor)

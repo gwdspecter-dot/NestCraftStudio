@@ -207,6 +207,55 @@ class MainWindowMenusToolbarsMixin:
 
         tools_menu.addSeparator()
 
+        # Общие QAction для меню «Инструменты» и левой панели построения (интерактивная постановка)
+        self.act_panel_vert = QAction(
+            QIcon(str(_ICONS_DIR / "vertical_panel.svg")), "Вертикальная панель", self
+        )
+        self.act_panel_vert.setCheckable(True)
+        self.act_panel_vert.setToolTip(
+            "Интерактивная постановка вертикальной панели во вьюпорте (2 точки / Штамп, Space — толщина)"
+        )
+        self.act_panel_vert.triggered.connect(
+            lambda _checked=False: self.start_panel_placement_tool("vertical")
+        )
+        tools_menu.addAction(self.act_panel_vert)
+
+        self.act_panel_hor = QAction(
+            QIcon(str(_ICONS_DIR / "horizontal_panel.svg")), "Горизонтальная панель", self
+        )
+        self.act_panel_hor.setCheckable(True)
+        self.act_panel_hor.setToolTip(
+            "Интерактивная постановка горизонтальной панели во вьюпорте (2 точки / Штамп, Space — толщина)"
+        )
+        self.act_panel_hor.triggered.connect(
+            lambda _checked=False: self.start_panel_placement_tool("horizontal")
+        )
+        tools_menu.addAction(self.act_panel_hor)
+
+        self.act_panel_front = QAction(
+            QIcon(str(_ICONS_DIR / "frontal_panel.svg")), "Фронтальная панель", self
+        )
+        self.act_panel_front.setCheckable(True)
+        self.act_panel_front.setToolTip(
+            "Интерактивная постановка фронтальной панели во вьюпорте (2 точки / Штамп, Space — толщина)"
+        )
+        self.act_panel_front.triggered.connect(
+            lambda _checked=False: self.start_panel_placement_tool("frontal")
+        )
+        tools_menu.addAction(self.act_panel_front)
+
+        manual_panel_menu = tools_menu.addMenu("Панель по координатам…")
+        for label, ptype in (
+            ("Вертикальная панель…", "vertical"),
+            ("Горизонтальная панель…", "horizontal"),
+            ("Фронтальная панель…", "frontal"),
+        ):
+            act_m = QAction(label, self)
+            act_m.triggered.connect(lambda _checked=False, pt=ptype: self.add_new_panel(pt))
+            manual_panel_menu.addAction(act_m)
+
+        tools_menu.addSeparator()
+
         # Один QAction на меню и левую панель: два действия с одним шорткатом Qt считает неоднозначными
         self.act_hole = QAction(QIcon(str(_ICONS_DIR / "tool_fastener.svg")), "Крепёж по стыку (Ctrl+H)", self)
         self.act_hole.setShortcut(QKeySequence("Ctrl+H"))
@@ -489,23 +538,9 @@ class MainWindowMenusToolbarsMixin:
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, left_tb)
         self._editor_toolbars.append(left_tb)
 
-        icon_vert = QIcon(str(_ICONS_DIR / "vertical_panel.svg"))
-        act_vert = QAction(icon_vert, "Вертикальная панель", self)
-        act_vert.setToolTip("Добавить вертикальную панель")
-        act_vert.triggered.connect(lambda: self.add_new_panel("vertical"))
-        left_tb.addAction(act_vert)
-
-        icon_hor = QIcon(str(_ICONS_DIR / "horizontal_panel.svg"))
-        act_hor = QAction(icon_hor, "Горизонтальная панель", self)
-        act_hor.setToolTip("Добавить горизонтальную панель")
-        act_hor.triggered.connect(lambda: self.add_new_panel("horizontal"))
-        left_tb.addAction(act_hor)
-
-        icon_front = QIcon(str(_ICONS_DIR / "frontal_panel.svg"))
-        act_front = QAction(icon_front, "Фронтальная панель", self)
-        act_front.setToolTip("Добавить фронтальную панель")
-        act_front.triggered.connect(lambda: self.add_new_panel("frontal"))
-        left_tb.addAction(act_front)
+        left_tb.addAction(self.act_panel_vert)
+        left_tb.addAction(self.act_panel_hor)
+        left_tb.addAction(self.act_panel_front)
 
         left_tb.addSeparator()
         left_tb.addAction(self.act_hole)  # общий QAction, создан в _create_menu_bar

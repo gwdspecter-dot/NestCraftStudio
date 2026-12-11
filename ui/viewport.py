@@ -28,6 +28,9 @@ from domain.dimension import DimensionAngle, DimensionLine, MeasureTarget
 from domain.hole_nav import HoleHit
 from domain.joint import SINGLE_FASTENER_PRESET_ID
 from domain.joint_schemes import JointScheme, SchemeFastenerPlacement
+from domain.panel_niche import NichePlacementResult
+from domain.panel_placement import PanelBox, PanelPlacementConfig
+from domain.panel_placement_input import PlacementInputSpec
 from infra.logging_setup import get_logger
 from models.bounding_frame import BoundingFrame
 from models.panel import Block, Panel, ParametricCabinet, bind_scene_blocks
@@ -45,6 +48,7 @@ from ui.viewport_core import (
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
     ViewportResizeHandlesMixin,
+    ViewportPanelPlacementMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -78,6 +82,7 @@ class Viewport3D(
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
     ViewportResizeHandlesMixin,
+    ViewportPanelPlacementMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -93,6 +98,8 @@ class Viewport3D(
     joint_delete_requested = pyqtSignal(object, str)  # (block, joint_uid)
     room_object_selected = pyqtSignal(str, str)  # (kind, uid)
     room_product_edit_requested = pyqtSignal(str)  # product_uid
+    panel_placement_committed = pyqtSignal(object, object)  # (PanelBox, PanelPlacementConfig)
+    panel_placement_state_changed = pyqtSignal(bool, object)  # (active, PanelPlacementConfig | None)
 
 
     def __init__(self, title="Модель", *, context: AppContext | None = None):
@@ -256,6 +263,21 @@ class Viewport3D(
         self.resize_hover_face: tuple[int, int] | None = None
         self.resize_face_snap_desc: str = ""
         self.resize_handle_px = 9.0
+
+        # Интерактивная постановка панелей (по 2 точкам, в проём и режим «Штамп»)
+        self.panel_place_mode: bool = False
+        self.panel_place_stage: int = 0
+        self.panel_place_config: PanelPlacementConfig | None = None
+        self.panel_place_p1: np.ndarray | None = None
+        self.panel_place_p1_desc: str = ""
+        self.panel_place_cursor: np.ndarray | None = None
+        self.panel_place_cursor_desc: str = ""
+        self.panel_place_preview_box: PanelBox | None = None
+        self.panel_place_niche_result: NichePlacementResult | None = None
+        self.panel_place_input_text: str = ""
+        self.panel_place_input_spec: PlacementInputSpec | None = None
+        self.panel_place_dim_step: int = 0
+        self.panel_place_locked_dim1: float | None = None
 
         # Core Profile ресурсы
         self._prog_solid = 0

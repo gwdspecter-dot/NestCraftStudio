@@ -26,8 +26,9 @@ class ViewportKeyboardEventsMixin:
         )
         has_dims = bool(self.dimensions) or self.measure_mode
         has_drag = self.drag_mode
+        has_place = bool(getattr(self, "panel_place_mode", False))
         has_snap = bool(getattr(self, "ctrl_held", False) and getattr(self, "measure_snap_info", None) is not None)
-        has_handles = bool(self.get_selected_panels()) and not self.drag_mode
+        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place
         # ViewCube всегда рисуем
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -38,6 +39,9 @@ class ViewportKeyboardEventsMixin:
 
         if has_drag:
             self._draw_drag_overlay(painter)
+
+        if has_place:
+            self._draw_panel_place_overlay(painter)
 
         if has_handles:
             self._draw_resize_handles(painter)
@@ -125,6 +129,9 @@ class ViewportKeyboardEventsMixin:
                 self.fastener_message.emit("Размер: отменено")
                 self.update()
                 return
+            if self.panel_place_mode:
+                self._handle_panel_place_escape()
+                return
             if self.paste_mode or self.clipboard_await_anchor:
                 self.cancel_paste_mode()
                 return
@@ -174,6 +181,9 @@ class ViewportKeyboardEventsMixin:
                     if was_scheme
                     else "Режим крепежа завершён"
                 )
+                return
+        if self.panel_place_mode:
+            if self._handle_panel_place_key(event):
                 return
         if event.key() == Qt.Key.Key_Backspace:
             if self.fastener_scheme is not None and (
@@ -334,7 +344,10 @@ class ViewportKeyboardEventsMixin:
         if event.key() == Qt.Key.Key_Control:
             self.ctrl_held = True
             if hasattr(self, "last_mouse_pos") and not self.last_mouse_pos.isNull():
-                self._update_measure_hover(self.last_mouse_pos.x(), self.last_mouse_pos.y(), ctrl_held=True)
+                if self.panel_place_mode:
+                    self._handle_panel_place_move(self.last_mouse_pos.x(), self.last_mouse_pos.y())
+                else:
+                    self._update_measure_hover(self.last_mouse_pos.x(), self.last_mouse_pos.y(), ctrl_held=True)
             self.update()
             return
 
@@ -344,7 +357,9 @@ class ViewportKeyboardEventsMixin:
         if event.key() == Qt.Key.Key_Control:
             self.ctrl_held = False
             if hasattr(self, "last_mouse_pos") and not self.last_mouse_pos.isNull():
-                if self.measure_mode:
+                if self.panel_place_mode:
+                    self._handle_panel_place_move(self.last_mouse_pos.x(), self.last_mouse_pos.y())
+                elif self.measure_mode:
                     self._update_measure_hover(self.last_mouse_pos.x(), self.last_mouse_pos.y(), ctrl_held=False)
                 else:
                     self.measure_snap_info = None

@@ -324,6 +324,8 @@ class MainWindowHomeProductMixin:
             ("joint_delete_requested", self._on_joint_deleted),
             ("room_object_selected", self._on_room_object_selected_from_vp),
             ("room_product_edit_requested", self._enter_room_product_edit),
+            ("panel_placement_committed", self._on_panel_placement_committed),
+            ("panel_placement_state_changed", self._on_panel_placement_state_changed),
         ):
             sig = getattr(vp, sig_name, None)
             if sig is None:
@@ -355,6 +357,13 @@ class MainWindowHomeProductMixin:
             self.act_face_snap.blockSignals(True)
             self.act_face_snap.setChecked(bool(getattr(vp, "face_snap_enabled", True)))
             self.act_face_snap.blockSignals(False)
+        if hasattr(self, "_sync_panel_placement_actions"):
+            p_active = bool(getattr(vp, "panel_place_mode", False))
+            p_cfg = getattr(vp, "panel_place_config", None)
+            self._sync_panel_placement_actions(
+                p_active,
+                p_cfg.panel_type if p_cfg is not None else None,
+            )
         self._sync_bounding_frame_action(vp)
         self._bind_undo_listener(vp)
         self._refresh_history_dock()
@@ -369,7 +378,10 @@ class MainWindowHomeProductMixin:
         self._refresh_history_dock()
         if vp:
             sel = vp.get_selected_panel()
-            if (
+            if getattr(vp, "panel_place_mode", False) and getattr(vp, "panel_place_config", None) is not None:
+                self.properties_dock.show_panel_placement(vp.panel_place_config, reload_materials=True)
+                self._update_coord_boxes(0.0, 0.0, 0.0)
+            elif (
                 getattr(vp, "workspace_mode", "product") == "room"
                 and getattr(vp, "room_workspace", None) is not None
                 and sel is None

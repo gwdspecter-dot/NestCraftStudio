@@ -12,6 +12,15 @@ from app.background_tasks import (
 )
 from app.undo import AddMultiplePanelsCommand, AddPanelCommand, ReplaceBlocksCommand
 from cad.room_geometry import check_room_issues
+from domain.panel_placement import (
+    DEFAULT_PANEL_NAMES,
+    PanelBox,
+    PanelPlacementConfig,
+    default_panel_name,
+    default_span_dims_from_bounding_frame,
+    format_panel_display_name,
+)
+from infra.catalog import CatalogService
 from infra.logging_setup import get_logger
 from infra.project_io import ProjectDataSnapshot, materialize_project_snapshot
 from models.panel import (
@@ -95,6 +104,224 @@ class MainWindowModelingTasksMixin:
             self.properties_dock.show_object_properties(p)
             self._update_coord_boxes(p.x, p.y, p.z)
             vp.update()
+
+    def _sync_panel_placement_actions(self, active: bool, panel_type: str | None = None) -> None:
+        """Синхронизирует состояние кнопок постановки панелей без повторного вызова слотов."""
+        mapping = (
+            ("act_panel_vert", "vertical"),
+            ("act_panel_hor", "horizontal"),
+            ("act_panel_front", "frontal"),
+        )
+        for attr, ptype in mapping:
+            act = getattr(self, attr, None)
+            if act is None:
+                continue
+            act.blockSignals(True)
+            act.setChecked(bool(active and panel_type == ptype))
+            act.blockSignals(False)
+
+    def _build_initial_placement_config(self, panel_type: str, vp) -> PanelPlacementConfig:
+        """Формирует стартовые настройки постановки с учётом текущего материала и габаритной рамки."""
+        prev_cfg = getattr(self, "_last_panel_placement_config", None)
+        mat_id = ""
+        mat_name = ""
+        thickness_mm = 16.0
+
+        try:
+            ctx = getattr(self, "app_context", None)
+            cat = ctx.catalog if (ctx is not None and getattr(ctx, "catalog", None) is not None) else CatalogService.instance()
+            mat = None
+            if isinstance(prev_cfg, PanelPlacementConfig) and prev_cfg.material_id:
+                mat = cat.get_material(prev_cfg.material_id)
+            if mat is None:
+                mat = cat.default_material()
+            if mat is not None:
+                mat_id = str(mat.id)
+                mat_name = str(mat.display_name)
+                if float(mat.thickness_mm) > 0:
+                    thickness_mm = float(mat.thickness_mm)
+        except Exception:
+            _log.exception("Не удалось прочитать материал каталога для постановки панели")
+
+        bf = getattr(vp, "bounding_frame", None)
+        d1, d2 = default_span_dims_from_bounding_frame(panel_type, bf, thickness_mm)
+
+        mode = prev_cfg.mode if isinstance(prev_cfg, PanelPlacementConfig) else "two_point"
+        side = prev_cfg.thickness_side if isinstance(prev_cfg, PanelPlacementConfig) else "positive"
+        anchor = prev_cfg.stamp_anchor if isinstance(prev_cfg, PanelPlacementConfig) else "min"
+        niche_clr = prev_cfg.niche_clearance_mm if isinstance(prev_cfg, PanelPlacementConfig) else 0.0
+        niche_front = prev_cfg.niche_front_inset_mm if isinstance(prev_cfg, PanelPlacementConfig) else 0.0
+        niche_back = prev_cfg.niche_back_inset_mm if isinstance(prev_cfg, PanelPlacementConfig) else 0.0
+        niche_z = prev_cfg.niche_z_align if isinstance(prev_cfg, PanelPlacementConfig) else "front"
+        niche_cnt = prev_cfg.niche_count if isinstance(prev_cfg, PanelPlacementConfig) else 1
+        groove = prev_cfg.has_groove if isinstance(prev_cfg, PanelPlacementConfig) else False
+        serial = prev_cfg.serial_mode if isinstance(prev_cfg, PanelPlacementConfig) else True
+        name = default_panel_name(panel_type)
+        if isinstance(prev_cfg, PanelPlacementConfig) and prev_cfg.name:
+            if prev_cfg.name not in DEFAULT_PANEL_NAMES.values():
+                name = prev_cfg.name
+
+        return PanelPlacementConfig(
+            panel_type=panel_type,
+            mode=mode,
+            name=name,
+            material_id=mat_id,
+            material_name=mat_name,
+            thickness_mm=thickness_mm,
+            thickness_side=side,
+            stamp_dim1_mm=d1,
+            stamp_dim2_mm=d2,
+            stamp_anchor=anchor,
+            niche_clearance_mm=niche_clr,
+            niche_front_inset_mm=niche_front,
+            niche_back_inset_mm=niche_back,
+            niche_z_align=niche_z,
+            niche_count=niche_cnt,
+            has_groove=groove,
+            serial_mode=serial,
+        )
+
+    def start_panel_placement_tool(self, panel_type: str) -> None:
+        """Включает (или выключает повторным кликом) интерактивную постановку панели во вьюпорте."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            self._sync_panel_placement_actions(False)
+            return
+
+        if (
+            getattr(vp, "panel_place_mode", False)
+            and getattr(vp, "panel_place_config", None) is not None
+            and vp.panel_place_config.panel_type == panel_type
+        ):
+            vp.stop_panel_placement()
+            return
+
+        cfg = self._build_initial_placement_config(panel_type, vp)
+        self._last_panel_placement_config = cfg.clone()
+        vp.start_panel_placement(cfg)
+        if hasattr(self, "properties_dock") and self.properties_dock is not None:
+            self.properties_dock.show()
+            self.properties_dock.show_panel_placement(cfg, reload_materials=True)
+
+    def _on_panel_placement_config_changed(self, config: PanelPlacementConfig) -> None:
+        """Передаёт изменения параметров из панели «Свойства» в активный инструмент вьюпорта."""
+        if not isinstance(config, PanelPlacementConfig):
+            return
+        self._last_panel_placement_config = config.clone()
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "panel_place_mode", False):
+            vp.update_panel_placement_config(config)
+            self._sync_panel_placement_actions(True, config.panel_type)
+
+    def _on_panel_placement_manual_requested(self, panel_type: str) -> None:
+        """Переключает пользователя из интерактивного режима в классический диалог координат."""
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "panel_place_mode", False):
+            vp.stop_panel_placement(quiet=True)
+        self.add_new_panel(panel_type)
+
+    def _on_panel_placement_finish_requested(self) -> None:
+        """Завершает режим интерактивной постановки по кнопке в панели «Свойства»."""
+        vp = self.workspace.current_viewport()
+        if vp is not None:
+            vp.stop_panel_placement()
+
+    def _on_panel_placement_state_changed(
+        self,
+        active: bool,
+        config: PanelPlacementConfig | None,
+    ) -> None:
+        """Синхронизирует тулбар и панель «Свойства» при входе/выходе и горячих клавишах Space/Tab."""
+        if active and isinstance(config, PanelPlacementConfig):
+            self._last_panel_placement_config = config.clone()
+            self._sync_panel_placement_actions(True, config.panel_type)
+            if hasattr(self, "properties_dock") and self.properties_dock is not None:
+                if self.properties_dock.active_mode() == "panel_placement":
+                    self.properties_dock.show_panel_placement(config, reload_materials=False)
+            return
+
+        self._sync_panel_placement_actions(False)
+        if hasattr(self, "properties_dock") and self.properties_dock is not None:
+            if self.properties_dock.active_mode() == "panel_placement":
+                vp = self.workspace.current_viewport()
+                sel = vp.get_selected_panel() if vp is not None else None
+                self.properties_dock.show_object_properties(sel)
+
+    def _on_panel_placement_committed(
+        self,
+        box_or_boxes: PanelBox | list[PanelBox] | tuple[PanelBox, ...],
+        config: PanelPlacementConfig,
+    ) -> None:
+        """Создаёт одну или серию панелей (равное деление проёма) за один шаг Undo."""
+        vp = self.workspace.current_viewport()
+        if vp is None:
+            return
+        if isinstance(box_or_boxes, PanelBox):
+            boxes = [box_or_boxes] if box_or_boxes.valid else []
+        elif isinstance(box_or_boxes, (list, tuple)):
+            boxes = [b for b in box_or_boxes if isinstance(b, PanelBox) and b.valid]
+        else:
+            return
+        if not boxes:
+            return
+
+        target_block = ensure_root_block(vp.blocks, name=self.project_name or "Изделие")
+        base_name = config.effective_base_name()
+        multi = len(boxes) > 1
+        created: list[Panel] = []
+        for idx, box in enumerate(boxes, start=1):
+            label_base = f"{base_name} {idx}" if multi else base_name
+            display_name = format_panel_display_name(label_base, box)
+            p = Panel(
+                display_name,
+                float(box.x),
+                float(box.y),
+                float(box.z),
+                float(box.width),
+                float(box.height),
+                float(box.depth),
+                "",
+                material_id=config.material_id or None,
+                thickness_axis=int(box.thickness_axis),
+                rebuild=False,
+            )
+            p.lock_thickness_to_material()
+            if config.has_groove:
+                groove_side = "right" if config.panel_type == "vertical" else "top"
+                p.add_back_groove(side=groove_side)
+            else:
+                p.rebuild_geometry()
+            created.append(p)
+
+        for b in vp.blocks:
+            for old_p in b.panels:
+                old_p.selected = False
+        for p in created:
+            p.selected = True
+        vp.selected_room_object = None
+
+        first = created[0]
+        if len(created) == 1:
+            vp.undo_stack.push(AddPanelCommand(vp.blocks, target_block, first, f"Построение: {first.name}"))
+            status = f"Создана панель «{first.name}» в ({first.x:.1f}, {first.y:.1f}, {first.z:.1f}) мм"
+        else:
+            vp.undo_stack.push(
+                AddMultiplePanelsCommand(
+                    vp.blocks,
+                    target_block,
+                    created,
+                    f"Деление проёма: {len(created)} × {base_name}",
+                )
+            )
+            status = f"Создано {len(created)} панелей «{base_name}» (равное деление проёма)"
+
+        self._refresh_structure()
+        self.structure_dock.highlight_object(first)
+        if not config.serial_mode:
+            self.properties_dock.show_object_properties(first)
+        self._update_coord_boxes(first.x, first.y, first.z)
+        self._show_status(status, 6000)
+        vp.update()
 
     @staticmethod
     def _next_copy_name(base_name: str, existing_names: set[str]) -> str:

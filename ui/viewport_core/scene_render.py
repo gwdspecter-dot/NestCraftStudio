@@ -213,6 +213,8 @@ class ViewportSceneRenderMixin:
             self._draw_paste_preview()
         if self.drag_mode:
             self._draw_drag_preview()
+        if self.panel_place_mode:
+            self._draw_panel_place_preview()
 
         glBindVertexArray(0)
         glUseProgram(0)
