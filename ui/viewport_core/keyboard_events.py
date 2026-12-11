@@ -219,6 +219,11 @@ class ViewportKeyboardEventsMixin:
         if event.key() == Qt.Key.Key_C and (event.modifiers() & Qt.KeyboardModifier.AltModifier):
             self.toggle_live_collision_mode()
             return
+        if event.key() == Qt.Key.Key_F and not (
+            event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+        ):
+            self.fit_view(animate=True)
+            return
         if event.key() == Qt.Key.Key_G:
             self.start_drag_mode()
             return

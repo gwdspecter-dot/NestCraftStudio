@@ -145,6 +145,15 @@ class MainWindowMenusToolbarsMixin:
             view_menu.addAction(a)
 
         view_menu.addSeparator()
+        self.act_fit_view = QAction("Показать всё / вписать выделение (F)", self)
+        self.act_fit_view.setShortcut(QKeySequence("F"))
+        self.act_fit_view.setToolTip(
+            "Вписать выделенные детали или всю сцену в экран с сохранением текущего ракурса (F / двойной клик СКМ)"
+        )
+        self.act_fit_view.triggered.connect(self._fit_current_view)
+        view_menu.addAction(self.act_fit_view)
+
+        view_menu.addSeparator()
         self.act_ghost_others = QAction(
             QIcon(str(_ICONS_DIR / "view_isolate.svg")), "Призраки окружения (Isolate)", self
         )

@@ -338,4 +338,39 @@ def test_draw_viewcube_has_no_hover_tooltip():
                 sys.modules[k] = prev
 
 
+def test_face_label_affine_transform_pins_corners_and_rejects_backfaces():
+    """Аффинная матрица подписи точно отображает локальный квадрат [-H, +H]² в 4 угла каждой видимой грани."""
+    from ui.viewcube import face_label_affine_transform
+
+    lay = layout_for_widget(800, 600)
+    h = 64.0
+    # Проверяем все 6 прямых видов и изометрию
+    for rx, ry in [(25.0, -35.0), (0.0, 0.0), (0.0, 180.0), (0.0, -90.0), (0.0, 90.0), (90.0, 0.0), (-90.0, 0.0)]:
+        drawable = build_drawable(rx, ry, lay)
+        for face in drawable["faces"]:
+            poly = face["poly"]
+            mat = face_label_affine_transform(poly, h)
+            if not face["visible"]:
+                assert mat is None, f"Backface {face['id']} at ({rx}, {ry}) should return None"
+                continue
+            assert mat is not None
+            m11, m12, m21, m22, dx, dy = mat
+
+            def _apply(lx: float, ly: float) -> tuple[float, float]:
+                return m11 * lx + m21 * ly + dx, m12 * lx + m22 * ly + dy
+
+            # Локальные углы BL(-H,+H), BR(+H,+H), TR(+H,-H), TL(-H,-H) должны точно совпасть с poly[0..3]
+            expected_local = [(-h, h), (h, h), (h, -h), (-h, -h)]
+            for (lx, ly), (px, py) in zip(expected_local, poly):
+                tx, ty = _apply(lx, ly)
+                assert abs(tx - px) < 1e-6
+                assert abs(ty - py) < 1e-6
+
+            # Центр (0, 0) совпадает с центром грани
+            cx, cy = _apply(0.0, 0.0)
+            assert abs(cx - face["center"][0]) < 1e-6
+            assert abs(cy - face["center"][1]) < 1e-6
+
+
+
 

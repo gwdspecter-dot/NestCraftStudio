@@ -50,6 +50,7 @@ from cad.room_geometry import (
     build_wall_mesh,
     compute_room_wall_alpha,
     is_wall_occluding_camera,
+    point_in_polygon_xz,
     product_world_corners_3d,
     room_display_style,
     transform_point_y,
@@ -623,6 +624,156 @@ class ViewportRoomRenderMixin:
                     best_hit = ("wall", wall.uid)
 
         return best_hit
+
+    def _raycast_room_surface_point(
+        self,
+        origin: np.ndarray,
+        ray_dir: np.ndarray,
+    ) -> tuple[float, np.ndarray] | None:
+        """Ближайшая 3D-точка пересечения луча с видимой поверхностью помещения (изделия, препятствия, стены, пол)."""
+        ws = self.room_workspace
+        if ws is None:
+            return None
+        rf = ws.room_frame
+        plane = self.current_section_plane()
+        best_t = float("inf")
+        best_pt: np.ndarray | None = None
+
+        def _consider(t_val: float | None) -> None:
+            nonlocal best_t, best_pt
+            if t_val is None or t_val <= 1e-6 or t_val >= best_t:
+                return
+            pt = origin + t_val * ray_dir
+            if plane is not None and not math3d.point_passes_clip_plane(
+                float(pt[0]), float(pt[1]), float(pt[2]), plane
+            ):
+                return
+            best_t = float(t_val)
+            best_pt = pt
+
+        dx, dy, dz = float(ray_dir[0]), float(ray_dir[1]), float(ray_dir[2])
+
+        if rf.show_furniture:
+            for prod in ws.products:
+                if not prod.visible:
+                    continue
+                rad = math.radians(-prod.rotation_y_deg)
+                ca, sa = math.cos(rad), math.sin(rad)
+                ox = float(origin[0]) - prod.x
+                oy = float(origin[1]) - prod.y
+                oz = float(origin[2]) - prod.z
+                l_orig = np.array([ox * ca + oz * sa, oy, -ox * sa + oz * ca], dtype=float)
+                l_dir = np.array([dx * ca + dz * sa, dy, -dx * sa + dz * ca], dtype=float)
+                (bx0, by0, bz0), (bx1, by1, bz1) = prod.bounding_frame.world_aabb()
+                _consider(
+                    self._intersect_ray_aabb(
+                        l_orig,
+                        l_dir,
+                        np.array([bx0, by0, bz0], dtype=float),
+                        np.array([bx1, by1, bz1], dtype=float),
+                    )
+                )
+
+        if rf.show_obstacles:
+            for obs in rf.obstacles:
+                if not obs.visible:
+                    continue
+                rad = math.radians(-obs.rotation_y_deg)
+                ca, sa = math.cos(rad), math.sin(rad)
+                ox = float(origin[0]) - obs.x
+                oy = float(origin[1]) - obs.y
+                oz = float(origin[2]) - obs.z
+                l_orig = np.array([ox * ca + oz * sa, oy, -ox * sa + oz * ca], dtype=float)
+                l_dir = np.array([dx * ca + dz * sa, dy, -dx * sa + dz * ca], dtype=float)
+                _consider(
+                    self._intersect_ray_aabb(
+                        l_orig,
+                        l_dir,
+                        np.array([0.0, 0.0, 0.0], dtype=float),
+                        np.array([obs.width, obs.height, obs.depth], dtype=float),
+                    )
+                )
+
+        if rf.show_walls:
+            for wall in rf.walls:
+                if not wall.visible or self._is_room_wall_hidden_by_camera(rf, wall):
+                    continue
+                info = rf.wall_geometry(wall)
+                sx, sz = info.start_xz
+                tx, tz = info.tangent_xz
+                inx, inz = info.inward_normal_xz
+                ox = float(origin[0]) - sx
+                oy = float(origin[1]) - rf.floor_elevation_mm
+                oz = float(origin[2]) - sz
+                lu = ox * tx + oz * tz
+                lv = ox * inx + oz * inz
+                du = dx * tx + dz * tz
+                dv = dx * inx + dz * inz
+                _consider(
+                    self._intersect_ray_aabb(
+                        np.array([lu, oy, lv], dtype=float),
+                        np.array([du, dy, dv], dtype=float),
+                        np.array([0.0, 0.0, -wall.thickness_mm], dtype=float),
+                        np.array([info.length_mm, wall.height_mm, 10.0], dtype=float),
+                    )
+                )
+
+        if rf.show_floor and abs(dy) > 1e-8:
+            t_floor = (float(rf.floor_elevation_mm) - float(origin[1])) / dy
+            if 1e-6 < t_floor < best_t:
+                hit_floor = origin + t_floor * ray_dir
+                poly_xz = rf.ordered_polygon_xz()
+                if len(poly_xz) >= 3 and point_in_polygon_xz(
+                    float(hit_floor[0]), float(hit_floor[2]), poly_xz, tol=1.0
+                ):
+                    _consider(t_floor)
+
+        if best_pt is None:
+            return None
+        return best_t, best_pt
+
+    def _room_object_bounds(
+        self,
+        kind: str,
+        uid: str,
+    ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+        """Мировой габаритный бокс `(min_xyz, max_xyz)` выбранного объекта помещения."""
+        ws = self.room_workspace
+        if ws is None or not uid:
+            return None
+        rf = ws.room_frame
+        pts: list[tuple[float, float, float]] = []
+        if kind == "product":
+            for prod in ws.products:
+                if prod.uid == uid:
+                    pts.extend(product_world_corners_3d(prod))
+                    break
+        elif kind == "obstacle":
+            for obs in rf.obstacles:
+                if obs.uid == uid:
+                    pts.extend(
+                        self._oriented_box_corners(
+                            obs.x, obs.y, obs.z, obs.width, obs.height, obs.depth, obs.rotation_y_deg
+                        )
+                    )
+                    break
+        elif kind == "wall":
+            for wall in rf.walls:
+                if wall.uid == uid:
+                    info = rf.wall_geometry(wall)
+                    inx, inz = info.inward_normal_xz
+                    y0 = float(rf.floor_elevation_mm)
+                    y1 = y0 + float(wall.height_mm)
+                    for sx, sz in (info.start_xz, info.end_xz):
+                        for off in (0.0, -float(wall.thickness_mm)):
+                            pts.append((sx + inx * off, y0, sz + inz * off))
+                            pts.append((sx + inx * off, y1, sz + inz * off))
+                    break
+        if not pts:
+            return None
+        mn = (min(p[0] for p in pts), min(p[1] for p in pts), min(p[2] for p in pts))
+        mx = (max(p[0] for p in pts), max(p[1] for p in pts), max(p[2] for p in pts))
+        return mn, mx
 
     def _draw_room_hud_overlay(self, painter: QPainter) -> None:
         """Подписи стен (в 2D-плане), наименования изделий и значения зазоров."""

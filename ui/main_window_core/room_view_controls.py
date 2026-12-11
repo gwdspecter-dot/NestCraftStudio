@@ -494,6 +494,11 @@ class MainWindowRoomViewControlsMixin:
         if vp:
             vp.set_Standard_view(view_code)
 
+    def _fit_current_view(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and hasattr(vp, "fit_view"):
+            vp.fit_view(animate=True)
+
     def _toggle_wireframe(self, checked: bool):
         vp = self.workspace.current_viewport()
         if not vp:

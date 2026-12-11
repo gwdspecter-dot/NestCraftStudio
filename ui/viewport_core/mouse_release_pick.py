@@ -138,8 +138,10 @@ class ViewportMouseReleasePickMixin:
             self._right_did_drag = False
 
         if event.button() == Qt.MouseButton.LeftButton:
+            was_orbit = bool(getattr(self, "_orbit_active", False))
+            self._end_orbit()
             click_dist = math.hypot(event.pos().x() - self.press_pos.x(), event.pos().y() - self.press_pos.y())
-            is_click = click_dist < 8.0
+            is_click = (click_dist < 8.0) and not was_orbit
 
             if self.resize_mode and self.resize_panel is not None:
                 p = self.resize_panel
@@ -386,7 +388,13 @@ class ViewportMouseReleasePickMixin:
         self.is_dragging = False
 
     def mouseDoubleClickEvent(self, event):
-        """Двойной клик ЛКМ: по отверстию панели — переход к стыку; в помещении по изделию — редактировать изделие."""
+        """Двойной клик СКМ — вписать выделение/сцену в экран; ЛКМ — отверстие или изделие в помещении."""
+        if event.button() == Qt.MouseButton.MiddleButton:
+            # Блокируем последующий mouseReleaseEvent СКМ, чтобы не перебить анимацию fit_view одиночным фокусом
+            self._middle_press_pos = None
+            self._middle_did_drag = True
+            self.fit_view(animate=True)
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._viewcube_hover is None:
             if self._can_pick_hole_in_current_mode():
                 hole_hit = self.pick_hole_at_screen(event.pos().x(), event.pos().y())

@@ -6,6 +6,7 @@ import math
 import numpy as np
 from PyQt6.QtCore import QPoint, QRect, Qt
 from app.clipboard import set_anchor
+from cad import camera_math
 from domain.joint import (
     clamp_joint_slot_position,
     compute_joint_record_placements,
@@ -37,6 +38,7 @@ class ViewportMousePressMoveMixin:
             self._right_did_drag = False
 
         if event.button() == Qt.MouseButton.LeftButton:
+            self._end_orbit()
             # ViewCube: захват для клика (грань/ребро/угол/Home) или вращения перетаскиванием куба
             if self._begin_viewcube_interaction(event.pos().x(), event.pos().y()):
                 return
@@ -221,8 +223,6 @@ class ViewportMousePressMoveMixin:
 
         # Перетаскивание самого ViewCube мышью (плавное вращение камеры вокруг 3D-pivot)
         if self._vc_press_pos is not None and (event.buttons() & Qt.MouseButton.LeftButton):
-            from ui.viewcube import pan_for_pivot
-
             drag_dist = math.hypot(
                 event.pos().x() - self._vc_press_pos.x(),
                 event.pos().y() - self._vc_press_pos.y(),
@@ -232,11 +232,12 @@ class ViewportMousePressMoveMixin:
                 if self._view_anim_timer.isActive():
                     self._view_anim = None
                     self._view_anim_timer.stop()
-                self.rot_x = max(-89.9, min(89.9, float(self.rot_x) + dy * 0.65))
-                self.rot_y = float(self.rot_y) + dx * 0.65
-                piv = self._vc_pivot or self._focus_reference_point()
-                self.pan_x, self.pan_y = pan_for_pivot(self.rot_x, self.rot_y, piv)
-                self._focus_pivot = piv
+                new_rx = camera_math.clamp_pitch(
+                    float(self.rot_x) + dy * camera_math.VIEWCUBE_SENSITIVITY_DEG_PER_PX
+                )
+                new_ry = float(self.rot_y) + dx * camera_math.VIEWCUBE_SENSITIVITY_DEG_PER_PX
+                piv = self._vc_pivot if self._vc_pivot is not None else self._get_camera_target()
+                self._set_camera_state(rot_x=new_rx, rot_y=new_ry, target=piv)
                 self.view_name = "custom"
                 try:
                     self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -472,19 +473,25 @@ class ViewportMousePressMoveMixin:
                 self.selection_crossing = event.pos().x() < self.press_pos.x()
                 self.update()
             else:
-                self.rot_x += dy * 0.5
-                self.rot_y += dx * 0.5
-                self.update()
+                drag_dist = math.hypot(
+                    event.pos().x() - self.press_pos.x(),
+                    event.pos().y() - self.press_pos.y(),
+                )
+                if self._orbit_active or drag_dist > camera_math.ORBIT_DRAG_THRESHOLD_PX:
+                    if not self._orbit_active:
+                        if self._view_anim_timer.isActive():
+                            self._view_anim = None
+                            self._view_anim_timer.stop()
+                        self._begin_orbit(self.press_pos.x(), self.press_pos.y())
+                    self._orbit_step(dx, dy)
+                    self.view_name = "custom"
+                    self.update()
         elif event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton):
-            from ui.viewcube import pivot_from_pan
-
-            # Панорама пропорциональна масштабу вида: далеко — быстрее, близко — точнее
-            sp = self._pan_speed_per_pixel()
-            self.pan_x += dx * sp
-            self.pan_y -= dy * sp
-            self._focus_pivot = pivot_from_pan(
-                self.rot_x, self.rot_y, self.pan_x, self.pan_y, self._focus_reference_point()
-            )
+            if self._view_anim_timer.isActive():
+                self._view_anim = None
+                self._view_anim_timer.stop()
+            # Панорама пропорциональна реальной дистанции до цели: далеко — быстрее, близко — точнее
+            self._pan_camera_by_screen_delta(dx, dy)
             self.update()
 
         self.last_mouse_pos = event.pos()
@@ -496,7 +503,6 @@ class ViewportMousePressMoveMixin:
             hit_test,
             is_in_viewcube_region,
             layout_for_widget,
-            pivot_from_pan,
         )
 
         layout = layout_for_widget(max(1, self.width()), max(1, self.height()))
@@ -509,13 +515,7 @@ class ViewportMousePressMoveMixin:
         self._vc_press_pos = QPoint(int(mx), int(my))
         self._vc_press_hit = hit
         self._vc_dragging = False
-        self._vc_pivot = pivot_from_pan(
-            float(self.rot_x),
-            float(self.rot_y),
-            float(self.pan_x),
-            float(self.pan_y),
-            self._focus_reference_point(),
-        )
+        self._vc_pivot = self._get_camera_target()
         return True
 
     def _apply_viewcube_hit(self, hit: tuple[str, str]) -> bool:
@@ -587,26 +587,30 @@ class ViewportMousePressMoveMixin:
             self.update()
 
     def wheelEvent(self, event):
-        """Зум к курсору; в режиме крепежа — смена числа точек массива; с Alt при сечении — сдвиг плоскости."""
+        """Зум к курсору (Shift — быстрее, Ctrl — точнее); в режиме крепежа — массив; с Alt — сечение."""
         pos = event.position() if hasattr(event, "position") else event.pos()
         mx, my = int(pos.x()), int(pos.y())
-        delta = event.angleDelta().y()
-        if delta == 0:
+        raw_delta = float(event.angleDelta().y())
+        if abs(raw_delta) < 1e-6 and hasattr(event, "pixelDelta"):
+            pix_y = float(event.pixelDelta().y())
+            if abs(pix_y) > 1e-6:
+                raw_delta = pix_y * 1.5
+        if abs(raw_delta) < 1e-6:
             return
 
         mods = event.modifiers() if hasattr(event, "modifiers") else Qt.KeyboardModifier.NoModifier
         if self.section_enabled and (mods & Qt.KeyboardModifier.AltModifier):
-            step = 0.03 if delta > 0 else -0.03
+            step = 0.03 if raw_delta > 0 else -0.03
             self.set_section_ratio(self.section_ratio + step)
             return
 
         # Крепёж: в режиме массива колесо меняет число точек; в одиночном и схемном режимах колесо зумит сцену
         if self.fastener_mode and self.fastener_joint is not None and self.fastener_scheme is None:
             if mods & Qt.KeyboardModifier.ShiftModifier:
-                self.cycle_fastener_preset(1 if delta > 0 else -1)
+                self.cycle_fastener_preset(1 if raw_delta > 0 else -1)
                 return
             if not self.fastener_single_mode:
-                if delta > 0:
+                if raw_delta > 0:
                     self.fastener_count = min(6, self.fastener_count + 1)
                 else:
                     self.fastener_count = max(2, self.fastener_count - 1)
@@ -623,26 +627,7 @@ class ViewportMousePressMoveMixin:
                 self.update()
                 return
 
-        self.makeCurrent()
-        self._sync_viewport_matrices()
-
-        # Мировая точка под курсором до зума
-        target = self._cursor_focus_point(mx, my)
-
-        # Мультипликативный зум (zoom < 0; меньше по модулю = ближе)
-        factor = math.exp(-delta * 0.0012)
-        new_zoom = self.zoom * factor
-        new_zoom = min(max(new_zoom, -80000.0), -80.0)
-        self.zoom = new_zoom
-
-        self._sync_viewport_matrices()
-
-        # После зума та же экранная точка смотрит в другое место — компенсируем pan
-        target2 = self._cursor_focus_point(mx, my)
-        shift_world = target - target2
-        R = self._rotation_matrix()
-        shift_view = R[:3, :3] @ shift_world
-        self.pan_x += float(shift_view[0])
-        self.pan_y += float(shift_view[1])
-
+        fast = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        fine = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        self._zoom_camera_at_cursor(mx, my, raw_delta, fast=fast, fine=fine)
         self.update()

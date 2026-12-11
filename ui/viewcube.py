@@ -553,6 +553,39 @@ def _point_in_poly(x: float, y: float, poly: list[tuple[float, float]]) -> bool:
     return inside
 
 
+def face_label_affine_transform(
+    poly: list[tuple[float, float]],
+    half_extent: float = 64.0,
+) -> tuple[float, float, float, float, float, float] | None:
+    """Аффинная матрица `(m11, m12, m21, m22, dx, dy)` для проецирования квадрата `[-H, +H]²`
+    в локальной системе грани (X вправо, Y вниз) на экранный 4-угольник `poly = [BL, BR, TR, TL]`.
+
+    Возвращает `None`, если грань вырождена или перевёрнута (`det <= 1.0`).
+    """
+    if len(poly) != 4:
+        return None
+    h = float(half_extent)
+    if h <= 1e-6:
+        return None
+    x0, y0 = float(poly[0][0]), float(poly[0][1])  # Bottom-Left
+    x1, y1 = float(poly[1][0]), float(poly[1][1])  # Bottom-Right
+    x2, y2 = float(poly[2][0]), float(poly[2][1])  # Top-Right
+    x3, y3 = float(poly[3][0]), float(poly[3][1])  # Top-Left
+
+    cx = 0.25 * (x0 + x1 + x2 + x3)
+    cy = 0.25 * (y0 + y1 + y2 + y3)
+    rx = 0.25 * ((x1 + x2) - (x0 + x3))
+    ry = 0.25 * ((y1 + y2) - (y0 + y3))
+    dx_v = 0.25 * ((x0 + x1) - (x3 + x2))
+    dy_v = 0.25 * ((y0 + y1) - (y3 + y2))
+
+    det = rx * dy_v - ry * dx_v
+    if det <= 1.0:
+        return None
+    inv_h = 1.0 / h
+    return rx * inv_h, ry * inv_h, dx_v * inv_h, dy_v * inv_h, cx, cy
+
+
 def _is_dark_ui_theme() -> bool:
     try:
         from ui.theme import current_theme
@@ -697,29 +730,77 @@ def draw_viewcube(
             painter.setPen(idle_pen)
             painter.drawPath(path)
 
-    # 4. Чистые подписи видимых граней с плавным затуханием при сильном наклоне
+    # 4. Подписи видимых граней, жёстко привязанные к 3D-плоскости каждой грани
+    try:
+        from PyQt6.QtGui import QTransform
+    except ImportError:
+        QTransform = None
+    can_plane_text = (
+        QTransform is not None
+        and hasattr(painter, "save")
+        and hasattr(painter, "restore")
+        and hasattr(painter, "setTransform")
+        and hasattr(painter, "scale")
+        and hasattr(painter, "translate")
+        and hasattr(QPainterPath, "addText")
+    )
+    face_half_extent = 64.0
+    max_label_w = 108.0
+    max_label_h = 44.0
+
     for f in drawable["faces"]:
         if not f.get("visible", f["depth"] > 0.02):
             continue
         depth = float(f["depth"])
-        if depth < 0.24:
+        if depth < 0.14:
             continue
         is_hover = hover == ("face", f["id"])
-        alpha = 250 if is_hover else max(0, min(235, int(250 * (depth - 0.20) / 0.36)))
-        if alpha < 35:
+        alpha = 250 if is_hover else max(0, min(238, int(250 * (depth - 0.12) / 0.34)))
+        if alpha < 30:
             continue
         caption = f.get("caption", f["label"].upper())
-        font = QFont()
-        font.setPointSize(7 if len(caption) >= 6 else 8)
-        font.setBold(True)
-        painter.setFont(font)
-        cx_f, cy_f = f["center"]
         if is_hover:
             text_col = QColor(255, 255, 255, alpha)
         elif dark_mode:
             text_col = QColor(226, 232, 240, alpha)
         else:
             text_col = QColor(30, 41, 59, alpha)
+
+        poly = f["poly"]
+        mat = face_label_affine_transform(poly, face_half_extent) if can_plane_text else None
+        if mat is not None:
+            font = QFont()
+            font.setPixelSize(20)
+            font.setBold(True)
+            text_path = QPainterPath()
+            text_path.addText(0.0, 0.0, font, caption)
+            br = text_path.boundingRect()
+            if br.width() > 1e-3 and br.height() > 1e-3:
+                clip_path = QPainterPath()
+                clip_path.moveTo(poly[0][0], poly[0][1])
+                for p in poly[1:]:
+                    clip_path.lineTo(p[0], p[1])
+                clip_path.closeSubpath()
+
+                fit = min(1.0, max_label_w / br.width(), max_label_h / br.height())
+                painter.save()
+                if hasattr(painter, "setClipPath"):
+                    painter.setClipPath(clip_path)
+                painter.setTransform(QTransform(*mat), True)
+                painter.scale(fit, fit)
+                painter.translate(-br.center().x(), -br.center().y())
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(text_col))
+                painter.drawPath(text_path)
+                painter.restore()
+                continue
+
+        # Совместимый фолбэк для упрощённых тестовых painter-заглушек без QTransform
+        font = QFont()
+        font.setPointSize(7 if len(caption) >= 6 else 8)
+        font.setBold(True)
+        painter.setFont(font)
+        cx_f, cy_f = f["center"]
         painter.setPen(text_col)
         painter.drawText(
             int(round(cx_f - 26)),

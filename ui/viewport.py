@@ -124,16 +124,22 @@ class Viewport3D(
         self.selected_room_object: tuple[str, str] | None = None
         self.room_gap_overlay: WallGapReport | None = None
 
-        # Параметры камеры
+        # Параметры камеры (орбитальная модель: цель target + дистанция distance)
         self.rot_x = 25.0
         self.rot_y = -35.0
+        self.camera_target: tuple[float, float, float] = (300.0, 350.0, 280.0)
+        self.camera_distance: float = 1800.0
         self.zoom = -1800.0
+        self._last_synced_zoom: float = -1800.0
         self.pan_x = -300.0
         self.pan_y = -350.0
 
         self.is_ortho = False
         self._ortho_blend: float = 0.0
         self._focus_pivot: tuple[float, float, float] | None = None
+        self._orbit_active: bool = False
+        self._orbit_pivot: tuple[float, float, float] | None = None
+        self._orbit_delta_view: tuple[float, float, float] = (0.0, 0.0, 0.0)
         self.view_name = "iso"
         # ViewCube (правый верхний угол) + плавная анимация камеры и вращение перетаскиванием куба
         self._viewcube_drawable = None
@@ -330,8 +336,6 @@ class Viewport3D(
         self._rebuild_scene_gpu_ids()
 
     def _init_default_scene(self):
-        from ui.viewcube import pan_for_pivot
-
         b1 = ParametricCabinet(
             name="Блок1 (Тумба 600)", x=0, y=100, z=0,
             width=600, height=720, depth=560,
@@ -342,8 +346,12 @@ class Viewport3D(
         self.blocks.extend([b1, root_block])
         bind_scene_blocks(self.blocks)
         cx, cy, cz, _r = self._scene_center_and_radius()
-        self._focus_pivot = (cx, cy, cz)
-        self.pan_x, self.pan_y = pan_for_pivot(self.rot_x, self.rot_y, self._focus_pivot)
+        self._set_camera_state(
+            rot_x=self.rot_x,
+            rot_y=self.rot_y,
+            target=(cx, cy, cz),
+            distance=self.camera_distance,
+        )
 
 
 class CentralWorkspace(QTabWidget):
