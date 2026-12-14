@@ -1,4 +1,4 @@
-"""Асинхронный B-Rep rebuild: QThreadPool + low-poly превью на UI-потоке."""
+"""B-Rep rebuild: фоновый QThreadPool (1 поток) для пустых плит и синхронная пересборка для плит с вырезами."""
 
 from __future__ import annotations
 
@@ -108,15 +108,9 @@ class RebuildRunnable(QRunnable):
 
 
 def _qt_obj_alive(obj: Any) -> bool:
-    """True, если обёртка PyQt всё ещё связана с живым C++-объектом."""
+    """True, если обёртка PyQt6 всё ещё связана с живым C++-объектом."""
     if obj is None:
         return False
-    try:
-        import shiboken6
-
-        return bool(shiboken6.isValid(obj))
-    except Exception as exc:
-        _log.debug("shiboken6.isValid unavailable: %s", exc)
     try:
         from PyQt6 import sip
 
@@ -290,8 +284,10 @@ class GeometryService(QObject):
         )
 
         has_features = bool(snap.grooves or snap.holes)
-        # Пазы/отверстия: синхронно на UI-потоке — OCC thread-affine, так mesh с вырезами гарантирован.
-        # Пустые плиты можно считать в фоне.
+        # Панели с пазами/отверстиями пересобираются синхронно в вызывающем потоке,
+        # чтобы сразу получать точный solid и сетку с вырезами (вызовы OCC всё равно
+        # сериализуются глобальным _OCC_LOCK и однопоточным пулом).
+        # Пустые плиты без вырезов перестраиваются асинхронно в QThreadPool.
         if sync or has_features or self._pool is None:
             try:
                 _log.info(

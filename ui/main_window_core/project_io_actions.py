@@ -8,6 +8,7 @@ from infra.file_association import register_file_association
 from infra.logging_setup import get_logger
 from infra.project_io import (
     DEFAULT_PROJECT_NAME,
+    FORMAT_VERSION,
     OPEN_FILE_FILTER,
     PROJECT_EXTENSION,
     ProjectLoadResult,
@@ -17,6 +18,7 @@ from infra.project_io import (
     clear_autosave,
     clear_recent_files,
     create_autosave_snapshot,
+    extract_loaded_newer_version,
     has_autosave,
     is_supported_project_path,
     load_autosave,
@@ -24,6 +26,7 @@ from infra.project_io import (
     load_recent_files,
     remove_recent_file,
     save_project,
+    should_warn_newer_version_overwrite,
     suggested_save_filename,
 )
 from models.panel import bind_scene_blocks
@@ -135,6 +138,7 @@ class MainWindowProjectIOMixin:
         vp.order_number = order_num
         vp.undo_stack.clear()
         self.project_path = orig_path if orig_path else None
+        self._loaded_from_newer_version = None
         self.project_name = proj_label
         self.order_number = order_num
         self.is_modified = True
@@ -208,6 +212,7 @@ class MainWindowProjectIOMixin:
         self.clear_scene()
         self._editing_room_context = None
         self.project_path = None
+        self._loaded_from_newer_version = None
         self.project_name = DEFAULT_PROJECT_NAME
         self.order_number = ""
         vp = self.workspace.current_viewport()
@@ -270,6 +275,7 @@ class MainWindowProjectIOMixin:
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
         self.project_path = str(p_obj.resolve())
+        self._loaded_from_newer_version = extract_loaded_newer_version(result)
         self.project_name = name or p_obj.name
         self.order_number = vp.order_number
         self.mark_modified(False)
@@ -351,10 +357,53 @@ class MainWindowProjectIOMixin:
                 8000,
             )
 
+    def _confirm_newer_version_overwrite(self, file_version: str) -> str:
+        """Спрашивает пользователя перед сохранением поверх файла более новой версии.
+
+        Возвращает ``'overwrite'``, ``'save_as'`` или ``'cancel'``.
+        """
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Файл более новой версии")
+        box.setText(
+            f"Файл создан в более новой версии программы (формат {file_version}, "
+            f"поддерживается {FORMAT_VERSION})."
+        )
+        box.setInformativeText(
+            "Сохранение поверх этого файла может удалить часть данных.\n"
+            f"Перед перезаписью будет создана резервная копия (*.v{file_version}.bak)."
+        )
+        btn_backup = box.addButton(
+            "Сохранить с резервной копией", QMessageBox.ButtonRole.AcceptRole
+        )
+        btn_save_as = box.addButton(
+            "Сохранить как…", QMessageBox.ButtonRole.ActionRole
+        )
+        btn_cancel = box.addButton(
+            "Отмена", QMessageBox.ButtonRole.RejectRole
+        )
+        box.setDefaultButton(btn_save_as)
+        box.setEscapeButton(btn_cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_backup:
+            return "overwrite"
+        if clicked is btn_save_as:
+            return "save_as"
+        return "cancel"
+
     def save_project_action(self):
         if self.workspace.current_viewport() is None:
             return
         if self.project_path:
+            newer_ver = getattr(self, "_loaded_from_newer_version", None)
+            if should_warn_newer_version_overwrite(newer_ver, self.project_path):
+                choice = self._confirm_newer_version_overwrite(str(newer_ver))
+                if choice == "cancel":
+                    return
+                if choice == "save_as":
+                    self.save_project_as()
+                    return
             self._write_project(self.project_path)
         else:
             self.save_project_as()
@@ -407,6 +456,7 @@ class MainWindowProjectIOMixin:
             QMessageBox.critical(self, "Ошибка сохранения", str(e))
             return
         self.project_path = str(Path(path).resolve())
+        self._loaded_from_newer_version = None
         self.project_name = saved_name
         if vp and hasattr(vp, "undo_stack"):
             vp.undo_stack.mark_clean()

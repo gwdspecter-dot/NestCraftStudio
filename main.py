@@ -24,6 +24,23 @@ def format_build123d_error(exc: BaseException | None = None) -> str:
     return msg
 
 
+def format_app_context_error(
+    exc: BaseException | None = None,
+    log_path: Path | str | None = None,
+) -> str:
+    """Формирует понятное сообщение при ошибке инициализации AppContext и каталога."""
+    lines = [
+        "Не удалось инициализировать рабочие сервисы приложения "
+        "(каталог материалов и контроллер сцены).",
+        "Проверьте права доступа к папке данных пользователя и перезапустите программу.",
+    ]
+    if log_path:
+        lines.append(f"\nЛог-файл: {log_path}")
+    if exc is not None:
+        lines.append(f"\nДетали ошибки: {exc}")
+    return "\n".join(lines)
+
+
 def main():
     # OpenGL Core Profile 3.3+ до создания QApplication/виджетов
     fmt = QSurfaceFormat()
@@ -52,6 +69,7 @@ def main():
     install_excepthook(show_dialog=True)
     log = get_logger("main")
     log.info("NestCraft Studio %s starting", APP_VERSION)
+    log.info("Лог-файл: %s", log_path)
 
     def _boot(splash: SplashScreen):
         splash.show_message("Инициализация OpenGL…", 12)
@@ -75,17 +93,25 @@ def main():
         from ui.main_window import MainWindow
 
         splash.show_message("Подготовка каталога материалов…", 38)
-        app_ctx: AppContext | None = None
         try:
             app_ctx = AppContext.create_default()  # прогрев SQLite + SceneController + сервисы
             app.aboutToQuit.connect(app_ctx.shutdown)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — граница запуска: ошибка каталога SQLite / сервисов AppContext
             get_logger("catalog").exception("AppContext init failed")
+            splash.close()
+            from PyQt6.QtWidgets import QMessageBox
+
+            QMessageBox.critical(
+                None,
+                "NestCraft Studio — ошибка инициализации",
+                format_app_context_error(exc, log_path),
+            )
+            raise SystemExit(1) from exc
 
         splash.show_message("Прогрев ядра B-Rep (build123d)…", 55)
         try:
             CADKernel.warmup()
-        except Exception:
+        except Exception:  # noqa: BLE001 — прогрев build123d не блокирует открытие окна
             get_logger("cad_kernel").exception("CADKernel warmup failed")
 
         splash.show_message("Создание главного окна…", 70)
@@ -107,8 +133,6 @@ def main():
             ),
         )
 
-    # Небольшая задержка, чтобы splash успел показать 100%
-    QTimer.singleShot(200, lambda: None)
     sys.exit(app.exec())
 
 

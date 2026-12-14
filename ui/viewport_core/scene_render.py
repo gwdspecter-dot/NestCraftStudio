@@ -48,6 +48,8 @@ class ViewportSceneRenderMixin:
     """Основной цикл paintGL, сетка, оси, габаритная рамка, рёбра, X-Ray и каркас отверстий."""
 
     def paintGL(self):
+        if not getattr(self, "_gl_ready", False):
+            return
         # Контекст текущий — безопасно чистим отложенные VAO/VBO и осиротевшие записи
         self._reconcile_panel_gpu()
         self._flush_gpu_deletes()

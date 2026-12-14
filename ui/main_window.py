@@ -40,6 +40,7 @@ class MainWindow(
         super().__init__()
         self.app_context: AppContext = context if context is not None else AppContext.current()
         self.project_path: str | None = None
+        self._loaded_from_newer_version: str | None = None
         self.project_name = DEFAULT_PROJECT_NAME
         self.order_number: str = ""
         self.is_modified = False

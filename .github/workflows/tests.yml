@@ -20,12 +20,15 @@ jobs:
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 libx11-xcb1
       - run: pip install -r requirements-dev.txt
-      - run: ruff check models cad domain infra app ui tests
-      - name: mypy (non-blocking until cleaned up)
+      - run: ruff check models cad domain infra app ui tests main.py
+      - name: mypy
         run: mypy models cad domain infra app
-        continue-on-error: true
       # build123d в requirements, но тяжёлые B-Rep тесты помечены slow — здесь их пропускаем
       - run: pytest -m "not slow and not gui"
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: GUI-тесты (Qt offscreen)
+        run: pytest -m gui
         env:
           QT_QPA_PLATFORM: offscreen
 

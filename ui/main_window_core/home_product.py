@@ -125,6 +125,7 @@ class MainWindowHomeProductMixin:
 
         self._editing_room_context = None
         self.project_path = None
+        self._loaded_from_newer_version = None
         self.project_name = model_name
         self.order_number = order_num
         self.mark_modified(False)
@@ -173,6 +174,7 @@ class MainWindowHomeProductMixin:
 
         self._editing_room_context = None
         self.project_path = None
+        self._loaded_from_newer_version = None
         self.project_name = model_name
         self.order_number = order_num
         self.mark_modified(False)

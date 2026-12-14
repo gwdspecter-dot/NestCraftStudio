@@ -41,6 +41,7 @@ from infra.project_serializer import (
     ProjectDataSnapshot,
     ProjectLoadResult,
     _atomic_write_text,
+    _backup_if_newer_version,
     _block_from_dict,
     _block_to_dict,
     _panel_from_dict,
@@ -49,6 +50,7 @@ from infra.project_serializer import (
     _serialize_room_workspace,
     collect_missing_edges,
     collect_missing_materials,
+    extract_loaded_newer_version,
     is_supported_project_path,
     load_project,
     materialize_project_snapshot,
@@ -56,6 +58,7 @@ from infra.project_serializer import (
     save_project,
     scene_from_dict,
     scene_to_dict,
+    should_warn_newer_version_overwrite,
     suggested_save_filename,
 )
 from infra.recent_files import (
@@ -82,7 +85,7 @@ __all__ = [
     "PROJECT_EXTENSION", "ProjectDataSnapshot", "ProjectLoadResult", "RecentFileEntry",
     "SAVE_FILE_FILTER", "SUPPORTED_PROJECT_EXTENSIONS", "_AUTOSAVE_GLOBS", "_EDGE_SIDES",
     "_PID_ALIVE_CHECKER", "_PROCESS_START_CHECKER", "_PROCESS_START_TOLERANCE_SEC",
-    "_WIN_K32", "_atomic_write_text", "_block_from_dict", "_block_to_dict",
+    "_WIN_K32", "_atomic_write_text", "_backup_if_newer_version", "_block_from_dict", "_block_to_dict",
     "_ensure_win_k32", "_filetime_to_unix", "_inspect_autosave_candidate",
     "_iter_autosave_candidates", "_iter_panel_dicts", "_migrate_to_0_0_2",
     "_migrate_to_0_0_3", "_migrate_to_0_0_4", "_migrate_to_0_0_5", "_migrate_to_0_0_6",
@@ -93,11 +96,13 @@ __all__ = [
     "autosave_file_path", "build_recent_file_entries", "clear_autosave",
     "clear_recent_files", "collect_missing_edges", "collect_missing_materials",
     "create_autosave_snapshot", "extract_autosave_pid", "extract_autosave_process_start",
-    "find_recoverable_autosave", "has_autosave", "is_pid_running", "is_same_process",
+    "extract_loaded_newer_version", "find_recoverable_autosave", "has_autosave",
+    "is_pid_running", "is_same_process",
     "is_supported_project_path", "load_autosave", "load_project", "load_recent_files",
     "materialize_project_snapshot", "migrate_project_dict", "process_start_time",
     "read_project_snapshot", "recent_files_path", "remove_recent_file", "save_project",
-    "scene_from_dict", "scene_to_dict", "suggested_save_filename", "version_cmp",
+    "scene_from_dict", "scene_to_dict", "should_warn_newer_version_overwrite",
+    "suggested_save_filename", "version_cmp",
     "write_autosave", "write_autosave_snapshot",
 ]
 
@@ -143,7 +148,7 @@ def _ensure_win_k32():
     import ctypes
     from ctypes import wintypes
 
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]  # WinDLL есть только на Windows
     k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     k32.OpenProcess.restype = wintypes.HANDLE
     k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]

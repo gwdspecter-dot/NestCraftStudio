@@ -311,6 +311,8 @@ class Viewport3D(
         # Отложенное удаление GL-объектов (только при текущем контексте в paintGL)
         self._gpu_delete_queue: list[dict] = []
         self._gl_ready = False
+        self._gl_init_error: str | None = None
+        self._gl_error_notified: bool = False
         self._mvp = math3d.identity()
         self._view = math3d.identity()
         self._proj = math3d.identity()

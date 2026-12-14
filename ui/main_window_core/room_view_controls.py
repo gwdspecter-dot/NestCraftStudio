@@ -473,7 +473,10 @@ class MainWindowRoomViewControlsMixin:
 
         self.project_name = str(ctx.get("room_project_name") or "Помещение")
         self.order_number = str(ctx.get("room_order_number") or "")
-        self.project_path = ctx.get("room_project_path")
+        restored_path = ctx.get("room_project_path")
+        if restored_path != self.project_path:
+            self._loaded_from_newer_version = None
+        self.project_path = restored_path
         self.mark_modified(True)
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()

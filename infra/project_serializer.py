@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -381,6 +382,92 @@ def _atomic_write_text(path: Path, payload: str) -> None:
         raise
 
 
+_SAFE_VER_RE = re.compile(r"[^0-9A-Za-z._-]+")
+
+
+def _sanitize_version_for_filename(version: str) -> str:
+    cleaned = _SAFE_VER_RE.sub("_", str(version or "").strip()).strip("._-")
+    return cleaned or "newer"
+
+
+def extract_loaded_newer_version(result: object) -> str | None:
+    """Возвращает версию загруженного файла, если она новее FORMAT_VERSION, иначе None."""
+    raw_ver = getattr(result, "version", "")
+    if not isinstance(raw_ver, str):
+        return None
+    ver = raw_ver.strip()
+    if ver and version_cmp(ver, FORMAT_VERSION) > 0:
+        return ver
+    return None
+
+
+def should_warn_newer_version_overwrite(
+    loaded_from_newer_version: str | None,
+    target_path: str | Path | None,
+) -> bool:
+    """True, если перед сохранением поверх ``target_path`` нужно предупредить пользователя."""
+    if not loaded_from_newer_version or not target_path:
+        return False
+    if version_cmp(str(loaded_from_newer_version), FORMAT_VERSION) <= 0:
+        return False
+    try:
+        return Path(target_path).is_file()
+    except OSError:
+        _log.debug("Не удалось проверить существование %s перед сохранением", target_path, exc_info=True)
+        return False
+
+
+def _backup_if_newer_version(path: Path) -> Path | None:
+    """Создаёт резервную копию файла проекта, если его версия новее FORMAT_VERSION.
+
+    Возвращает путь к созданной копии или None, если копия не требовалась.
+    При ошибке чтения/разбора существующего файла резервная копия не создаётся
+    и сохранение продолжается. При ошибке самого копирования (OSError)
+    исключение пробрасывается, чтобы не перезаписать более новый файл без бэкапа.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+    except (OSError, json.JSONDecodeError, ValueError):
+        _log.debug("Не удалось прочитать версию существующего файла %s перед сохранением", path, exc_info=True)
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw_ver = data.get("version")
+    if not isinstance(raw_ver, str):
+        return None
+    file_ver = raw_ver.strip()
+    if not file_ver or version_cmp(file_ver, FORMAT_VERSION) <= 0:
+        return None
+
+    safe_ver = _sanitize_version_for_filename(file_ver)
+    base_name = f"{path.name}.v{safe_ver}.bak"
+    backup_path = path.parent / base_name
+    counter = 1
+    while backup_path.exists():
+        backup_path = path.parent / f"{base_name}.{counter}"
+        counter += 1
+
+    try:
+        shutil.copy2(path, backup_path)
+    except OSError as exc:
+        _log.error("Не удалось создать резервную копию %s -> %s: %s", path, backup_path, exc)
+        raise OSError(
+            f"Не удалось создать резервную копию файла версии {file_ver} перед сохранением: {exc}"
+        ) from exc
+
+    _log.info(
+        "Создана резервная копия файла более новой версии (%s > %s): %s",
+        file_ver,
+        FORMAT_VERSION,
+        backup_path,
+    )
+    return backup_path
+
+
 def save_project(
     path: str | Path,
     blocks: list,
@@ -403,6 +490,7 @@ def save_project(
     )
     payload = json.dumps(data, ensure_ascii=False, indent=2)
     try:
+        _backup_if_newer_version(path)
         _atomic_write_text(path, payload)
     except Exception:  # noqa: BLE001 — логируем любую ошибку сохранения проекта и пробрасываем исключение
         _log.exception("save_project failed path=%s", path)

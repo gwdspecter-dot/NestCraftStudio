@@ -646,7 +646,7 @@ class ViewportResizeHandlesMixin:
 
         for p in panels:
             # 1. Торцевые ручки «Тянуть грань в 3D» (Push-Pull) — оранжевые ромбики без заливки
-            for face_id, wpt, wnrm, label in self._panel_face_handles(p):
+            for face_id, wpt, wnrm, _label in self._panel_face_handles(p):
                 scr = self._project_to_screen(wpt)
                 if scr is None:
                     continue

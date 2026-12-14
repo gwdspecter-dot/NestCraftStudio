@@ -23,12 +23,15 @@ from OpenGL.GL import (
     GL_NONE,
     GL_POLYGON_OFFSET_FILL,
     GL_PROGRAM_POINT_SIZE,
+    GL_RENDERER,
     GL_STATIC_DRAW,
     GL_STENCIL,
     GL_STENCIL_ATTACHMENT,
     GL_TRIANGLES,
     GL_TRUE,
     GL_UNSIGNED_INT,
+    GL_VENDOR,
+    GL_VERSION,
     glBindBuffer,
     glBindVertexArray,
     glBufferData,
@@ -46,6 +49,7 @@ from OpenGL.GL import (
     glGetFloatv,
     glGetFramebufferAttachmentParameteriv,
     glGetIntegerv,
+    glGetString,
     glGetUniformLocation,
     glLineWidth,
     glPolygonOffset,
@@ -56,10 +60,17 @@ from OpenGL.GL import (
     glVertexAttribPointer,
     glViewport,
 )
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QMessageBox
 from cad.cad_kernel import CADKernel
 from infra.logging_setup import get_logger
 from models.panel import Panel
 from ui import gl_render_params
+from ui.gl_diagnostics import (
+    decode_gl_string,
+    format_opengl_init_error,
+    is_opengl_version_supported,
+)
 from ui.viewport_core.shaders import (
     _GL_ARRAYS_SEQ,
     _GPU_ID_SEQ,
@@ -214,69 +225,141 @@ class ViewportGpuMixin:
         self.update()
 
     # ------------------------------------------------------------------ OpenGL
-    def initializeGL(self):
-        self._gl_ready = True
-        glClearColor(1.0, 1.0, 1.0, 1.0)
-        glEnable(GL_DEPTH_TEST)
-        glDepthFunc(GL_LESS)
-        glEnable(GL_PROGRAM_POINT_SIZE)
-        # MSAA если есть
-        glEnable(GL_MULTISAMPLE)
-
-        self._prog_solid = _link_program(_SOLID_VS, _SOLID_FS)
-        self._prog_line = _link_program(_LINE_VS, _LINE_FS)
-        self._prog_section_mask = _link_program(_SECTION_MASK_VS, _SECTION_MASK_FS)
-        self._prog_section_cap = _link_program(_SECTION_CAP_VS, _SECTION_CAP_FS)
-
-        # В OpenGL 3.3 Core GL_STENCIL_BITS удалён (GL_INVALID_ENUM), а внутренний FBO
-        # QOpenGLWidget привязывается в paintGL — проверяем через GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
-        self._stencil_checked_fbo = -1
-        self._detect_stencil_buffer()
-
-        # В Core Profile wide lines не обязательны — обычно [1, 1]
+    @staticmethod
+    def _read_gl_string(pname: int) -> str:
+        """Безопасно читает строку OpenGL (GL_VERSION / GL_RENDERER / GL_VENDOR)."""
         try:
-            rng = glGetFloatv(GL_ALIASED_LINE_WIDTH_RANGE)
-            lo = float(rng[0]) if rng is not None else 1.0
-            hi = float(rng[1]) if rng is not None else 1.0
-            if hi < lo:
-                lo, hi = 1.0, 1.0
-            self._line_width_range = (max(1.0, lo), max(1.0, hi))
+            return decode_gl_string(glGetString(pname))
         except Exception as exc:
-            _log.debug("Не удалось запросить GL_ALIASED_LINE_WIDTH_RANGE: %s", exc)
-            self._line_width_range = (1.0, 1.0)
+            # Граница OpenGL-драйвера: запрос метаданных не должен прерывать диагностику
+            _log.debug("Не удалось прочитать строку OpenGL (pname=%s): %s", pname, exc)
+            return ""
 
-        # Динамический буфер линий (оси, сетка, контуры, цилиндры, превью)
-        self._line_vao = glGenVertexArrays(1)
-        self._line_vbo = glGenBuffers(1)
-        glBindVertexArray(self._line_vao)
-        glBindBuffer(GL_ARRAY_BUFFER, self._line_vbo)
-        glBufferData(GL_ARRAY_BUFFER, 4 * 3 * 4096, None, GL_DYNAMIC_DRAW)
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
-        glBindVertexArray(0)
+    def _notify_opengl_init_error(self, message: str) -> None:
+        """Однократно показывает пользователю диалог об ошибке инициализации OpenGL 3.3."""
+        if getattr(self, "_gl_error_notified", False):
+            return
+        self._gl_error_notified = True
+        QTimer.singleShot(
+            0,
+            lambda msg=message: QMessageBox.critical(
+                self,
+                "NestCraft Studio — ошибка OpenGL 3.3",
+                msg,
+            ),
+        )
 
-        # Динамический квад заглушки сечения (6 вершин × vec3)
-        self._cap_vao = glGenVertexArrays(1)
-        self._cap_vbo = glGenBuffers(1)
-        glBindVertexArray(self._cap_vao)
-        glBindBuffer(GL_ARRAY_BUFFER, self._cap_vbo)
-        glBufferData(GL_ARRAY_BUFFER, 4 * 3 * 6, None, GL_DYNAMIC_DRAW)
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
-        glBindVertexArray(0)
+    def initializeGL(self):
+        self._gl_ready = False
+        self._gl_init_error = None
 
-        # Динамический меш-буфер для геометрии помещения (позиция + нормаль)
-        self._room_vao = glGenVertexArrays(1)
-        self._room_vbo = glGenBuffers(1)
-        self._room_ebo = glGenBuffers(1)
-        glBindVertexArray(self._room_vao)
-        glBindBuffer(GL_ARRAY_BUFFER, self._room_vbo)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self._room_ebo)
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 24, ctypes.c_void_p(12))
-        glBindVertexArray(0)
+        gl_version = self._read_gl_string(GL_VERSION)
+        gl_renderer = self._read_gl_string(GL_RENDERER)
+        gl_vendor = self._read_gl_string(GL_VENDOR)
+        _log.info(
+            "Инициализация OpenGL: version=%s, renderer=%s, vendor=%s",
+            gl_version or "?",
+            gl_renderer or "?",
+            gl_vendor or "?",
+        )
+
+        if is_opengl_version_supported(gl_version) is False:
+            _log.error(
+                "Неподдерживаемая версия OpenGL (требуется >= 3.3 Core): GL_VERSION=%s, GL_RENDERER=%s",
+                gl_version or "?",
+                gl_renderer or "?",
+            )
+            msg = format_opengl_init_error(
+                gl_version=gl_version,
+                gl_renderer=gl_renderer,
+                gl_vendor=gl_vendor,
+            )
+            self._gl_init_error = msg
+            self._notify_opengl_init_error(msg)
+            return
+
+        try:
+            glClearColor(1.0, 1.0, 1.0, 1.0)
+            glEnable(GL_DEPTH_TEST)
+            glDepthFunc(GL_LESS)
+            glEnable(GL_PROGRAM_POINT_SIZE)
+            # MSAA если есть
+            glEnable(GL_MULTISAMPLE)
+
+            self._prog_solid = _link_program(_SOLID_VS, _SOLID_FS)
+            self._prog_line = _link_program(_LINE_VS, _LINE_FS)
+            self._prog_section_mask = _link_program(_SECTION_MASK_VS, _SECTION_MASK_FS)
+            self._prog_section_cap = _link_program(_SECTION_CAP_VS, _SECTION_CAP_FS)
+
+            # В OpenGL 3.3 Core GL_STENCIL_BITS удалён (GL_INVALID_ENUM), а внутренний FBO
+            # QOpenGLWidget привязывается в paintGL — проверяем через GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
+            self._stencil_checked_fbo = -1
+            self._detect_stencil_buffer()
+
+            # В Core Profile wide lines не обязательны — обычно [1, 1]
+            try:
+                rng = glGetFloatv(GL_ALIASED_LINE_WIDTH_RANGE)
+                lo = float(rng[0]) if rng is not None else 1.0
+                hi = float(rng[1]) if rng is not None else 1.0
+                if hi < lo:
+                    lo, hi = 1.0, 1.0
+                self._line_width_range = (max(1.0, lo), max(1.0, hi))
+            except Exception as exc:
+                _log.debug("Не удалось запросить GL_ALIASED_LINE_WIDTH_RANGE: %s", exc)
+                self._line_width_range = (1.0, 1.0)
+
+            # Динамический буфер линий (оси, сетка, контуры, цилиндры, превью)
+            self._line_vao = glGenVertexArrays(1)
+            self._line_vbo = glGenBuffers(1)
+            glBindVertexArray(self._line_vao)
+            glBindBuffer(GL_ARRAY_BUFFER, self._line_vbo)
+            glBufferData(GL_ARRAY_BUFFER, 4 * 3 * 4096, None, GL_DYNAMIC_DRAW)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
+            glBindVertexArray(0)
+
+            # Динамический квад заглушки сечения (6 вершин × vec3)
+            self._cap_vao = glGenVertexArrays(1)
+            self._cap_vbo = glGenBuffers(1)
+            glBindVertexArray(self._cap_vao)
+            glBindBuffer(GL_ARRAY_BUFFER, self._cap_vbo)
+            glBufferData(GL_ARRAY_BUFFER, 4 * 3 * 6, None, GL_DYNAMIC_DRAW)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
+            glBindVertexArray(0)
+
+            # Динамический меш-буфер для геометрии помещения (позиция + нормаль)
+            self._room_vao = glGenVertexArrays(1)
+            self._room_vbo = glGenBuffers(1)
+            self._room_ebo = glGenBuffers(1)
+            glBindVertexArray(self._room_vao)
+            glBindBuffer(GL_ARRAY_BUFFER, self._room_vbo)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self._room_ebo)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, ctypes.c_void_p(0))
+            glEnableVertexAttribArray(1)
+            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 24, ctypes.c_void_p(12))
+            glBindVertexArray(0)
+        except Exception as exc:
+            # Граница OpenGL 3.3 Core: при сбое компиляции шейдеров / создания буферов
+            # (старый драйвер, RDP, виртуальная машина) показываем понятную ошибку
+            self._gl_ready = False
+            _log.exception(
+                "Ошибка инициализации OpenGL 3.3 Core (GL_VERSION=%s, GL_RENDERER=%s)",
+                gl_version or "?",
+                gl_renderer or "?",
+            )
+            msg = format_opengl_init_error(
+                gl_version=gl_version,
+                gl_renderer=gl_renderer,
+                gl_vendor=gl_vendor,
+                exc=exc,
+            )
+            self._gl_init_error = msg
+            self._notify_opengl_init_error(msg)
+            return
+
+        self._gl_ready = True
 
     def _detect_stencil_buffer(self) -> bool:
         """Определяет наличие аппаратного stencil-буфера в текущем FBO (OpenGL 3.3 Core).
@@ -362,6 +445,8 @@ class ViewportGpuMixin:
         return self._has_stencil_buffer
 
     def resizeGL(self, w, h):
+        if not getattr(self, "_gl_ready", False):
+            return
         glViewport(0, 0, w, max(1, h))
         self._rebuild_matrices(w, max(1, h))
 

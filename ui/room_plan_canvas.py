@@ -451,7 +451,7 @@ class RoomPlan2DCanvas(QWidget):
             p.drawText(QRectF(sp_mid.x() - 48, sp_mid.y() - 10, 96, 20), Qt.AlignmentFlag.AlignCenter, lbl)
 
         # 5. Узлы и подписи фактических углов (выделяем выбранный угол и непрямые углы != 90°)
-        for idx, v in enumerate(self.room.vertices, start=1):
+        for _idx, v in enumerate(self.room.vertices, start=1):
             sp = self._w2s(v.x, v.z)
             is_v_sel = v.uid == self.selected_vertex_uid
             if is_v_sel:

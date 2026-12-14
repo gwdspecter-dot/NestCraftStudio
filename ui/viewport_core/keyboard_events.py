@@ -19,6 +19,8 @@ class ViewportKeyboardEventsMixin:
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if getattr(self, "_gl_init_error", None):
+            return
         has_rect = (
             self.selecting_rect is not None
             and self.selecting_rect.normalized().width() >= 2
@@ -102,7 +104,7 @@ class ViewportKeyboardEventsMixin:
         if not cmd.capture():
             return False
         # Освобождаем GPU-буферы удаляемых панелей
-        for b, _j, p in cmd.removed_panels:
+        for _b, _j, p in cmd.removed_panels:
             self._free_panel_gpu(p)
         for _i, b in cmd.removed_blocks:
             for p in getattr(b, "panels", []):
