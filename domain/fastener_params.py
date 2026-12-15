@@ -22,6 +22,14 @@ from domain.fastener_formulas import (
     normalize_fastener_formula,
     recalculate_typed_row,
 )
+from domain.fastener_corner_bracket import (
+    CornerBracketParams,
+    recalculate_corner_bracket_row,
+)
+from domain.fastener_double_minifix import (
+    DoubleMinifixParams,
+    recalculate_double_minifix_row,
+)
 from domain.fastener_shelf_pin import ShelfPinParams, recalculate_shelf_pin_row
 
 
@@ -824,7 +832,8 @@ def compute_rows_dirty_state(
 ) -> tuple[bool, set[int]]:
     """Сравнивает текущий список строк с последним сохранённым снимком.
 
-    Поддерживает ``ConfirmatParams``, ``EccentricParams``, ``DowelParams``, ``HingeParams`` и ``ShelfPinParams``.
+    Поддерживает ``ConfirmatParams``, ``EccentricParams``, ``DowelParams``, ``HingeParams``,
+    ``ShelfPinParams``, ``CornerBracketParams`` и ``DoubleMinifixParams``.
     Возвращает ``(is_dirty, dirty_row_indices)`` для отображения статуса ``*`` в заголовке и таблице.
     При сравнении формульные строки приводятся к одной толщине ``panel_thickness``, чтобы смена
     толщины плиты в предпросмотре не помечала неизменённые строки как несохранённые.
@@ -840,6 +849,10 @@ def compute_rows_dirty_state(
                 recalculate_hinge_row(c, panel_thickness=panel_thickness)
             elif isinstance(c, ShelfPinParams):
                 recalculate_shelf_pin_row(c, panel_thickness=panel_thickness)
+            elif isinstance(c, CornerBracketParams):
+                recalculate_corner_bracket_row(c, panel_thickness=panel_thickness)
+            elif isinstance(c, DoubleMinifixParams):
+                recalculate_double_minifix_row(c, panel_thickness=panel_thickness)
             else:
                 recalculate_confirmat_row(c, panel_thickness=panel_thickness)
         return c.to_dict()

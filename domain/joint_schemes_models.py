@@ -122,6 +122,8 @@ class FastenerRef:
     face_offset_a: float | None = None
     shelf_pin_offset_y: float | None = None
     hinge_params: dict[str, float] | None = None
+    corner_bracket_params: dict[str, Any] | None = None
+    double_minifix_params: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self.fastener_id = str(self.fastener_id or "").strip()
@@ -150,6 +152,36 @@ class FastenerRef:
             }
         else:
             self.hinge_params = None
+        if isinstance(self.corner_bracket_params, dict) and self.corner_bracket_params:
+            clean_cb: dict[str, Any] = {}
+            for k, v in self.corner_bracket_params.items():
+                key = str(k).lower().strip()
+                if not key:
+                    continue
+                if key == "swap_wings":
+                    clean_cb[key] = bool(v)
+                elif key == "bracket_side":
+                    iv = int(_safe_float(v, 0.0))
+                    clean_cb[key] = 1 if iv > 0 else (-1 if iv < 0 else 0)
+                else:
+                    clean_cb[key] = max(0.0, _safe_float(v, 0.0))
+            self.corner_bracket_params = clean_cb or None
+        else:
+            self.corner_bracket_params = None
+        if isinstance(self.double_minifix_params, dict) and self.double_minifix_params:
+            clean_dm: dict[str, Any] = {}
+            for k, v in self.double_minifix_params.items():
+                key = str(k).lower().strip()
+                if not key:
+                    continue
+                if key == "cam_side":
+                    iv = int(_safe_float(v, 0.0))
+                    clean_dm[key] = 1 if iv > 0 else (-1 if iv < 0 else 0)
+                else:
+                    clean_dm[key] = max(0.0, _safe_float(v, 0.0))
+            self.double_minifix_params = clean_dm or None
+        else:
+            self.double_minifix_params = None
 
     @property
     def is_empty(self) -> bool:
@@ -165,9 +197,30 @@ class FastenerRef:
         """True, если ссылка указывает на полкодержатель."""
         return self.shelf_pin_offset_y is not None or self.fastener_id.startswith("ctor_shelf_pin_")
 
+    @property
+    def is_corner_bracket(self) -> bool:
+        """True, если ссылка указывает на мебельный уголок."""
+        return bool(self.corner_bracket_params) or self.fastener_id.startswith("ctor_corner_bracket_")
+
+    @property
+    def is_double_minifix(self) -> bool:
+        """True, если ссылка указывает на двухстороннюю стяжку."""
+        return bool(self.double_minifix_params) or self.fastener_id.startswith("ctor_double_minifix_")
+
     def effective_diameter(self, fallback: float = 7.0) -> float:
         if self.hinge_params:
             d = _safe_float(self.hinge_params.get("d"), 0.0)
+            if d > 0:
+                return d
+        if self.corner_bracket_params:
+            d = max(
+                _safe_float(self.corner_bracket_params.get("d1"), 0.0),
+                _safe_float(self.corner_bracket_params.get("d2"), 0.0),
+            )
+            if d > 0:
+                return d
+        if self.double_minifix_params:
+            d = _safe_float(self.double_minifix_params.get("d"), 0.0)
             if d > 0:
                 return d
         if self.drill_face_diameter is not None and self.drill_face_diameter > 0:
@@ -181,6 +234,17 @@ class FastenerRef:
     def effective_depth(self, fallback: float = 42.0) -> float:
         if self.hinge_params:
             h = _safe_float(self.hinge_params.get("h"), 0.0)
+            if h > 0:
+                return h
+        if self.corner_bracket_params:
+            h = max(
+                _safe_float(self.corner_bracket_params.get("h1"), 0.0),
+                _safe_float(self.corner_bracket_params.get("h2"), 0.0),
+            )
+            if h > 0:
+                return h
+        if self.double_minifix_params:
+            h = _safe_float(self.double_minifix_params.get("h"), 0.0)
             if h > 0:
                 return h
         if self.drill_edge_depth is not None and self.drill_edge_depth > 0:
@@ -219,6 +283,8 @@ class FastenerRef:
             face_offset_a=self.face_offset_a,
             shelf_pin_offset_y=self.shelf_pin_offset_y,
             hinge_params=dict(self.hinge_params) if self.hinge_params else None,
+            corner_bracket_params=dict(self.corner_bracket_params) if self.corner_bracket_params else None,
+            double_minifix_params=dict(self.double_minifix_params) if self.double_minifix_params else None,
         )
 
     def to_dict(self, *, include_model_params: bool = True) -> dict[str, Any]:
@@ -256,6 +322,10 @@ class FastenerRef:
                 out["shelf_pin_offset_y"] = float(self.shelf_pin_offset_y)
             if self.hinge_params:
                 out["hinge_params"] = dict(self.hinge_params)
+            if self.corner_bracket_params:
+                out["corner_bracket_params"] = dict(self.corner_bracket_params)
+            if self.double_minifix_params:
+                out["double_minifix_params"] = dict(self.double_minifix_params)
         return out
 
     @classmethod
@@ -267,6 +337,8 @@ class FastenerRef:
         if not isinstance(data, dict):
             return None
         raw_hp = data.get("hinge_params")
+        raw_cb = data.get("corner_bracket_params")
+        raw_dm = data.get("double_minifix_params")
         ref = cls(
             fastener_id=str(data.get("fastener_id") or ""),
             name=str(data.get("name") or ""),
@@ -285,6 +357,8 @@ class FastenerRef:
             face_offset_a=data.get("face_offset_a"),
             shelf_pin_offset_y=data.get("shelf_pin_offset_y"),
             hinge_params=dict(raw_hp) if isinstance(raw_hp, dict) else None,
+            corner_bracket_params=dict(raw_cb) if isinstance(raw_cb, dict) else None,
+            double_minifix_params=dict(raw_dm) if isinstance(raw_dm, dict) else None,
         )
         return None if ref.is_empty else ref
 
@@ -579,4 +653,6 @@ class SchemeFastenerPlacement:
     shelf_pin_offset_y: float | None = None
     slot_key: str = ""
     hinge_params: dict[str, float] | None = None
+    corner_bracket_params: dict[str, Any] | None = None
+    double_minifix_params: dict[str, Any] | None = None
 

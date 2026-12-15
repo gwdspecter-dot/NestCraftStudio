@@ -76,6 +76,7 @@ class ViewportMousePressMoveMixin:
                 and not self.measure_mode
                 and not self.paste_mode
                 and not self.panel_place_mode
+                and not self.machining_mode
             ):
                 picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
                 if picked is not None:
@@ -201,6 +202,8 @@ class ViewportMousePressMoveMixin:
                             "cam_offset_x": placement.get("cam_offset_x"),
                             "shelf_pin_offset_y": placement.get("shelf_pin_offset_y"),
                             "hinge_params": placement.get("hinge_params"),
+                            "corner_bracket_params": placement.get("corner_bracket_params"),
+                            "double_minifix_params": placement.get("double_minifix_params"),
                         }
                         self._active_hole_owner = (blk, "joint", rec.uid)
                         self.selecting_rect = None
@@ -214,7 +217,13 @@ class ViewportMousePressMoveMixin:
                         self.update()
                         return
 
-            if self.is_ortho and not self.drag_mode and not self.panel_place_mode and self.fastener_pick_stage == 0:
+            if (
+                self.is_ortho
+                and not self.drag_mode
+                and not self.panel_place_mode
+                and not self.machining_mode
+                and self.fastener_pick_stage == 0
+            ):
                 self.selecting_rect = QRect(event.pos(), event.pos())
 
     def mouseMoveEvent(self, event):
@@ -351,6 +360,7 @@ class ViewportMousePressMoveMixin:
             and self.fastener_pick_stage == 0
             and not self.measure_mode
             and not self.panel_place_mode
+            and not self.machining_mode
         ):
             picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
             if picked is not None:
@@ -380,6 +390,12 @@ class ViewportMousePressMoveMixin:
         # Hover 3D-отверстий (для подсветки группы стыка/ассоциации и навигации)
         if not event.buttons():
             self._update_hole_hover(event.pos().x(), event.pos().y())
+
+        if self.machining_mode:
+            if not (event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton)):
+                self._handle_machining_move(event.pos().x(), event.pos().y(), mods=event.modifiers())
+                self.last_mouse_pos = event.pos()
+                return
 
         if self.panel_place_mode:
             self.ctrl_held = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
@@ -559,6 +575,7 @@ class ViewportMousePressMoveMixin:
                     or self.measure_mode
                     or self.resize_mode
                     or self.panel_place_mode
+                    or self.machining_mode
                 ):
                     try:
                         self.unsetCursor()
@@ -576,6 +593,7 @@ class ViewportMousePressMoveMixin:
                 or self.measure_mode
                 or self.resize_mode
                 or self.panel_place_mode
+                or self.machining_mode
             ):
                 try:
                     if hit is not None:

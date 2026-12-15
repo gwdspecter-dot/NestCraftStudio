@@ -19,6 +19,7 @@ from domain.joint_geom import (
     joint_array_points,
     single_joint_edge_margin,
 )
+from domain.joint_double_minifix import find_double_minifix_joint
 from domain.joint_hinge import find_hinge_joint
 
 _log = logging.getLogger("nestcraft.joint")
@@ -306,6 +307,16 @@ class JointRecord:
             params["hinge_params"] = dict(main_ref.hinge_params)
         elif main_ref.is_hinge:
             params["fastener_type"] = "hinge"
+        if main_ref.corner_bracket_params:
+            params["fastener_type"] = "corner_bracket"
+            params["corner_bracket_params"] = dict(main_ref.corner_bracket_params)
+        elif main_ref.is_corner_bracket:
+            params["fastener_type"] = "corner_bracket"
+        if main_ref.double_minifix_params:
+            params["fastener_type"] = "double_minifix"
+            params["double_minifix_params"] = dict(main_ref.double_minifix_params)
+        elif main_ref.is_double_minifix:
+            params["fastener_type"] = "double_minifix"
         return cls(
             uid=uid,
             panel_a_uid=panel_a_uid,
@@ -451,12 +462,66 @@ def is_hinge_joint_record(record: JointRecord | None) -> bool:
     return False
 
 
-def find_joint_for_record(panel_a, panel_b, record: JointRecord | None = None) -> Joint | None:
-    """Ищет контакт двух панелей с учётом типа записи стыка (обычный стык или петля 90°/180°)."""
+def is_corner_bracket_joint_record(record: JointRecord | None) -> bool:
+    """True, если запись стыка относится к мебельному уголку (одиночному или по схеме)."""
+    if record is None:
+        return False
+    params = record.params if isinstance(record.params, dict) else {}
+    if str(params.get("fastener_type") or "").lower().strip() == "corner_bracket":
+        return True
+    if isinstance(params.get("corner_bracket_params"), dict) and params.get("corner_bracket_params"):
+        return True
+    if str(getattr(record, "fastener_id", "") or "").startswith("ctor_corner_bracket_"):
+        return True
+    if is_scheme_joint_record(record):
+        sch = resolve_joint_scheme(record)
+        if sch is not None:
+            if getattr(sch.main_fastener, "is_corner_bracket", False):
+                return True
+            if sch.aux_fastener is not None and getattr(sch.aux_fastener, "is_corner_bracket", False):
+                return True
+    return False
+
+
+def is_double_minifix_joint_record(record: JointRecord | None) -> bool:
+    """True, если запись стыка относится к двухсторонней стяжке (одиночной или по схеме)."""
+    if record is None:
+        return False
+    params = record.params if isinstance(record.params, dict) else {}
+    if str(params.get("fastener_type") or "").lower().strip() == "double_minifix":
+        return True
+    if isinstance(params.get("double_minifix_params"), dict) and params.get("double_minifix_params"):
+        return True
+    if str(getattr(record, "fastener_id", "") or "").startswith("ctor_double_minifix_"):
+        return True
+    if is_scheme_joint_record(record):
+        sch = resolve_joint_scheme(record)
+        if sch is not None and (
+            getattr(sch.main_fastener, "is_double_minifix", False)
+            or (sch.aux_fastener is not None and getattr(sch.aux_fastener, "is_double_minifix", False))
+        ):
+            return True
+    return False
+
+
+def find_joint_for_record(
+    panel_a,
+    panel_b,
+    record: JointRecord | None = None,
+    *,
+    all_panels: list[Any] | None = None,
+) -> Joint | None:
+    """Ищет контакт двух панелей с учётом типа записи (обычный стык, петля или двойная стяжка)."""
     if is_hinge_joint_record(record):
         params = record.params if (record is not None and isinstance(record.params, dict)) else {}
         facade_side = str(params.get("facade_side") or "auto")
         return find_hinge_joint(panel_a, panel_b, tol=6.0, facade_side=facade_side)
+    if is_double_minifix_joint_record(record):
+        params = record.params if (record is not None and isinstance(record.params, dict)) else {}
+        part_uid = str(params.get("partition_panel_uid") or "").strip()
+        return find_double_minifix_joint(
+            panel_a, panel_b, all_panels=all_panels, partition_uid=part_uid, tol=3.0,
+        )
     joint = find_joint(panel_a, panel_b)
     if joint is None:
         joint = find_joint(panel_a, panel_b, tol=3.0)
@@ -673,6 +738,37 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "face_offset_a": getattr(pl, "face_offset_a", None),
                 "shelf_pin_offset_y": getattr(pl, "shelf_pin_offset_y", None),
                 "hinge_params": getattr(pl, "hinge_params", None),
+                "corner_bracket_params": (
+                    {
+                        **dict(getattr(pl, "corner_bracket_params")),
+                        **(
+                            {"bracket_side": int(record.params["bracket_side"])}
+                            if isinstance(record.params, dict) and record.params.get("bracket_side") is not None
+                            else {}
+                        ),
+                        **(
+                            {"swap_wings": bool(record.params["swap_wings"])}
+                            if isinstance(record.params, dict) and "swap_wings" in record.params
+                            else {}
+                        ),
+                    }
+                    if isinstance(getattr(pl, "corner_bracket_params", None), dict)
+                    and getattr(pl, "corner_bracket_params", None)
+                    else None
+                ),
+                "double_minifix_params": (
+                    {
+                        **dict(getattr(pl, "double_minifix_params")),
+                        **(
+                            {"cam_side": int(record.params["cam_side"])}
+                            if isinstance(record.params, dict) and record.params.get("cam_side") is not None
+                            else {}
+                        ),
+                    }
+                    if isinstance(getattr(pl, "double_minifix_params", None), dict)
+                    and getattr(pl, "double_minifix_params", None)
+                    else None
+                ),
             }
             for pl in evaluate_scheme_fasteners(
                 joint, scheme, slot_overrides=get_joint_slot_overrides(record)
@@ -712,6 +808,17 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
     shelf_pin_y = float(raw_sp_y) if raw_sp_y is not None else None
     raw_hp = params.get("hinge_params")
     hinge_params = dict(raw_hp) if isinstance(raw_hp, dict) and raw_hp else None
+    raw_cb = params.get("corner_bracket_params")
+    cb_params: dict[str, Any] | None = dict(raw_cb) if isinstance(raw_cb, dict) and raw_cb else None
+    if cb_params is not None:
+        if params.get("bracket_side") is not None and "bracket_side" not in cb_params:
+            cb_params["bracket_side"] = int(params["bracket_side"])
+        if "swap_wings" in params and "swap_wings" not in cb_params:
+            cb_params["swap_wings"] = bool(params["swap_wings"])
+    raw_dm = params.get("double_minifix_params")
+    dm_params: dict[str, Any] | None = dict(raw_dm) if isinstance(raw_dm, dict) and raw_dm else None
+    if dm_params is not None and params.get("cam_side") is not None and "cam_side" not in dm_params:
+        dm_params["cam_side"] = int(params["cam_side"])
     base_name = _fastener_display_name(record)
     article = str(params.get("article") or params.get("sku") or "").strip()
 
@@ -744,6 +851,8 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "cam_offset_x": cam_off_x,
                 "shelf_pin_offset_y": shelf_pin_y,
                 "hinge_params": hinge_params,
+                "corner_bracket_params": cb_params,
+                "double_minifix_params": dm_params,
             }
         )
     return out
@@ -758,12 +867,20 @@ def _fastener_display_name(jr: JointRecord) -> str:
     ftype = str(params.get("fastener_type") or "").lower().strip()
     if ftype == "hinge" or isinstance(params.get("hinge_params"), dict):
         return "Петля"
+    if ftype == "corner_bracket" or isinstance(params.get("corner_bracket_params"), dict):
+        return "Уголок"
+    if ftype == "double_minifix" or isinstance(params.get("double_minifix_params"), dict):
+        return "Двухсторонняя стяжка"
     if ftype == "shelf_pin" or params.get("shelf_pin_offset_y") is not None:
         return "Полкодержатель"
     preset = get_fastener_preset(jr.preset_id) if jr.preset_id else {}
     fid = str(jr.fastener_id or preset.get("fastener_id") or "").lower()
     if "hinge" in fid:
         return "Петля"
+    if "corner_bracket" in fid or "bracket" in fid:
+        return "Уголок"
+    if "double_minifix" in fid:
+        return "Двухсторонняя стяжка"
     if "shelf_pin" in fid:
         return "Полкодержатель"
     if "minifix" in fid or "eccentric" in fid:

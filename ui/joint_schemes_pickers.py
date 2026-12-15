@@ -95,6 +95,8 @@ def _collect_available_fasteners(
         face_a = raw.get("face_offset_a")
         sp_y = raw.get("shelf_pin_offset_y")
         hinge_params = raw.get("hinge_params")
+        cb_params = raw.get("corner_bracket_params")
+        dm_params = raw.get("double_minifix_params")
         ref = FastenerRef(
             fastener_id=fid,
             name=name,
@@ -113,6 +115,8 @@ def _collect_available_fasteners(
             face_offset_a=face_a,
             shelf_pin_offset_y=sp_y,
             hinge_params=dict(hinge_params) if isinstance(hinge_params, dict) else None,
+            corner_bracket_params=dict(cb_params) if isinstance(cb_params, dict) else None,
+            double_minifix_params=dict(dm_params) if isinstance(dm_params, dict) else None,
         )
         key = (ref.fastener_id, ref.name)
         if key not in seen_keys:
@@ -137,6 +141,30 @@ def _collect_available_fasteners(
                     x_bits.append(f"A2={a2_v:g}")
                 x_tail = (" / " + ", ".join(x_bits)) if x_bits else ""
                 params = f"Ø{d_s}×{h_s} / Y={y_s}{x_tail} мм"
+            elif ftype == "corner_bracket" or fid.startswith("ctor_corner_bracket_") or ref.is_corner_bracket:
+                cb = ref.corner_bracket_params or {}
+
+                def _w_lbl(idx: int) -> str:
+                    s = "1" if idx == 1 else "2"
+                    wd = float(cb.get(f"d{s}", 0.0) or 0.0)
+                    wh = float(cb.get(f"h{s}", 0.0) or 0.0)
+                    wn = int(round(float(cb.get(f"n{s}", 0.0) or 0.0)))
+                    wb = float(cb.get(f"b{s}", 0.0) or 0.0)
+                    if wd <= 0 or wh <= 0 or wn <= 0:
+                        return f"К{idx}: выкл"
+                    rows_cnt = 2 if wb > 0.05 else 1
+                    cnt_s = f"{wn}×2" if rows_cnt == 2 else f"{wn}"
+                    return f"К{idx}: Ø{wd:g}×{wh:g} ({cnt_s})"
+
+                params = f"{_w_lbl(1)} | {_w_lbl(2)} мм"
+            elif ftype == "double_minifix" or fid.startswith("ctor_double_minifix_") or ref.is_double_minifix:
+                dm = ref.double_minifix_params or {}
+                dm_d = float(dm.get("d", d_edge) or 0.0)
+                dm_h = float(dm.get("h", eff_dep) or 0.0)
+                dm_d1 = float(dm.get("d1", d1) or 0.0)
+                dm_h1 = float(dm.get("h1", h1_face or 0.0) or 0.0)
+                dm_a = float(dm.get("a", 0.0) or 0.0)
+                params = f"Ø{dm_d:g}×{dm_h:g} / чашка Ø{dm_d1:g}×{dm_h1:g} / A={dm_a:g} мм"
             elif ftype == "minifix" or (cam_d is not None and float(cam_d or 0.0) > 0):
                 h1_s = f"{float(h1_face):g}" if h1_face is not None else "—"
                 d2_s = f"{float(cam_d):g}" if cam_d is not None else "0"

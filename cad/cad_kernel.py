@@ -11,6 +11,7 @@ except ImportError:  # pragma: no cover
 
 from build123d import Box, Cylinder, Pos, Rot, Align, Rotation, Extrinsic
 import logging
+from cad.panel_modifiers_brep import apply_panel_modifiers_brep
 
 
 # Глобальный замок B-Rep: OCC/build123d не потокобезопасны
@@ -26,13 +27,40 @@ class CADKernel:
 
     @staticmethod
     def build_panel_solid_data(
-        x, y, z, width, height, depth, grooves=None, holes=None, rx=0.0, ry=0.0, rz=0.0
+        x,
+        y,
+        z,
+        width,
+        height,
+        depth,
+        grooves=None,
+        holes=None,
+        rx=0.0,
+        ry=0.0,
+        rz=0.0,
+        *,
+        modifiers=None,
+        thickness_axis=None,
+        modifier_errors_out=None,
     ):
         """B-Rep из plain-данных (безопасно вызывать из worker-потока)."""
         solid = Box(
             float(width), float(height), float(depth),
             align=(Align.MIN, Align.MIN, Align.MIN)
         )
+        if modifiers:
+            dims = (float(width), float(height), float(depth))
+            t_ax = (
+                int(thickness_axis) % 3
+                if thickness_axis is not None
+                else int(min(range(3), key=lambda i: dims[i]))
+            )
+            solid, mod_errors = apply_panel_modifiers_brep(
+                solid, float(width), float(height), float(depth), t_ax, modifiers
+            )
+            if modifier_errors_out is not None and mod_errors:
+                modifier_errors_out.extend(mod_errors)
+
         for groove in grooves or []:
             gx, gy, gz, gw, gh, gd = groove
             cutter = Pos(gx, gy, gz) * Box(
@@ -97,8 +125,9 @@ class CADKernel:
 
     @staticmethod
     def build_panel_solid(panel):
-        """Создает точное B-Rep тело панели с пазами, присадкой и ориентацией."""
-        return CADKernel.build_panel_solid_data(
+        """Создает точное B-Rep тело панели с обработками, пазами, присадкой и ориентацией."""
+        mod_errors: list[str] = []
+        solid = CADKernel.build_panel_solid_data(
             panel.x, panel.y, panel.z,
             panel.width, panel.height, panel.depth,
             getattr(panel, "grooves", []),
@@ -106,7 +135,13 @@ class CADKernel:
             getattr(panel, "rx", 0.0),
             getattr(panel, "ry", 0.0),
             getattr(panel, "rz", 0.0),
+            modifiers=getattr(panel, "modifiers", None),
+            thickness_axis=getattr(panel, "thickness_axis", None),
+            modifier_errors_out=mod_errors,
         )
+        if hasattr(panel, "modifier_brep_errors") and not getattr(panel, "_is_snapshot", False):
+            panel.modifier_brep_errors = mod_errors
+        return solid
 
     @staticmethod
     def warmup():
@@ -301,11 +336,17 @@ class CADKernel:
         a0, a1 = aabb
         uid = getattr(p, "uid", None) or id(p)
         gen = int(getattr(p, "geometry_generation", 0))
+        mods = getattr(p, "modifiers", None) or ()
+        mod_sig = tuple(
+            m.signature() if hasattr(m, "signature") else repr(m)
+            for m in mods
+        )
         return (
             uid,
             gen,
             round(float(a0[0]), 3), round(float(a0[1]), 3), round(float(a0[2]), 3),
             round(float(a1[0]), 3), round(float(a1[1]), 3), round(float(a1[2]), 3),
+            mod_sig,
         )
 
     @staticmethod

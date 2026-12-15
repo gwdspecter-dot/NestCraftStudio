@@ -7,6 +7,7 @@ from typing import Any
 from app.undo_base import Command
 from domain.relations import reapply_panel_block_features as _reapply_panel_block_joints
 from infra.logging_setup import get_logger
+from models.panel_modifiers import normalize_modifiers_list
 
 _log = get_logger("undo")
 
@@ -659,3 +660,32 @@ class SetHolesCommand(Command):
         if hasattr(self.panel, "fastener_issues"):
             self.panel.fastener_issues = list(self.old_fastener_issues)
         self.panel.rebuild_geometry()
+
+
+class SetPanelModifiersCommand(Command):
+    """Замена списка параметрических обработок панели с пересчётом геометрии и стыков."""
+
+    def __init__(
+        self,
+        panel,
+        old_modifiers: list,
+        new_modifiers: list,
+        description: str = "Обработка панели",
+    ):
+        super().__init__(description)
+        self.panel = panel
+        self.old_modifiers = [m.clone(new_uid=False) for m in normalize_modifiers_list(old_modifiers)]
+        self.new_modifiers = [m.clone(new_uid=False) for m in normalize_modifiers_list(new_modifiers)]
+
+    def _apply_list(self, mods: list) -> None:
+        self.panel.modifiers = [m.clone(new_uid=False) for m in mods]
+        if hasattr(self.panel, "modifier_brep_errors"):
+            self.panel.modifier_brep_errors = []
+        self.panel.rebuild_geometry()
+        _reapply_panel_block_joints(self.panel)
+
+    def redo(self) -> None:
+        self._apply_list(self.new_modifiers)
+
+    def undo(self) -> None:
+        self._apply_list(self.old_modifiers)

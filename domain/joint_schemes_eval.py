@@ -265,6 +265,8 @@ def resolve_scheme_fastener_ref(
         or out.drill_edge_diameter is not None
         or out.drill_edge_depth is not None
         or bool(out.hinge_params)
+        or bool(out.corner_bracket_params)
+        or bool(out.double_minifix_params)
         or out.shelf_pin_offset_y is not None
     )
     if has_embedded and not prefer_constructor:
@@ -290,6 +292,26 @@ def resolve_scheme_fastener_ref(
         }
     else:
         out.hinge_params = None
+
+    raw_cb = match.get("corner_bracket_params")
+    if isinstance(raw_cb, dict) and raw_cb:
+        out.corner_bracket_params = {
+            str(k).lower().strip(): (bool(v) if str(k).lower().strip() == "swap_wings" else _safe_float(v, 0.0))
+            for k, v in raw_cb.items()
+            if str(k).strip()
+        }
+    else:
+        out.corner_bracket_params = None
+
+    raw_dm = match.get("double_minifix_params")
+    if isinstance(raw_dm, dict) and raw_dm:
+        out.double_minifix_params = {
+            str(k).lower().strip(): max(0.0, _safe_float(v, 0.0))
+            for k, v in raw_dm.items()
+            if str(k).strip()
+        }
+    else:
+        out.double_minifix_params = None
 
     d1_raw = match.get("drill_face_diameter", match.get("d1"))
     h1_face = _safe_opt_nonneg_float(match.get("drill_face_depth"))
@@ -450,6 +472,8 @@ def evaluate_scheme_fasteners(
                 shelf_pin_offset_y=main_ref.shelf_pin_offset_y,
                 slot_key=slot_key,
                 hinge_params=dict(main_ref.hinge_params) if main_ref.hinge_params else None,
+                corner_bracket_params=dict(main_ref.corner_bracket_params) if main_ref.corner_bracket_params else None,
+                double_minifix_params=dict(main_ref.double_minifix_params) if main_ref.double_minifix_params else None,
             )
         )
 
@@ -503,6 +527,8 @@ def evaluate_scheme_fasteners(
                     shelf_pin_offset_y=aux_ref.shelf_pin_offset_y,
                     slot_key=slot_key,
                     hinge_params=dict(aux_ref.hinge_params) if aux_ref.hinge_params else None,
+                    corner_bracket_params=dict(aux_ref.corner_bracket_params) if aux_ref.corner_bracket_params else None,
+                    double_minifix_params=dict(aux_ref.double_minifix_params) if aux_ref.double_minifix_params else None,
                 )
             )
 

@@ -85,6 +85,8 @@ class ViewportPanelPlacementMixin:
         """Активирует интерактивный режим постановки панели во вьюпорте."""
         self.stop_measure_mode()
         self.stop_fastener_mode()
+        if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
+            self.stop_machining_mode(quiet=True)
         if getattr(self, "drag_mode", False):
             self.cancel_drag_mode(quiet=True)
         if getattr(self, "paste_mode", False) or getattr(self, "clipboard_await_anchor", False):

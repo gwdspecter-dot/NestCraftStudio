@@ -14,6 +14,8 @@ from domain.joint_geom import (
     is_face_drilling,
     resolve_fastener,
 )
+from domain.joint_corner_bracket import build_corner_bracket_preview_cylinders
+from domain.joint_double_minifix import build_double_minifix_preview_cylinders
 from domain.joint_hinge import build_hinge_preview_cylinders
 
 _log = logging.getLogger("nestcraft.joint")
@@ -582,6 +584,8 @@ def build_fastener_preview_cylinders(
     cam_offset_x: float | None = None,
     shelf_pin_offset_y: float | None = None,
     hinge_params: dict[str, Any] | None = None,
+    corner_bracket_params: dict[str, Any] | None = None,
+    double_minifix_params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Строит точный набор 3D-цилиндров (мировые координаты) для превью крепежа на стыке.
 
@@ -592,12 +596,18 @@ def build_fastener_preview_cylinders(
     - для шканта: ØD×H1 в пласть и ØD×H2 в торец (или по 0,5 H в стыке торец-торец);
     - для полкодержателя: глухое отверстие ØD×H в пласть боковины со смещением Y от низа полки,
       центральный буртик и опорный штифт под полкой;
+    - для уголка: глухие отверстия двух независимых крыльев на внутреннем угле Т-стыка;
+    - для двухсторонней стяжки: шток ØD в торцы (и сквозь перегородку) + две чашки ØD1×H1;
     - для мебельной петли (90° и 180°): чашка ØD×H, винты ØD1×H1 и ответная планка ØD2×H2 / ØD3×H3.
     """
     if joint is None or world_pt is None:
         return []
     if isinstance(hinge_params, dict) and hinge_params and getattr(joint, "hinge_frame", None) is not None:
         return build_hinge_preview_cylinders(joint, world_pt, hinge_params)
+    if isinstance(corner_bracket_params, dict) and corner_bracket_params:
+        return build_corner_bracket_preview_cylinders(joint, world_pt, corner_bracket_params)
+    if isinstance(double_minifix_params, dict) and double_minifix_params:
+        return build_double_minifix_preview_cylinders(joint, world_pt, double_minifix_params)
     ha, hb = make_joint_holes(
         joint,
         world_pt,

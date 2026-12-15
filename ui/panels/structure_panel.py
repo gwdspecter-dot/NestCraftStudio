@@ -25,6 +25,7 @@ from domain.joint import (
 )
 from infra.logging_setup import get_logger
 from models.panel import Block, Panel
+from ui.panels.panel_modifiers_widget import format_modifier_summary
 from ui.theme import current_theme
 
 _log = get_logger("structure_panel")
@@ -36,6 +37,7 @@ _ICON_FILES: dict[str, str] = {
     "joint": "struct_joint.svg",
     "fastener": "struct_fastener.svg",
     "assoc": "struct_assoc.svg",
+    "modifier": "tool_machining.svg",
     "room_frame": "room_frame.svg",
     "room_wall": "room_wall.svg",
     "room_door": "room_door.svg",
@@ -105,6 +107,9 @@ class StructureDock(QDockWidget):
     room_product_edit_requested = pyqtSignal(str)
     # Контекстные действия по объектам помещения: (action, kind, uid)
     room_action_requested = pyqtSignal(str, str, str)
+    # Выбор и удаление обработки панели: (panel, mod_uid)
+    modifier_selected = pyqtSignal(object, str)
+    modifier_delete_requested = pyqtSignal(object, str)
 
     def __init__(self, parent=None):
         super().__init__("Структура модели", parent)
@@ -139,6 +144,7 @@ class StructureDock(QDockWidget):
             "joint": t.warning,
             "fastener": t.text_dim,
             "assoc": t.accent,
+            "modifier": t.accent,
             "room_frame": t.accent,
             "room_wall": t.text,
             "room_door": t.accent,
@@ -194,6 +200,7 @@ class StructureDock(QDockWidget):
                 p_item = QTreeWidgetItem(parent_root, [panel.name, "", panel.code])
                 p_item.setIcon(0, self._icons["panel"])
                 p_item.setData(0, Qt.ItemDataRole.UserRole, panel)
+                self._append_panel_modifiers(p_item, panel)
 
         # 2. Пользовательские блоки (is_root=False) и их панели
         for block in blocks:
@@ -211,6 +218,7 @@ class StructureDock(QDockWidget):
                 p_item = QTreeWidgetItem(b_item, [panel.name, p_pos, panel.code])
                 p_item.setIcon(0, self._icons["panel"])
                 p_item.setData(0, Qt.ItemDataRole.UserRole, panel)
+                self._append_panel_modifiers(p_item, panel)
 
         # 3. Одиночная фурнитура (прямые листовые элементы) и стыки (узлы-контейнеры) без позиций
         for block in blocks:
@@ -302,6 +310,19 @@ class StructureDock(QDockWidget):
                 a_item = QTreeWidgetItem(parent_item, [a_label, "", size_txt])
                 a_item.setIcon(0, self._icons["assoc"])
                 a_item.setData(0, Qt.ItemDataRole.UserRole, ("assoc", block, ref.uid))
+
+    def _append_panel_modifiers(self, p_item: QTreeWidgetItem, panel: Panel) -> None:
+        """Добавляет дочерние узлы обработок (скругления, фаски, пазы, вырезы) под панелью."""
+        mods = getattr(panel, "modifiers", None) or []
+        if not mods:
+            return
+        for mod in mods:
+            lbl = format_modifier_summary(mod)
+            if not getattr(mod, "enabled", True):
+                lbl = f"[выкл.] {lbl}"
+            m_item = QTreeWidgetItem(p_item, [lbl, "", ""])
+            m_item.setIcon(0, self._icons["modifier"])
+            m_item.setData(0, Qt.ItemDataRole.UserRole, ("modifier", panel, str(mod.uid)))
 
     def load_structure(self, model_name: str, blocks: list[Block], order_number: str = "") -> None:
         """Заполняет дерево панелями, блоками, стыками, одиночной фурнитурой и ассоциациями."""
@@ -622,6 +643,15 @@ class StructureDock(QDockWidget):
                     if chosen is act_del:
                         self.joint_delete_requested.emit(owner_block, uid)
                     return
+            if isinstance(c_data, tuple) and len(c_data) >= 3 and c_data[0] == "modifier":
+                owner_panel, uid = c_data[1], str(c_data[2] or "")
+                if owner_panel is not None and uid:
+                    menu = QMenu(self)
+                    act_del = menu.addAction("Удалить обработку")
+                    chosen = menu.exec(self.tree.viewport().mapToGlobal(pos))
+                    if chosen is act_del:
+                        self.modifier_delete_requested.emit(owner_panel, uid)
+                    return
 
         panels = self._collect_selected_panels()
         if not panels:
@@ -695,6 +725,10 @@ class StructureDock(QDockWidget):
                     return
                 if kind == "assoc" and owner_block is not None and uid:
                     self.assoc_selected.emit(owner_block, uid)
+                    return
+                if kind == "modifier" and owner_block is not None and uid:
+                    owner_block.selected = True
+                    self.modifier_selected.emit(owner_block, uid)
                     return
             if isinstance(data, (Panel, Block)):
                 data.selected = True

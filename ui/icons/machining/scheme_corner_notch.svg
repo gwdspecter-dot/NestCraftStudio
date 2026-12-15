@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="150" viewBox="0 0 320 150" fill="none">
+  <path d="M52 132V74H122C127.5 74 132 69.5 132 64V26H282V132H52Z" fill="#1E293B"/>
+  <path d="M52 74V26H132" stroke="#787880" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <path d="M52 132V74H122C127.5 74 132 69.5 132 64V26H282V132H52Z" stroke="#E2F1FF" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M52 74H122C127.5 74 132 69.5 132 64V26" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M52 26V10M132 26V10M52 14H132" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="87" y="11" fill="#7DD3FC" font-family="sans-serif" font-size="12" font-weight="700">A</text>
+  <path d="M52 26H26M52 74H26M30 26V74" stroke="#FBBF24" stroke-width="1.4"/>
+  <text x="12" y="54" fill="#FDE68A" font-family="sans-serif" font-size="12" font-weight="700">B</text>
+  <text x="136" y="78" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-weight="700">R</text>
+  <text x="154" y="84" fill="#787880" font-family="sans-serif" font-size="12">Г-вырез A × B</text>
+  <text x="154" y="102" fill="#787880" font-family="sans-serif" font-size="11">R — повернуть A↔B · Tab — 2 точки</text>
+</svg>

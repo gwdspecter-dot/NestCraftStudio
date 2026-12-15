@@ -11,6 +11,7 @@ from app.undo import (
     EditAssocRefCommand,
     EditJointCommand,
     EditPropertyCommand,
+    SetPanelModifiersCommand,
 )
 from domain.joint import is_single_joint_record
 from models.panel import Panel, bind_scene_blocks
@@ -491,17 +492,62 @@ class MainWindowSelectionPropsMixin:
                 vp.set_active_hole_owner(None)
             if hasattr(vp, "set_assoc_preview_point"):
                 vp.set_assoc_preview_point(None)
+            if hasattr(vp, "set_highlighted_modifier"):
+                vp.set_highlighted_modifier(None, "")
             vp.update()
 
     def _on_viewport_clicked(self, obj):
         vp = self.workspace.current_viewport()
         if vp and obj is not None:
             vp.selected_room_object = None
+        if vp and hasattr(vp, "set_highlighted_modifier"):
+            vp.set_highlighted_modifier(None, "")
         self.properties_dock.show_object_properties(obj)
         if isinstance(obj, Panel):
             self._update_coord_boxes(obj.x, obj.y, obj.z)
         # Подсвечиваем элемент в дереве структуры без повторного сигнала
         self.structure_dock.highlight_object(obj)
+
+    def _on_panel_modifiers_changed(self, panel, new_mods: list, desc: str) -> None:
+        """Применяет изменение списка обработок панели через стек отмены (Undo/Redo)."""
+        vp = self.workspace.current_viewport()
+        if not vp or panel is None:
+            return
+        old_mods = [m.clone() for m in getattr(panel, "modifiers", None) or []]
+        cmd = SetPanelModifiersCommand(panel, old_mods, new_mods, description=desc or "Обработки панели")
+        vp.undo_stack.push(cmd, execute=True)
+        self.mark_modified()
+        self._refresh_structure()
+        self.properties_dock.show_object_properties(panel)
+        if hasattr(vp, "set_highlighted_modifier"):
+            vp.set_highlighted_modifier(None, "")
+        vp.update()
+
+    def _on_modifier_highlighted(self, panel, mod_uid: str) -> None:
+        vp = self.workspace.current_viewport()
+        if vp and hasattr(vp, "set_highlighted_modifier"):
+            vp.set_highlighted_modifier(panel, mod_uid)
+
+    def _on_structure_modifier_selected(self, panel, mod_uid: str) -> None:
+        vp = self.workspace.current_viewport()
+        if not vp or panel is None:
+            return
+        self.properties_dock.show_object_properties(panel)
+        if isinstance(panel, Panel):
+            self._update_coord_boxes(panel.x, panel.y, panel.z)
+        if hasattr(vp, "set_highlighted_modifier"):
+            vp.set_highlighted_modifier(panel, mod_uid)
+        vp.update()
+
+    def _on_structure_modifier_deleted(self, panel, mod_uid: str) -> None:
+        if panel is None or not mod_uid:
+            return
+        old_mods = list(getattr(panel, "modifiers", None) or [])
+        removed = next((m for m in old_mods if str(getattr(m, "uid", "")) == str(mod_uid)), None)
+        if removed is None:
+            return
+        new_mods = [m.clone() for m in old_mods if str(getattr(m, "uid", "")) != str(mod_uid)]
+        self._on_panel_modifiers_changed(panel, new_mods, f"Удаление обработки: {removed.display_title()}")
 
     def _on_property_changed(self):
         vp = self.workspace.current_viewport()

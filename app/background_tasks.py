@@ -56,6 +56,8 @@ class CollisionPanelSnapshot:
     rz: float = 0.0
     grooves: tuple[tuple[float, ...], ...] = ()
     holes: tuple[tuple[Any, ...], ...] = ()
+    modifiers: tuple[Any, ...] = ()
+    thickness_axis: int = 0
     geometry_generation: int = 0
     world_aabb_bounds: tuple[tuple[float, float, float], tuple[float, float, float]] = (
         (0.0, 0.0, 0.0),
@@ -81,6 +83,11 @@ class CollisionPanelSnapshot:
             (float(hl[0]), float(hl[1]), float(hl[2]), float(hl[3]), float(hl[4]), str(hl[5]))
             for hl in (getattr(panel, "holes", None) or ())
         )
+        modifiers = tuple(
+            m.clone(new_uid=False) if hasattr(m, "clone") else dict(m)
+            for m in (getattr(panel, "modifiers", None) or ())
+        )
+        thickness_axis = int(getattr(panel, "thickness_axis", 0)) % 3
         gen = int(getattr(panel, "geometry_generation", 0))
         aabb = CADKernel._panel_aabb(panel)
         a0 = (float(aabb[0][0]), float(aabb[0][1]), float(aabb[0][2]))
@@ -99,6 +106,8 @@ class CollisionPanelSnapshot:
             rz=rz,
             grooves=grooves,
             holes=holes,
+            modifiers=modifiers,
+            thickness_axis=thickness_axis,
             geometry_generation=gen,
             world_aabb_bounds=(a0, a1),
         )

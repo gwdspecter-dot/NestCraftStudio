@@ -9,6 +9,8 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QComboBox,
     QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 from PyQt6.QtCore import (
     Qt,
@@ -27,6 +29,7 @@ from models.panel import (
 from ui.icon_utils import render_svg_icon
 from ui.panels.assoc_panel import AssocPanelWidget
 from ui.panels.panel_placement_panel import PanelPlacementPanelWidget
+from ui.panels.panel_modifiers_widget import PanelModifiersWidget
 from ui.theme import current_theme
 from ui.panels.properties_joint_views import PropertiesJointViewsMixin, _fmt_joint_num
 
@@ -71,12 +74,20 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.itemChanged.connect(self._on_item_changed)
 
+        self.modifiers_widget = PanelModifiersWidget(self)
+        self._props_page = QWidget(self)
+        props_lay = QVBoxLayout(self._props_page)
+        props_lay.setContentsMargins(0, 0, 0, 0)
+        props_lay.setSpacing(0)
+        props_lay.addWidget(self.table, 1)
+        props_lay.addWidget(self.modifiers_widget, 0)
+
         self.assoc_panel = AssocPanelWidget(self)
         self.assoc_panel.title_changed.connect(self._on_embedded_title_changed)
 
         self.panel_placement_panel = PanelPlacementPanelWidget(self, context=context)
 
-        self._stack.addWidget(self.table)
+        self._stack.addWidget(self._props_page)
         self._stack.addWidget(self.assoc_panel)
         self._stack.addWidget(self.panel_placement_panel)
 
@@ -118,11 +129,18 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         if self.isVisible():
             self.raise_()
 
+    def _switch_to_table_page(self, *, panel_for_modifiers: Panel | None = None) -> None:
+        self._stack.setCurrentWidget(self._props_page)
+        if hasattr(self, "modifiers_widget"):
+            self.modifiers_widget.set_panel(panel_for_modifiers)
+
     def refresh_theme(self) -> None:
         if hasattr(self.assoc_panel, "refresh_theme"):
             self.assoc_panel.refresh_theme()
         if hasattr(self.panel_placement_panel, "refresh_theme"):
             self.panel_placement_panel.refresh_theme()
+        if hasattr(self, "modifiers_widget"):
+            self.modifiers_widget.refresh_theme()
         if self._joint_target is not None:
             blk, juid = self._joint_target
             self.show_joint_properties(blk, juid, self._joint_blocks_ref)
@@ -142,7 +160,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self._joint_target = None
         self._joint_fastener_target = None
         self._joint_record_ref = None
-        self._stack.setCurrentWidget(self.table)
+        self._switch_to_table_page(panel_for_modifiers=obj if isinstance(obj, Panel) else None)
         self.setWindowTitle("Свойства")
         self.current_obj = obj
         self.table.setRowCount(0)
@@ -273,7 +291,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self._joint_record_ref = None
         self._room_ws_ref = room_workspace
         self._room_target = (kind, uid) if (kind and uid) else None
-        self._stack.setCurrentWidget(self.table)
+        self._switch_to_table_page(panel_for_modifiers=None)
         self.table.setRowCount(0)
         self.table.clearContents()
 

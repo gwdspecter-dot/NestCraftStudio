@@ -65,6 +65,8 @@ class PanelSnapshot:
     depth: float
     grooves: list = field(default_factory=list)
     holes: list = field(default_factory=list)
+    modifiers: list = field(default_factory=list)
+    thickness_axis: int = 0
     rx: float = 0.0
     ry: float = 0.0
     rz: float = 0.0
@@ -83,15 +85,19 @@ class RebuildRunnable(QRunnable):
         s = self.snap
         try:
             # Весь OCC (solid + tessellate) только в этом потоке; в UI уходит копия mesh.
+            mod_errors: list[str] = []
             with _OCC_LOCK:
                 solid = CADKernel.build_panel_solid_data(
                     s.x, s.y, s.z, s.width, s.height, s.depth, s.grooves, s.holes,
                     s.rx, s.ry, s.rz,
+                    modifiers=s.modifiers,
+                    thickness_axis=s.thickness_axis,
+                    modifier_errors_out=mod_errors,
                 )
                 mesh = CADKernel.get_render_mesh(solid)
                 mesh = _detach_mesh(mesh)
                 # solid не передаём между потоками — OCC thread-affine
-            self._service.store_rebuild_result(s.panel_id, s.generation, mesh, None)
+            self._service.store_rebuild_result(s.panel_id, s.generation, mesh, None, mod_errors)
             if _qt_obj_alive(self._service):
                 try:
                     self._service.worker_finished.emit(s.panel_id, s.generation)
@@ -147,15 +153,26 @@ class GeometryService(QObject):
         else:
             self._pool = None
         self._panel_refs: dict[int, weakref.ref] = {}
-        self._result_store: dict[tuple[int, int], tuple[Any, Any]] = {}
+        self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str]]] = {}
         self._result_lock = threading.Lock()
 
         self.worker_finished.connect(self._on_finished)
         self.worker_failed.connect(self._on_failed)
 
-    def store_rebuild_result(self, panel_id: int, generation: int, mesh, solid) -> None:
+    def store_rebuild_result(
+        self,
+        panel_id: int,
+        generation: int,
+        mesh,
+        solid,
+        modifier_errors: list[str] | None = None,
+    ) -> None:
         with self._result_lock:
-            self._result_store[(int(panel_id), int(generation))] = (mesh, solid)
+            self._result_store[(int(panel_id), int(generation))] = (
+                mesh,
+                solid,
+                list(modifier_errors or ()),
+            )
 
     def take_rebuild_result(self, panel_id: int, generation: int):
         with self._result_lock:
@@ -278,32 +295,43 @@ class GeometryService(QObject):
             depth=float(panel.depth),
             grooves=[tuple(g) for g in getattr(panel, "grooves", [])],
             holes=[tuple(h) for h in getattr(panel, "holes", [])],
+            modifiers=[
+                m.clone(new_uid=False) if hasattr(m, "clone") else dict(m)
+                for m in (getattr(panel, "modifiers", None) or ())
+            ],
+            thickness_axis=int(getattr(panel, "thickness_axis", 0)) % 3,
             rx=float(getattr(panel, "rx", 0.0)),
             ry=float(getattr(panel, "ry", 0.0)),
             rz=float(getattr(panel, "rz", 0.0)),
         )
 
-        has_features = bool(snap.grooves or snap.holes)
-        # Панели с пазами/отверстиями пересобираются синхронно в вызывающем потоке,
+        has_features = bool(snap.grooves or snap.holes or snap.modifiers)
+        # Панели с пазами/отверстиями/обработками пересобираются синхронно в вызывающем потоке,
         # чтобы сразу получать точный solid и сетку с вырезами (вызовы OCC всё равно
         # сериализуются глобальным _OCC_LOCK и однопоточным пулом).
         # Пустые плиты без вырезов перестраиваются асинхронно в QThreadPool.
         if sync or has_features or self._pool is None:
             try:
                 _log.info(
-                    "B-Rep rebuild sync panel_id=%s gen=%s grooves=%s holes=%s",
-                    snap.panel_id, gen, len(snap.grooves), len(snap.holes),
+                    "B-Rep rebuild sync panel_id=%s gen=%s grooves=%s holes=%s mods=%s",
+                    snap.panel_id, gen, len(snap.grooves), len(snap.holes), len(snap.modifiers),
                 )
+                mod_errors: list[str] = []
                 with _OCC_LOCK:
                     solid = CADKernel.build_panel_solid_data(
                         snap.x, snap.y, snap.z, snap.width, snap.height, snap.depth,
-                        snap.grooves, snap.holes, snap.rx, snap.ry, snap.rz
+                        snap.grooves, snap.holes, snap.rx, snap.ry, snap.rz,
+                        modifiers=snap.modifiers,
+                        thickness_axis=snap.thickness_axis,
+                        modifier_errors_out=mod_errors,
                     )
                     mesh = CADKernel.get_render_mesh(solid)
                     mesh = _detach_mesh(mesh)
-                self._apply(snap.panel_id, gen, mesh, solid)
+                self._apply(snap.panel_id, gen, mesh, solid, mod_errors)
             except Exception as e:
                 _log.exception("Sync B-Rep rebuild failed panel_id=%s", snap.panel_id)
+                if hasattr(panel, "modifier_brep_errors"):
+                    panel.modifier_brep_errors = [f"Ошибка B-Rep: {e}"]
                 panel.geometry_pending = False
                 self._safe_emit(self.rebuild_failed, panel, str(e))
             return
@@ -324,8 +352,12 @@ class GeometryService(QObject):
                     generation,
                 )
             return
-        mesh, solid = data
-        self._apply(panel_id, generation, mesh, solid)
+        if len(data) == 3:
+            mesh, solid, mod_errors = data
+        else:
+            mesh, solid = data
+            mod_errors = []
+        self._apply(panel_id, generation, mesh, solid, mod_errors)
 
     @pyqtSlot(int, int, str)
     def _on_failed(self, panel_id: int, generation: int, message: str):
@@ -336,6 +368,8 @@ class GeometryService(QObject):
             return
         if generation != getattr(panel, "geometry_generation", -1):
             return
+        if hasattr(panel, "modifier_brep_errors"):
+            panel.modifier_brep_errors = [f"Ошибка B-Rep: {message}"]
         panel.geometry_pending = False
         self._safe_emit(self.rebuild_failed, panel, message)
 
@@ -348,19 +382,31 @@ class GeometryService(QObject):
             return False
         return len(verts) > 0 and len(tris) > 0
 
-    def _apply(self, panel_id: int, generation: int, mesh, solid) -> None:
+    def _apply(
+        self,
+        panel_id: int,
+        generation: int,
+        mesh,
+        solid,
+        modifier_errors: list[str] | None = None,
+    ) -> None:
         panel = self._resolve(panel_id)
         if panel is None:
             return
         if generation != getattr(panel, "geometry_generation", -1):
             return  # устаревший результат — отбрасываем
 
+        if hasattr(panel, "modifier_brep_errors"):
+            panel.modifier_brep_errors = list(modifier_errors or ())
+
         if self._is_non_empty_mesh(mesh):
             panel.mesh_data = mesh
             panel._mesh_pose_key = self._panel_pose_key(panel)
         else:
-            # Не затираем уже хорошую сетку; AABB — только если нечего показать
-            if not self._is_non_empty_mesh(getattr(panel, "mesh_data", None)):
+            # При пустом B-Rep с обработками не оставляем вводящую в заблуждение старую сетку:
+            # откатываемся к габаритному AABB и фиксируем замечание.
+            has_mods = bool(getattr(panel, "modifiers", None))
+            if has_mods or not self._is_non_empty_mesh(getattr(panel, "mesh_data", None)):
                 panel.mesh_data = CADKernel.make_aabb_mesh(
                     panel.x, panel.y, panel.z, panel.width, panel.height, panel.depth,
                     float(getattr(panel, "rx", 0.0)),
@@ -368,12 +414,15 @@ class GeometryService(QObject):
                     float(getattr(panel, "rz", 0.0)),
                 )
                 panel._mesh_pose_key = self._panel_pose_key(panel)
+            if has_mods and hasattr(panel, "modifier_brep_errors") and not panel.modifier_brep_errors:
+                panel.modifier_brep_errors = ["B-Rep вернул пустую сетку при применении обработок"]
             _log.warning(
-                "B-Rep mesh empty for panel_id=%s gen=%s (grooves=%s holes=%s) — AABB fallback",
+                "B-Rep mesh empty for panel_id=%s gen=%s (grooves=%s holes=%s mods=%s) — AABB fallback",
                 panel_id,
                 generation,
                 len(getattr(panel, "grooves", []) or []),
                 len(getattr(panel, "holes", []) or []),
+                len(getattr(panel, "modifiers", []) or []),
             )
         panel.solid = solid
         panel._gl_arrays = None

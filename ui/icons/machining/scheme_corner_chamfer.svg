@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="150" viewBox="0 0 320 150" fill="none">
+  <path d="M52 132V74L126 26H282V132H52Z" fill="#1E293B"/>
+  <path d="M52 74V26H126" stroke="#787880" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <path d="M52 132V74L126 26H282V132H52Z" stroke="#E2F1FF" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M52 74L126 26" stroke="#38BDF8" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M52 26V10M126 26V10M52 14H126" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="82" y="11" fill="#7DD3FC" font-family="sans-serif" font-size="12" font-weight="700">D1</text>
+  <path d="M52 26H26M52 74H26M30 26V74" stroke="#FBBF24" stroke-width="1.4"/>
+  <text x="8" y="54" fill="#FDE68A" font-family="sans-serif" font-size="12" font-weight="700">D2</text>
+  <text x="150" y="76" fill="#787880" font-family="sans-serif" font-size="12">Скос угла D1 × D2</text>
+  <text x="150" y="95" fill="#787880" font-family="sans-serif" font-size="11">R / Space — поменять D1 ↔ D2</text>
+</svg>

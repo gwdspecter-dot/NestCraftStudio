@@ -8,6 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from domain.fastener_formulas import (
+    CORNER_BRACKET_FIELD_BOUNDS,
+    CORNER_BRACKET_FIELD_LABELS,
+    CORNER_BRACKET_FORMULA_FIELDS,
+    DOUBLE_MINIFIX_FIELD_BOUNDS,
+    DOUBLE_MINIFIX_FIELD_LABELS,
+    DOUBLE_MINIFIX_FORMULA_FIELDS,
     DOWEL_FIELD_BOUNDS,
     DOWEL_FIELD_LABELS,
     DOWEL_FORMULA_FIELDS,
@@ -30,6 +36,31 @@ from domain.fastener_formulas import (
     is_fastener_formula,
     normalize_fastener_formula,
     recalculate_typed_row,
+)
+from domain.fastener_corner_bracket import (
+    CornerBracketParams,
+    _corner_bracket_storage_file,
+    apply_corner_bracket_cell_input,
+    corner_bracket_formula_vars,
+    corner_bracket_row_offsets,
+    default_corner_bracket_rows,
+    load_corner_bracket_rows,
+    recalculate_corner_bracket_row,
+    reset_corner_bracket_rows,
+    save_corner_bracket_rows,
+    validate_corner_bracket_row,
+)
+from domain.fastener_double_minifix import (
+    DoubleMinifixParams,
+    _double_minifix_storage_file,
+    apply_double_minifix_cell_input,
+    default_double_minifix_rows,
+    double_minifix_formula_vars,
+    load_double_minifix_rows,
+    recalculate_double_minifix_row,
+    reset_double_minifix_rows,
+    save_double_minifix_rows,
+    validate_double_minifix_row,
 )
 from domain.fastener_params import (
     ConfirmatParams,
@@ -73,29 +104,38 @@ from domain.ports import get_user_data_dir
 _log = logging.getLogger("nestcraft.fastener_constructor")
 
 __all__ = [
-    "ConfirmatParams", "DOWEL_FIELD_BOUNDS", "DOWEL_FIELD_LABELS", "DOWEL_FORMULA_FIELDS",
-    "DowelParams", "ECCENTRIC_FIELD_BOUNDS", "ECCENTRIC_FIELD_LABELS", "ECCENTRIC_FORMULA_FIELDS",
-    "EccentricParams", "FASTENER_FIELD_BOUNDS", "FASTENER_FIELD_LABELS", "FASTENER_FORMULA_FIELDS",
-    "HINGE_FIELD_BOUNDS", "HINGE_FIELD_LABELS", "HINGE_FORMULA_FIELDS", "HingeParams",
-    "SHELF_PIN_FIELD_BOUNDS", "SHELF_PIN_FIELD_LABELS", "SHELF_PIN_FORMULA_FIELDS",
-    "ShelfPinParams", "_shelf_pin_storage_file", "_topological_formula_order",
-    "apply_dowel_cell_input", "apply_eccentric_cell_input", "apply_fastener_cell_input",
-    "apply_hinge_cell_input", "apply_shelf_pin_cell_input", "apply_typed_cell_input",
-    "compute_rows_dirty_state", "default_confirmat_rows", "default_dowel_rows",
-    "default_eccentric_rows", "default_hinge_rows", "default_shelf_pin_rows",
-    "detect_formula_cycle", "dowel_formula_vars", "eccentric_formula_vars",
+    "CORNER_BRACKET_FIELD_BOUNDS", "CORNER_BRACKET_FIELD_LABELS", "CORNER_BRACKET_FORMULA_FIELDS",
+    "ConfirmatParams", "CornerBracketParams", "DOUBLE_MINIFIX_FIELD_BOUNDS",
+    "DOUBLE_MINIFIX_FIELD_LABELS", "DOUBLE_MINIFIX_FORMULA_FIELDS", "DOWEL_FIELD_BOUNDS",
+    "DOWEL_FIELD_LABELS", "DOWEL_FORMULA_FIELDS", "DoubleMinifixParams", "DowelParams",
+    "ECCENTRIC_FIELD_BOUNDS", "ECCENTRIC_FIELD_LABELS", "ECCENTRIC_FORMULA_FIELDS",
+    "EccentricParams", "FASTENER_FIELD_BOUNDS", "FASTENER_FIELD_LABELS",
+    "FASTENER_FORMULA_FIELDS", "HINGE_FIELD_BOUNDS", "HINGE_FIELD_LABELS", "HINGE_FORMULA_FIELDS",
+    "HingeParams", "SHELF_PIN_FIELD_BOUNDS", "SHELF_PIN_FIELD_LABELS", "SHELF_PIN_FORMULA_FIELDS",
+    "ShelfPinParams", "_corner_bracket_storage_file", "_double_minifix_storage_file",
+    "_shelf_pin_storage_file", "_topological_formula_order", "apply_corner_bracket_cell_input",
+    "apply_double_minifix_cell_input", "apply_dowel_cell_input", "apply_eccentric_cell_input",
+    "apply_fastener_cell_input", "apply_hinge_cell_input", "apply_shelf_pin_cell_input",
+    "apply_typed_cell_input", "compute_rows_dirty_state", "corner_bracket_formula_vars",
+    "corner_bracket_row_offsets", "default_confirmat_rows", "default_corner_bracket_rows",
+    "default_double_minifix_rows", "default_dowel_rows", "default_eccentric_rows",
+    "default_hinge_rows", "default_shelf_pin_rows", "detect_formula_cycle",
+    "double_minifix_formula_vars", "dowel_formula_vars", "eccentric_formula_vars",
     "extract_formula_deps", "fastener_formula_vars", "find_constructor_fastener",
     "format_constructor_title", "format_row_number_label", "hinge_formula_vars",
     "is_fastener_formula", "list_constructor_fasteners", "load_confirmat_rows",
-    "load_dowel_rows", "load_eccentric_rows", "load_hinge_rows", "load_shelf_pin_rows",
-    "normalize_fastener_formula", "recalculate_confirmat_row", "recalculate_dowel_row",
-    "recalculate_eccentric_row", "recalculate_hinge_row", "recalculate_shelf_pin_row",
-    "recalculate_typed_row", "reset_confirmat_rows", "reset_dowel_rows",
-    "reset_eccentric_rows", "reset_hinge_rows", "reset_shelf_pin_rows",
-    "save_confirmat_rows", "save_dowel_rows", "save_eccentric_rows", "save_hinge_rows",
-    "save_shelf_pin_rows", "shelf_pin_formula_vars", "validate_confirmat_row",
-    "validate_dowel_row", "validate_eccentric_row", "validate_hinge_row",
-    "validate_shelf_pin_row",
+    "load_corner_bracket_rows", "load_double_minifix_rows", "load_dowel_rows",
+    "load_eccentric_rows", "load_hinge_rows", "load_shelf_pin_rows", "normalize_fastener_formula",
+    "recalculate_confirmat_row", "recalculate_corner_bracket_row",
+    "recalculate_double_minifix_row", "recalculate_dowel_row", "recalculate_eccentric_row",
+    "recalculate_hinge_row", "recalculate_shelf_pin_row", "recalculate_typed_row",
+    "reset_confirmat_rows", "reset_corner_bracket_rows", "reset_double_minifix_rows",
+    "reset_dowel_rows", "reset_eccentric_rows", "reset_hinge_rows", "reset_shelf_pin_rows",
+    "save_confirmat_rows", "save_corner_bracket_rows", "save_double_minifix_rows",
+    "save_dowel_rows", "save_eccentric_rows", "save_hinge_rows", "save_shelf_pin_rows",
+    "shelf_pin_formula_vars", "validate_confirmat_row", "validate_corner_bracket_row",
+    "validate_double_minifix_row", "validate_dowel_row", "validate_eccentric_row",
+    "validate_hinge_row", "validate_shelf_pin_row",
 ]
 
 
@@ -607,17 +647,32 @@ def list_constructor_fasteners(
     shelf_pin_rows: list[ShelfPinParams] | None = None,
     shelf_pin_custom_path: Path | None = None,
     include_shelf_pin: bool | None = None,
+    corner_bracket_rows: list[CornerBracketParams] | None = None,
+    corner_bracket_custom_path: Path | None = None,
+    include_corner_bracket: bool | None = None,
+    double_minifix_rows: list[DoubleMinifixParams] | None = None,
+    double_minifix_custom_path: Path | None = None,
+    include_double_minifix: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Возвращает единый список параметрической фурнитуры Конструктора (без Библиотеки материалов).
 
     Включает параметрические конфирматы (``ctor_conf_*``), эксцентриковые стяжки (``ctor_ecc_*``),
-    шканты (``ctor_dowel_*``), петли (``ctor_hinge_*``) и полкодержатели (``ctor_shelf_pin_*``).
+    шканты (``ctor_dowel_*``), петли (``ctor_hinge_*``), полкодержатели (``ctor_shelf_pin_*``),
+    уголки (``ctor_corner_bracket_*``) и двухсторонние стяжки (``ctor_double_minifix_*``).
     Если явно переданы только отдельные списки строк без флагов ``include_*``, возвращает только
     переданные категории для обратной совместимости.
     """
     any_explicit_rows = any(
         x is not None
-        for x in (confirmat_rows, eccentric_rows, dowel_rows, hinge_rows, shelf_pin_rows)
+        for x in (
+            confirmat_rows,
+            eccentric_rows,
+            dowel_rows,
+            hinge_rows,
+            shelf_pin_rows,
+            corner_bracket_rows,
+            double_minifix_rows,
+        )
     )
     if confirmat_rows is not None:
         c_rows = [r.clone() for r in confirmat_rows] or default_confirmat_rows()
@@ -704,6 +759,42 @@ def list_constructor_fasteners(
             sd["type_label"] = "Полкодержатель"
             sd["article"] = ""
             items.append(sd)
+
+    want_corner_bracket = (
+        bool(include_corner_bracket)
+        if include_corner_bracket is not None
+        else (corner_bracket_rows is not None or not any_explicit_rows)
+    )
+    if want_corner_bracket:
+        if corner_bracket_rows is not None:
+            cb_rows = [r.clone() for r in corner_bracket_rows] or default_corner_bracket_rows()
+        else:
+            cb_rows, _ = load_corner_bracket_rows(custom_path=corner_bracket_custom_path)
+        for idx, cb_row in enumerate(cb_rows, start=1):
+            cbd = cb_row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+            cbd["fastener_id"] = f"ctor_corner_bracket_{idx}"
+            cbd["source"] = "Параметрическая"
+            cbd["type_label"] = "Уголок"
+            cbd["article"] = ""
+            items.append(cbd)
+
+    want_double_minifix = (
+        bool(include_double_minifix)
+        if include_double_minifix is not None
+        else (double_minifix_rows is not None or not any_explicit_rows)
+    )
+    if want_double_minifix:
+        if double_minifix_rows is not None:
+            dm_rows = [r.clone() for r in double_minifix_rows] or default_double_minifix_rows()
+        else:
+            dm_rows, _ = load_double_minifix_rows(custom_path=double_minifix_custom_path)
+        for idx, dm_row in enumerate(dm_rows, start=1):
+            dmd = dm_row.to_selected_fastener_dict(panel_thickness=panel_thickness)
+            dmd["fastener_id"] = f"ctor_double_minifix_{idx}"
+            dmd["source"] = "Параметрическая"
+            dmd["type_label"] = "Двухсторонняя стяжка"
+            dmd["article"] = ""
+            items.append(dmd)
 
     return items
 

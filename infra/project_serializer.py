@@ -94,6 +94,10 @@ def _panel_to_dict(p: Panel) -> dict:
         "missing_edges": dict(getattr(p, "missing_edges", {}) or {}),
         "grooves": [list(g) for g in p.grooves],
         "holes": [list(h) for h in p.holes],  # 6 полей + опционально joint_uid
+        "modifiers": [
+            m.to_dict() if hasattr(m, "to_dict") else dict(m)
+            for m in (getattr(p, "modifiers", None) or ())
+        ],
     }
     jmap = getattr(p, "joint_hole_map", None) or {}
     if isinstance(jmap, dict) and jmap:

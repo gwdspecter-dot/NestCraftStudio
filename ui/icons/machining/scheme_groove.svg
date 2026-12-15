@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="150" viewBox="0 0 320 150" fill="none">
+  <rect x="20" y="34" width="145" height="94" fill="#1E293B" stroke="#E2F1FF" stroke-width="2.1"/>
+  <rect x="20" y="56" width="145" height="14" fill="#0F141C" stroke="#38BDF8" stroke-width="1.8"/>
+  <path d="M24 63H161" stroke="#F43F5E" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <path d="M20 34H8M20 56H8M12 34V56" stroke="#FBBF24" stroke-width="1.4"/>
+  <text x="24" y="26" fill="#FDE68A" font-family="sans-serif" font-size="11" font-weight="700">Отступ</text>
+  <path d="M165 56H179M165 70H179M174 56V70" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="181" y="67" fill="#7DD3FC" font-family="sans-serif" font-size="12" font-weight="700">B</text>
+  <path d="M210 42H296V116H210V42Z" fill="#1E293B" stroke="#E2F1FF" stroke-width="2"/>
+  <path d="M242 42V76H264V42" fill="#0F141C" stroke="#38BDF8" stroke-width="2"/>
+  <path d="M264 42H286M264 76H286M282 42V76" stroke="#FBBF24" stroke-width="1.4"/>
+  <text x="287" y="63" fill="#FDE68A" font-family="sans-serif" font-size="12" font-weight="700">H</text>
+  <path d="M242 42V26M264 42V26M242 30H264" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="249" y="24" fill="#7DD3FC" font-family="sans-serif" font-size="12" font-weight="700">B</text>
+  <text x="20" y="143" fill="#787880" font-family="sans-serif" font-size="11">Пласть или торец · Tab: отрезок / вдоль кромки</text>
+</svg>

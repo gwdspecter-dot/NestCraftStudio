@@ -105,6 +105,17 @@ class ViewportMouseReleasePickMixin:
                 self._right_press_pos = None
                 self._right_did_drag = False
                 return
+            if self.machining_mode and self._right_press_pos is not None and not self._right_did_drag:
+                rdist = math.hypot(
+                    event.pos().x() - self._right_press_pos.x(),
+                    event.pos().y() - self._right_press_pos.y(),
+                )
+                if rdist < 6.0:
+                    self._handle_machining_right_click()
+                    self.is_dragging = False
+                    self._right_press_pos = None
+                    self._right_did_drag = False
+                    return
             if self.panel_place_mode and self._right_press_pos is not None and not self._right_did_drag:
                 rdist = math.hypot(
                     event.pos().x() - self._right_press_pos.x(),
@@ -167,6 +178,12 @@ class ViewportMouseReleasePickMixin:
                         f"Размер [{p.name}]: {p.width:.1f} × {p.height:.1f} × {p.depth:.1f} мм"
                     )
                 self.update()
+                self.is_dragging = False
+                return
+
+            if self.machining_mode:
+                if is_click:
+                    self._handle_machining_click(event.pos().x(), event.pos().y(), mods=event.modifiers())
                 self.is_dragging = False
                 return
 

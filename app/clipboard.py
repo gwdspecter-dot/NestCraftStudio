@@ -178,6 +178,20 @@ def _clone_panel_dict(
             remapped_holes.append(list(h6))
     d["holes"] = remapped_holes
 
+    raw_mods = d.get("modifiers")
+    if isinstance(raw_mods, list) and raw_mods:
+        from models.panel_modifiers import new_modifier_uid
+
+        cloned_mods = []
+        for md in raw_mods:
+            if isinstance(md, dict):
+                mc = dict(md)
+                mc["uid"] = new_modifier_uid()
+                if isinstance(mc.get("params"), dict):
+                    mc["params"] = dict(mc["params"])
+                cloned_mods.append(mc)
+        d["modifiers"] = cloned_mods
+
     p = Panel.from_dict(d, rebuild=True)
     return p
 
@@ -286,13 +300,17 @@ def _clone_block_dict(bd: dict, dx: float, dy: float, dz: float) -> Block:
             new_j_uid = new_uid()
             if old_j_uid:
                 uid_map[old_j_uid] = new_j_uid
+        rec_params = dict(jd.get("params") or {}) if isinstance(jd.get("params"), dict) else {}
+        old_part = str(rec_params.get("partition_panel_uid") or "").strip()
+        if old_part and old_part in uid_map:
+            rec_params["partition_panel_uid"] = uid_map[old_part]
         rec = JointRecord(
             uid=new_j_uid,
             panel_a_uid=na,
             panel_b_uid=nb,
             preset_id=str(jd.get("preset_id") or "confirmat_3"),
             fastener_id=str(jd.get("fastener_id") or ""),
-            params=dict(jd.get("params") or {}) if isinstance(jd.get("params"), dict) else {},
+            params=rec_params,
         )
         new_joints.append(rec)
     block.joints = new_joints
@@ -359,6 +377,10 @@ def materialize(
                 new_j_uid = new_uid()
                 if old_j_uid:
                     uid_map[old_j_uid] = new_j_uid
+            rec_params = dict(jd.get("params") or {}) if isinstance(jd.get("params"), dict) else {}
+            old_part = str(rec_params.get("partition_panel_uid") or "").strip()
+            if old_part and old_part in uid_map:
+                rec_params["partition_panel_uid"] = uid_map[old_part]
             joints.append(
                 JointRecord(
                     uid=new_j_uid,
@@ -366,7 +388,7 @@ def materialize(
                     panel_b_uid=nb,
                     preset_id=str(jd.get("preset_id") or "confirmat_3"),
                     fastener_id=str(jd.get("fastener_id") or ""),
-                    params=dict(jd.get("params") or {}) if isinstance(jd.get("params"), dict) else {},
+                    params=rec_params,
                 )
             )
         block.joints = joints

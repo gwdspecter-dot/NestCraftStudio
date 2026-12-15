@@ -18,12 +18,15 @@ from models.panel_core import (
     new_uid,
 )
 
+from models.panel_modifiers import PanelModifier
+
 __all__ = [
     "Block",
     "DEFAULT_MATERIAL_COLOR",
     "DEFAULT_MATERIAL_ID",
     "DEFAULT_MATERIAL_NAME",
     "Panel",
+    "PanelModifier",
     "ParametricCabinet",
     "assign_block_positions",
     "bind_scene_blocks",

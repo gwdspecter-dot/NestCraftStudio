@@ -20,11 +20,15 @@ from PyQt6.QtWidgets import (
 )
 from domain.fastener_constructor import (
     ConfirmatParams,
+    CornerBracketParams,
+    DoubleMinifixParams,
     DowelParams,
     EccentricParams,
     HingeParams,
     ShelfPinParams,
+    corner_bracket_row_offsets,
 )
+from ui.fastener_preview3d_double import build_double_minifix_preview_geometry
 from ui.theme import current_theme
 
 _ICONS = Path(__file__).resolve().parent / "icons" / "fasteners"
@@ -32,8 +36,10 @@ _SCHEME_FILES_BY_TYPE: dict[str, tuple[str, ...]] = {
     "hinge": ("hinge_scheme1.svg", "hinge_scheme2.svg"),
     "confirmat": ("group.svg", "group2.svg"),
     "minifix": ("minifix_scheme1.svg", "minifix_scheme2.svg"),
+    "double_minifix": ("double_minifix_scheme1.svg",),
     "dowel": ("dowel_scheme1.svg", "dowel_scheme2.svg"),
     "shelf_pin": ("shelf_pin_scheme1.svg",),
+    "corner_bracket": ("corner_bracket_scheme1.svg", "corner_bracket_scheme2.svg"),
 }
 
 
@@ -52,9 +58,18 @@ class ConfirmatPreview3D(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip("ЛКМ — вращать · колесо — масштаб · двойной клик — сброс")
 
-        self._params: ConfirmatParams | EccentricParams | DowelParams | HingeParams | ShelfPinParams = ConfirmatParams()
+        self._params: (
+            ConfirmatParams
+            | EccentricParams
+            | DoubleMinifixParams
+            | DowelParams
+            | HingeParams
+            | ShelfPinParams
+            | CornerBracketParams
+        ) = ConfirmatParams()
         self._panel_thickness = 16.0
         self._hinge_preview_mode: str = "90"
+        self._double_minifix_preview_mode: str = "butt"
         # Камера: углы в градусах, zoom
         self._yaw = 35.0
         self._pitch = 25.0
@@ -65,7 +80,15 @@ class ConfirmatPreview3D(QWidget):
 
     def set_params(
         self,
-        p: ConfirmatParams | EccentricParams | DowelParams | HingeParams | ShelfPinParams,
+        p: (
+            ConfirmatParams
+            | EccentricParams
+            | DoubleMinifixParams
+            | DowelParams
+            | HingeParams
+            | ShelfPinParams
+            | CornerBracketParams
+        ),
         *,
         panel_thickness: float | None = None,
     ) -> None:
@@ -79,6 +102,13 @@ class ConfirmatPreview3D(QWidget):
         norm = "180" if str(mode).strip() == "180" else "90"
         if norm != self._hinge_preview_mode:
             self._hinge_preview_mode = norm
+            self.update()
+
+    def set_double_minifix_mode(self, mode: str) -> None:
+        """Переключает режим 3D-предпросмотра двойной стяжки: ``'butt'`` или ``'partition'``."""
+        norm = "partition" if str(mode).strip() == "partition" else "butt"
+        if norm != self._double_minifix_preview_mode:
+            self._double_minifix_preview_mode = norm
             self.update()
 
     def refresh_theme(self) -> None:
@@ -594,6 +624,22 @@ class ConfirmatPreview3D(QWidget):
             if has_cam:
                 parts_info.append(f"чашка на X={x_cam:g} мм")
             label_line2 = " · ".join(parts_info)
+        elif isinstance(pr, DoubleMinifixParams):
+            label_line1, label_line2 = build_double_minifix_preview_geometry(
+                pr,
+                panel_thickness=t,
+                preview_mode=self._double_minifix_preview_mode,
+                add_box=add_box,
+                add_cylinder=add_cylinder,
+                add_cylinder_y=add_cylinder_y,
+                add_cylinder_z=add_cylinder_z,
+                panel_color=self._panel,
+                panel_edge=self._panel_edge,
+                screw_color=self._screw,
+                screw_edge=self._screw_edge,
+                hole_fill=hole_fill,
+                hole_edge=hole_edge,
+            )
         elif isinstance(pr, DowelParams):
             # ── 3D-геометрия шканта (стойка + полка + цилиндрический шкант со швом на x=0) ─
             d_dia = max(float(pr.d), 0.0)
@@ -678,6 +724,67 @@ class ConfirmatPreview3D(QWidget):
                 f"Плита t={t:g} мм · глубина в боковину {h_vis:g} мм"
                 if has_pin
                 else f"Плита t={t:g} мм · отверстие отключено"
+            )
+        elif isinstance(pr, CornerBracketParams):
+            # ── 3D-геометрия уголка (внутренний угол 90° + L-уголок + 2 независимых крыла) ─
+            w1_rows = [v for v in (float(pr.x1), float(pr.b1)) if v > 0.05]
+            w2_rows = [v for v in (float(pr.x2), float(pr.b2)) if v > 0.05]
+            z1_offs = corner_bracket_row_offsets(pr.n1, pr.a1) if (pr.d1 > 0.05 and pr.h1 > 0.05) else ()
+            z2_offs = corner_bracket_row_offsets(pr.n2, pr.a2) if (pr.d2 > 0.05 and pr.h2 > 0.05) else ()
+            has_w1 = bool(w1_rows and z1_offs)
+            has_w2 = bool(w2_rows and z2_offs)
+
+            max_y1 = max(w1_rows) if w1_rows else 20.0
+            max_x2 = max(w2_rows) if w2_rows else 20.0
+            span_z = max(
+                max((abs(v) for v in z1_offs), default=0.0),
+                max((abs(v) for v in z2_offs), default=0.0),
+            )
+            leg1 = max(20.0, max_y1 + max(float(pr.d1) * 0.5, 3.0) + 6.0)
+            leg2 = max(20.0, max_x2 + max(float(pr.d2) * 0.5, 3.0) + 6.0)
+            bw = max(18.0, span_z * 2.0 + max(float(pr.d1), float(pr.d2), 5.0) + 10.0)
+            wall = 2.6
+
+            side_h = max(leg1 + 20.0, 56.0)
+            shelf_len = max(leg2 + 20.0, 56.0)
+            panel_w = max(bw + 24.0, 52.0)
+
+            # Вертикальная боковина (Крыло 1) и горизонтальная полка (Крыло 2), внутренний угол (0, 0)
+            add_box(-t, -side_h, -panel_w * 0.5, t, side_h + t, panel_w, self._panel, self._panel_edge)
+            add_box(0.0, 0.0, -panel_w * 0.5, shelf_len, t, panel_w, self._panel, self._panel_edge)
+
+            # Тело L-уголка во внутреннем углу (x >= 0, y <= 0)
+            add_box(0.0, -leg1, -bw * 0.5, wall, leg1, bw, self._screw, self._screw_edge)
+            add_box(wall, -wall, -bw * 0.5, max(1.0, leg2 - wall), wall, bw, self._screw, self._screw_edge)
+
+            if has_w1:
+                h1_vis = min(float(pr.h1), t)
+                r1 = max(float(pr.d1) * 0.5, 0.5)
+                for row_y in w1_rows:
+                    for z_off in z1_offs:
+                        add_cylinder(-h1_vis, -row_y, z_off, h1_vis, r1, hole_fill, hole_edge, n=12)
+                        add_cylinder(0.0, -row_y, z_off, wall + 0.6, r1 * 0.85, self._screw, self._screw_edge, n=12)
+
+            if has_w2:
+                h2_vis = min(float(pr.h2), t)
+                r2 = max(float(pr.d2) * 0.5, 0.5)
+                for row_x in w2_rows:
+                    for z_off in z2_offs:
+                        add_cylinder_y(row_x, 0.0, z_off, h2_vis, r2, hole_fill, hole_edge, n=12)
+                        add_cylinder_y(row_x, -(wall + 0.6), z_off, wall + 0.6, r2 * 0.85, self._screw, self._screw_edge, n=12)
+
+            c1 = len(w1_rows) * len(z1_offs) if has_w1 else 0
+            c2 = len(w2_rows) * len(z2_offs) if has_w2 else 0
+            label_line1 = (
+                f"К1: Ø{pr.d1:g}×{pr.h1:g} ({c1} отв.) · "
+                f"К2: Ø{pr.d2:g}×{pr.h2:g} ({c2} отв.)"
+            )
+            label_line2 = (
+                f"Плита t={t:g} мм · X1={pr.x1:g}"
+                + (f"/B1={pr.b1:g}" if pr.b1 > 0.05 else "")
+                + f" · X2={pr.x2:g}"
+                + (f"/B2={pr.b2:g}" if pr.b2 > 0.05 else "")
+                + " мм"
             )
         else:
             d1 = max(float(pr.d1), 0.0)      # Ø пласть (сквозное; 0 = отключено)

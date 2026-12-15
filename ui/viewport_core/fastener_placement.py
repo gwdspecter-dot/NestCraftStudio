@@ -16,6 +16,8 @@ from domain.joint import (
     get_fastener_preset,
     hole_joint_uid,
     is_single_joint_record,
+    make_corner_bracket_holes,
+    make_double_minifix_holes,
     make_hinge_holes,
     make_joint_eccentric_cam_hole,
     make_joint_holes,
@@ -49,13 +51,17 @@ class ViewportFastenerPlacementMixin:
         cam_offset_x: float | None = None,
         shelf_pin_offset_y: float | None = None,
         hinge_params: dict | None = None,
+        corner_bracket_params: dict | None = None,
+        double_minifix_params: dict | None = None,
     ) -> bool:
         """Отрисовывает реальную многокомпонентную 3D-геометрию крепежа в точке стыка.
 
         Показывает ступенчатый конфирмат (пласть ØD1×t + торец ØD2×H1), эксцентриковую
         стяжку (шпилька ØD1×H1 + шток ØD×H + чашка ØD2×H2 на X), VB20 без торцевого
         отверстия, шкант (пласть ØD×H1 + торец ØD×H2 либо торец-торец 0,5 H),
-        полкодержатель (отверстие ØD×H со смещением Y + буртик + опорный штифт) или
+        полкодержатель (отверстие ØD×H со смещением Y + буртик + опорный штифт),
+        уголок (Крыло 1 + Крыло 2 с разным цветом для наглядного переворота по R),
+        двухстороннюю стяжку (шток в торцах/перегородке + две чашки) или
         петлю 90°/180° (чашка ØD×H + винты чашки ØD1×H1 + ответная планка ØD2×H2/ØD3×H3).
         Отключённые через 0 отверстия не рисуются.
         """
@@ -75,6 +81,8 @@ class ViewportFastenerPlacementMixin:
             cam_offset_x=cam_offset_x,
             shelf_pin_offset_y=shelf_pin_offset_y,
             hinge_params=hinge_params,
+            corner_bracket_params=corner_bracket_params,
+            double_minifix_params=double_minifix_params,
         )
         if not cyls:
             return False
@@ -93,6 +101,18 @@ class ViewportFastenerPlacementMixin:
                 part_color = (0.38, 0.94, 0.98) if is_aux else (0.22, 0.86, 1.0)
                 segs = 14
                 width = 2.0
+            elif part == "bracket_wing1":
+                part_color = (0.24, 0.84, 1.0) if is_aux else (1.0, 0.64, 0.14)
+                segs = 16
+                width = 2.2
+            elif part == "bracket_wing2":
+                part_color = (0.42, 0.96, 0.88) if is_aux else (0.22, 0.88, 1.0)
+                segs = 16
+                width = 2.2
+            elif part == "double_rod":
+                part_color = (0.26, 0.88, 1.0) if is_aux else (0.22, 0.86, 1.0)
+                segs = 20
+                width = 2.2
             elif part in ("cam", "collar"):
                 part_color = (0.28, 0.94, 0.98) if is_aux else (1.0, 0.86, 0.14)
                 segs = 24
@@ -140,8 +160,23 @@ class ViewportFastenerPlacementMixin:
         )
 
         if self.fastener_scheme is not None and self.fastener_scheme_placements:
+            cb_side = int(getattr(self, "_corner_bracket_side", 0) or 0)
+            cb_swap = bool(getattr(self, "_corner_bracket_swap", False))
+            dm_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
             for pl in self.fastener_scheme_placements:
                 color = (0.15, 0.72, 1.0) if pl.role == "aux" else (1.0, 0.55, 0.05)
+                pl_cb = getattr(pl, "corner_bracket_params", None)
+                if isinstance(pl_cb, dict) and pl_cb:
+                    pl_cb = dict(pl_cb)
+                    if cb_side != 0:
+                        pl_cb["bracket_side"] = cb_side
+                    if cb_swap:
+                        pl_cb["swap_wings"] = True
+                pl_dm = getattr(pl, "double_minifix_params", None)
+                if isinstance(pl_dm, dict) and pl_dm:
+                    pl_dm = dict(pl_dm)
+                    if dm_side != 0:
+                        pl_dm["cam_side"] = dm_side
                 self._draw_fastener_preview_parts(
                     j,
                     pl.point,
@@ -159,6 +194,8 @@ class ViewportFastenerPlacementMixin:
                     cam_offset_x=getattr(pl, "cam_offset_x", None),
                     shelf_pin_offset_y=getattr(pl, "shelf_pin_offset_y", None),
                     hinge_params=getattr(pl, "hinge_params", None),
+                    corner_bracket_params=pl_cb,
+                    double_minifix_params=pl_dm,
                 )
             glEnable(GL_DEPTH_TEST)
             return
@@ -182,6 +219,8 @@ class ViewportFastenerPlacementMixin:
             cam_x: float | None = None
             shelf_pin_y: float | None = None
             hinge_p: dict | None = None
+            cb_p: dict | None = None
+            dm_p: dict | None = None
             if use_custom and custom is not None:
                 if custom.get("fastener_id"):
                     fastener_id = str(custom["fastener_id"])
@@ -211,6 +250,19 @@ class ViewportFastenerPlacementMixin:
                     shelf_pin_y = float(custom["shelf_pin_offset_y"])
                 if isinstance(custom.get("hinge_params"), dict):
                     hinge_p = dict(custom["hinge_params"])
+                if isinstance(custom.get("corner_bracket_params"), dict):
+                    cb_p = dict(custom["corner_bracket_params"])
+                    cb_side = int(getattr(self, "_corner_bracket_side", 0) or 0)
+                    cb_swap = bool(getattr(self, "_corner_bracket_swap", False))
+                    if cb_side != 0:
+                        cb_p["bracket_side"] = cb_side
+                    if cb_swap:
+                        cb_p["swap_wings"] = True
+                if isinstance(custom.get("double_minifix_params"), dict):
+                    dm_p = dict(custom["double_minifix_params"])
+                    dm_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
+                    if dm_side != 0:
+                        dm_p["cam_side"] = dm_side
             for c in pts:
                 self._draw_fastener_preview_parts(
                     j,
@@ -229,6 +281,8 @@ class ViewportFastenerPlacementMixin:
                     cam_offset_x=cam_x,
                     shelf_pin_offset_y=shelf_pin_y,
                     hinge_params=hinge_p,
+                    corner_bracket_params=cb_p,
+                    double_minifix_params=dm_p,
                 )
 
         glEnable(GL_DEPTH_TEST)
@@ -270,6 +324,8 @@ class ViewportFastenerPlacementMixin:
                 cam_offset_x=st.get("cam_offset_x"),
                 shelf_pin_offset_y=st.get("shelf_pin_offset_y"),
                 hinge_params=st.get("hinge_params"),
+                corner_bracket_params=st.get("corner_bracket_params"),
+                double_minifix_params=st.get("double_minifix_params"),
             )
         finally:
             glEnable(GL_DEPTH_TEST)
@@ -354,13 +410,22 @@ class ViewportFastenerPlacementMixin:
             target_block = ensure_root_block(self.blocks, name=getattr(self, "title", "Изделие"))
             bind_scene_blocks(self.blocks)
 
+        cb_side = int(getattr(self, "_corner_bracket_side", 0) or 0)
+        cb_swap = bool(getattr(self, "_corner_bracket_swap", False))
+        dm_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
         joint_record, placements, holes_a, holes_b, joint_issues = build_scheme_joint_commit(
-            j, sch, existing_uid=existing_uid
+            j,
+            sch,
+            existing_uid=existing_uid,
+            bracket_side=cb_side if cb_side != 0 else None,
+            swap_wings=True if cb_swap else None,
+            cam_side=dm_side if dm_side != 0 else None,
         )
         if joint_record is None or not placements:
             self.fastener_message.emit(explain_empty_scheme_on_joint(j, sch))
             return False
 
+        part_p = getattr(j, "partition_panel", None)
         n_main = sum(1 for pl in placements if pl.role == "main")
         n_aux = sum(1 for pl in placements if pl.role == "aux")
         counts_txt = f"{n_main} осн. + {n_aux} доп." if n_aux else f"{n_main} осн."
@@ -370,6 +435,8 @@ class ViewportFastenerPlacementMixin:
             f"Схема стыка «{sch.name}» ({counts_txt})",
             block=target_block,
             joint_record=joint_record,
+            panel_c=part_p,
+            holes_c_old=list(part_p.holes) if part_p is not None else None,
         )
         self.undo_stack.push(cmd, execute=True)
         self.scene_structure_changed.emit()
@@ -533,6 +600,21 @@ class ViewportFastenerPlacementMixin:
                 shelf_pin_y = float(custom["shelf_pin_offset_y"])
             if isinstance(custom.get("hinge_params"), dict):
                 hinge_p = dict(custom["hinge_params"])
+            cb_p: dict | None = None
+            if isinstance(custom.get("corner_bracket_params"), dict):
+                cb_p = dict(custom["corner_bracket_params"])
+                cb_side = int(getattr(self, "_corner_bracket_side", 0) or 0)
+                cb_swap = bool(getattr(self, "_corner_bracket_swap", False))
+                if cb_side != 0:
+                    cb_p["bracket_side"] = cb_side
+                if cb_swap:
+                    cb_p["swap_wings"] = True
+            dm_p: dict | None = None
+            if isinstance(custom.get("double_minifix_params"), dict):
+                dm_p = dict(custom["double_minifix_params"])
+                dm_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
+                if dm_side != 0:
+                    dm_p["cam_side"] = dm_side
             record_params.update(
                 {
                     "d1": face_dia,
@@ -570,6 +652,21 @@ class ViewportFastenerPlacementMixin:
                     assoc_snap = capture_hinge_assoc(j)
                     if assoc_snap is not None:
                         record_params["hinge_assoc"] = assoc_snap
+            if cb_p is not None:
+                record_params["fastener_type"] = "corner_bracket"
+                record_params["corner_bracket_params"] = dict(cb_p)
+                if cb_p.get("bracket_side"):
+                    record_params["bracket_side"] = int(cb_p["bracket_side"])
+                if cb_p.get("swap_wings"):
+                    record_params["swap_wings"] = True
+            if dm_p is not None:
+                record_params["fastener_type"] = "double_minifix"
+                record_params["double_minifix_params"] = dict(dm_p)
+                if dm_p.get("cam_side"):
+                    record_params["cam_side"] = int(dm_p["cam_side"])
+                part_panel = getattr(j, "partition_panel", None)
+                if part_panel is not None and str(getattr(part_panel, "uid", "") or "").strip():
+                    record_params["partition_panel_uid"] = str(part_panel.uid).strip()
             if custom.get("edge_offset_y") is not None:
                 record_params["edge_offset_y"] = float(custom["edge_offset_y"])
             if custom.get("face_offset_a") is not None:
@@ -577,6 +674,9 @@ class ViewportFastenerPlacementMixin:
             custom_article = str(custom.get("article") or custom.get("sku") or "").strip()
             if custom_article:
                 record_params["article"] = custom_article
+        else:
+            cb_p = None
+            dm_p = None
         if is_single and not str(record_params.get("article") or "").strip() and fastener_id:
             fst_obj = resolve_fastener(fastener_id=fastener_id)
             if fst_obj is not None and getattr(fst_obj, "sku", ""):
@@ -591,12 +691,18 @@ class ViewportFastenerPlacementMixin:
             params=record_params,
         )
 
+        part_p = getattr(j, "partition_panel", None)
         holes_a = [
             h for h in j.panel_a.holes
             if not (existing_uid and hole_joint_uid(h) == existing_uid)
         ]
         holes_b = [
             h for h in j.panel_b.holes
+            if not (existing_uid and hole_joint_uid(h) == existing_uid)
+        ]
+        holes_c_old = list(part_p.holes) if part_p is not None else None
+        holes_c = [
+            h for h in (part_p.holes if part_p is not None else [])
             if not (existing_uid and hole_joint_uid(h) == existing_uid)
         ]
         joint_issues = []
@@ -609,6 +715,27 @@ class ViewportFastenerPlacementMixin:
                     holes_a.append(tag_joint_hole(h_item, joint_record.uid))
                 for h_item in hb_list:
                     holes_b.append(tag_joint_hole(h_item, joint_record.uid))
+                continue
+            if cb_p is not None:
+                ha_list, hb_list = make_corner_bracket_holes(
+                    j, pt, cb_p, issues=joint_issues
+                )
+                for h_item in ha_list:
+                    holes_a.append(tag_joint_hole(h_item, joint_record.uid))
+                for h_item in hb_list:
+                    holes_b.append(tag_joint_hole(h_item, joint_record.uid))
+                continue
+            if dm_p is not None:
+                ha_list, hb_list, hp_list = make_double_minifix_holes(
+                    j, pt, dm_p, issues=joint_issues
+                )
+                for h_item in ha_list:
+                    holes_a.append(tag_joint_hole(h_item, joint_record.uid))
+                for h_item in hb_list:
+                    holes_b.append(tag_joint_hole(h_item, joint_record.uid))
+                if part_p is not None:
+                    for h_item in hp_list:
+                        holes_c.append(tag_joint_hole(h_item, joint_record.uid))
                 continue
             ha, hb = make_joint_holes(
                 j, pt,
@@ -659,6 +786,9 @@ class ViewportFastenerPlacementMixin:
             cmd_desc,
             block=target_block,
             joint_record=joint_record,
+            panel_c=part_p,
+            holes_c_old=holes_c_old,
+            holes_c_new=holes_c if part_p is not None else None,
         )
         self.undo_stack.push(cmd, execute=True)
         self.scene_structure_changed.emit()

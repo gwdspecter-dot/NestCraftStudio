@@ -8,7 +8,7 @@
   │ ки │  таблица параметров │                  │
   │    │  [+] [×] [копия]    │                  │
   └────┴─────────────────────┴──────────────────┘
-Пока реализованы типы «Петля», «Конфирмат», «Эксцентриковая стяжка», «Полкодержатель» и «Шкант»; остальные кнопки-заглушки.
+Реализованы типы «Петля», «Конфирмат», «Эксцентриковая стяжка», «Двухсторонняя стяжка», «Полкодержатель», «Уголок» и «Шкант»; остальные кнопки-заглушки.
 """
 
 from __future__ import annotations
@@ -49,16 +49,22 @@ from PyQt6.QtWidgets import (
 )
 from domain.fastener_constructor import (
     ConfirmatParams,
+    CornerBracketParams,
+    DoubleMinifixParams,
     DowelParams,
     EccentricParams,
     HingeParams,
     ShelfPinParams,
     load_confirmat_rows,
+    load_corner_bracket_rows,
+    load_double_minifix_rows,
     load_dowel_rows,
     load_eccentric_rows,
     load_hinge_rows,
     load_shelf_pin_rows,
     recalculate_confirmat_row,
+    recalculate_corner_bracket_row,
+    recalculate_double_minifix_row,
     recalculate_dowel_row,
     recalculate_eccentric_row,
     recalculate_hinge_row,
@@ -305,6 +311,13 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
             if row.formulas:
                 recalculate_eccentric_row(row, panel_thickness=self._panel_thickness)
 
+        loaded_dm, initial_dm_sel = load_double_minifix_rows()
+        self._double_minifix_rows: list[DoubleMinifixParams] = [r.clone() for r in loaded_dm]
+        self._saved_double_minifix_rows: list[DoubleMinifixParams] = [r.clone() for r in loaded_dm]
+        for row in self._double_minifix_rows:
+            if row.formulas:
+                recalculate_double_minifix_row(row, panel_thickness=self._panel_thickness)
+
         loaded_dowel, initial_dowel_sel = load_dowel_rows()
         self._dowel_rows: list[DowelParams] = [r.clone() for r in loaded_dowel]
         self._saved_dowel_rows: list[DowelParams] = [r.clone() for r in loaded_dowel]
@@ -326,14 +339,24 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
             if row.formulas:
                 recalculate_shelf_pin_row(row, panel_thickness=self._panel_thickness)
 
+        loaded_cb, initial_cb_sel = load_corner_bracket_rows()
+        self._corner_bracket_rows: list[CornerBracketParams] = [r.clone() for r in loaded_cb]
+        self._saved_corner_bracket_rows: list[CornerBracketParams] = [r.clone() for r in loaded_cb]
+        for row in self._corner_bracket_rows:
+            if row.formulas:
+                recalculate_corner_bracket_row(row, panel_thickness=self._panel_thickness)
+
         self._initial_selected_row: int = initial_sel
         self._selected_row_by_type: dict[str, int] = {
             "hinge": initial_hinge_sel,
             "confirmat": initial_sel,
             "minifix": initial_ecc_sel,
+            "double_minifix": initial_dm_sel,
             "dowel": initial_dowel_sel,
             "shelf_pin": initial_sp_sel,
+            "corner_bracket": initial_cb_sel,
         }
+        self._last_dm_preview_row_idx: int = -1
         self._type_buttons: dict[str, QToolButton] = {}
         self._last_error: str = ""
         self._syncing_formula_bar: bool = False
@@ -543,6 +566,28 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
         self._hinge_mode_bar.setVisible(False)
         right_l.addWidget(self._hinge_mode_bar)
 
+        self._double_minifix_mode_bar = QWidget()
+        dm_l = QHBoxLayout(self._double_minifix_mode_bar)
+        dm_l.setContentsMargins(8, 6, 8, 4)
+        dm_l.setSpacing(6)
+        self._double_minifix_mode_lbl = QLabel("Режим стыка:")
+        self.btn_dm_mode_butt = QPushButton("Торец-торец")
+        self.btn_dm_mode_partition = QPushButton("Сквозь перегородку")
+        for b in (self.btn_dm_mode_butt, self.btn_dm_mode_partition):
+            b.setCheckable(True)
+            b.setFixedHeight(24)
+        self.btn_dm_mode_butt.setChecked(True)
+        self.btn_dm_mode_butt.clicked.connect(lambda: self._set_double_minifix_preview_mode("butt"))
+        self.btn_dm_mode_partition.clicked.connect(
+            lambda: self._set_double_minifix_preview_mode("partition")
+        )
+        dm_l.addWidget(self._double_minifix_mode_lbl)
+        dm_l.addStretch(1)
+        dm_l.addWidget(self.btn_dm_mode_butt)
+        dm_l.addWidget(self.btn_dm_mode_partition)
+        self._double_minifix_mode_bar.setVisible(False)
+        right_l.addWidget(self._double_minifix_mode_bar)
+
         self.preview = ConfirmatPreview3D()
         right_l.addWidget(self.preview, 1)
         mid_split.addWidget(self._right_pane)
@@ -716,15 +761,20 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
             )
         if hasattr(self, "_hinge_mode_lbl"):
             self._hinge_mode_lbl.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
+        if hasattr(self, "_double_minifix_mode_lbl"):
+            self._double_minifix_mode_lbl.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
+        mode_btn_css = (
+            f"QPushButton {{ background: {c.bg_panel}; color: {c.text}; border: 1px solid {c.border}; "
+            f"border-radius: 3px; padding: 2px 8px; font-size: 11px; }}"
+            f"QPushButton:checked {{ background: {c.select_bg}; color: {c.select_fg}; "
+            f"border: 1px solid {c.accent}; }}"
+        )
         if hasattr(self, "btn_hinge_mode_90") and hasattr(self, "btn_hinge_mode_180"):
-            mode_btn_css = (
-                f"QPushButton {{ background: {c.bg_panel}; color: {c.text}; border: 1px solid {c.border}; "
-                f"border-radius: 3px; padding: 2px 8px; font-size: 11px; }}"
-                f"QPushButton:checked {{ background: {c.select_bg}; color: {c.select_fg}; "
-                f"border: 1px solid {c.accent}; }}"
-            )
             self.btn_hinge_mode_90.setStyleSheet(mode_btn_css)
             self.btn_hinge_mode_180.setStyleSheet(mode_btn_css)
+        if hasattr(self, "btn_dm_mode_butt") and hasattr(self, "btn_dm_mode_partition"):
+            self.btn_dm_mode_butt.setStyleSheet(mode_btn_css)
+            self.btn_dm_mode_partition.setStyleSheet(mode_btn_css)
         if hasattr(self, "scheme"):
             self.scheme.refresh_theme()
         if hasattr(self, "preview"):

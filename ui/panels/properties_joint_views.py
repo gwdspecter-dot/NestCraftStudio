@@ -168,7 +168,7 @@ class PropertiesJointViewsMixin:
         self._joint_target = (owner_blk, str(rec.uid))
         self._joint_blocks_ref = scene_blocks
         self._joint_record_ref = rec
-        self._stack.setCurrentWidget(self.table)
+        self._switch_to_table_page()
         self.setWindowTitle(f"Свойства — {scheme_name}")
         self.table.setRowCount(0)
         self.table.clearContents()
@@ -291,7 +291,7 @@ class PropertiesJointViewsMixin:
         self._joint_record_ref = None
         self._joint_fastener_target = (owner_blk, str(rec.uid), int(target_item.get("index", fastener_index)))
         self._joint_blocks_ref = scene_blocks
-        self._stack.setCurrentWidget(self.table)
+        self._switch_to_table_page()
         self.setWindowTitle(f"Свойства — {name}")
         self.table.setRowCount(0)
         self.table.clearContents()
@@ -424,7 +424,7 @@ class PropertiesJointViewsMixin:
         self._joint_fastener_target = None
         self._joint_record_ref = None
         self._single_fastener_target = (owner_blk, str(rec.uid))
-        self._stack.setCurrentWidget(self.table)
+        self._switch_to_table_page()
         self.setWindowTitle(f"Свойства — {info['name']}")
         self.table.setRowCount(0)
         self.table.clearContents()

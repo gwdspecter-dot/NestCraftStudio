@@ -45,6 +45,18 @@ from domain.joint_geom import (
     resolve_fastener,
     single_joint_edge_margin,
 )
+from domain.joint_corner_bracket import (
+    build_corner_bracket_preview_cylinders,
+    corner_bracket_is_asymmetric,
+    make_corner_bracket_holes,
+    next_corner_bracket_orientation,
+)
+from domain.joint_double_minifix import (
+    build_double_minifix_preview_cylinders,
+    find_double_minifix_joint,
+    make_double_minifix_holes,
+    resolve_double_minifix_dimensions,
+)
 from domain.joint_hinge import (
     _make_blind_face_hole,
     _name_score_body,
@@ -67,6 +79,8 @@ from domain.joint_records import (
     hole_geometry,
     hole_joint_uid,
     holes_equal,
+    is_corner_bracket_joint_record,
+    is_double_minifix_joint_record,
     is_hinge_joint_record,
     is_scheme_joint_record,
     is_single_joint_record,
@@ -87,21 +101,25 @@ __all__ = [
     "_name_score_body", "_name_score_facade", "_obb_interval", "_orient_unit_positive",
     "_overlap_1d", "_panel_local_drill_axis", "_panel_obb_arrays", "_panel_thickness",
     "_panel_thin_axis_index", "_place_hole_along_axis", "_world_drill_to_local_face",
-    "apply_joints", "apply_joints_in_blocks", "build_fastener_preview_cylinders",
+    "apply_joints", "apply_joints_in_blocks", "build_corner_bracket_preview_cylinders",
+    "build_double_minifix_preview_cylinders", "build_fastener_preview_cylinders",
     "build_hinge_preview_cylinders", "build_joint_property_update_state",
     "build_joint_scheme_update_state", "build_scheme_joint_commit", "capture_hinge_assoc",
     "check_hinge_assoc_drift", "clamp_joint_point", "clamp_joint_slot_position",
     "compute_joint_record_placements", "compute_joint_record_points",
-    "explain_empty_scheme_on_joint", "extract_manual_holes", "find_hinge_joint",
-    "find_joint", "find_joint_for_record", "find_joint_placement_for_hole",
-    "get_fastener_preset", "get_joint_fastener_items", "get_joint_slot_overrides",
-    "get_single_fastener_info", "hole_geometry", "hole_joint_uid", "holes_equal",
+    "corner_bracket_is_asymmetric", "explain_empty_scheme_on_joint", "extract_manual_holes",
+    "find_double_minifix_joint", "find_hinge_joint", "find_joint", "find_joint_for_record",
+    "find_joint_placement_for_hole", "get_fastener_preset", "get_joint_fastener_items",
+    "get_joint_slot_overrides", "get_single_fastener_info", "hole_geometry", "hole_joint_uid",
+    "holes_equal", "is_corner_bracket_joint_record", "is_double_minifix_joint_record",
     "is_face_drilling", "is_hinge_joint_record", "is_scheme_joint_record",
-    "is_single_joint_record", "joint_array_points", "make_hinge_holes",
-    "make_joint_eccentric_cam_hole", "make_joint_holes", "project_point_on_joint_axis",
-    "project_ray_on_joint_axis", "resolve_fastener", "resolve_joint_scheme",
-    "single_joint_edge_margin", "tag_joint_hole", "update_joint_fastener_slot_state",
-    "update_single_joint_position_state", "world_to_local_hole",
+    "is_single_joint_record", "joint_array_points", "make_corner_bracket_holes",
+    "make_double_minifix_holes", "make_hinge_holes", "make_joint_eccentric_cam_hole",
+    "make_joint_holes", "next_corner_bracket_orientation", "project_point_on_joint_axis",
+    "project_ray_on_joint_axis", "resolve_double_minifix_dimensions", "resolve_fastener",
+    "resolve_joint_scheme", "single_joint_edge_margin", "tag_joint_hole",
+    "update_joint_fastener_slot_state", "update_single_joint_position_state",
+    "world_to_local_hole",
 ]
 
 
@@ -146,6 +164,17 @@ def find_joint_placement_for_hole(
                     0.5 * float(hp.get("a2", 0.0) or 0.0) + 4.0,
                     0.5 * float(hp.get("d", 0.0) or 0.0) + 4.0,
                 )
+        eff_tol = max(eff_tol, max_span)
+    elif is_corner_bracket_joint_record(record):
+        max_span = 12.0
+        for pl in placements:
+            cb = pl.get("corner_bracket_params")
+            if isinstance(cb, dict):
+                n1 = max(1, int(round(float(cb.get("n1", 1.0) or 1.0))))
+                n2 = max(1, int(round(float(cb.get("n2", 1.0) or 1.0))))
+                span1 = 0.5 * max(0, n1 - 1) * float(cb.get("a1", 0.0) or 0.0) + 4.0
+                span2 = 0.5 * max(0, n2 - 1) * float(cb.get("a2", 0.0) or 0.0) + 4.0
+                max_span = max(max_span, span1, span2)
         eff_tol = max(eff_tol, max_span)
 
     best: dict[str, Any] | None = None
@@ -451,13 +480,15 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
         if pa is None or pb is None or pa is pb:
             continue
 
-        joint = find_joint_for_record(pa, pb, jr)
+        joint = find_joint_for_record(pa, pb, jr, all_panels=panels)
         if joint is None:
             continue
 
+        pp = getattr(joint, "partition_panel", None)
         placements = compute_joint_record_placements(joint, jr)
         holes_a_for_jr: list[tuple] = []
         holes_b_for_jr: list[tuple] = []
+        holes_p_for_jr: list[tuple] = []
         for pl in placements:
             hp = pl.get("hinge_params")
             if isinstance(hp, dict) and hp and getattr(joint, "hinge_frame", None) is not None:
@@ -472,6 +503,42 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
                     holes_b_for_jr.append(h_t)
                     if not _contains_hole(pb.holes, h_t):
                         pb.holes.append(h_t)
+                continue
+
+            cbp = pl.get("corner_bracket_params")
+            if isinstance(cbp, dict) and cbp:
+                h_list_a, h_list_b = make_corner_bracket_holes(joint, pl["point"], cbp, issues=all_issues)
+                for h_raw in h_list_a:
+                    h_t = tag_joint_hole(h_raw, jr.uid)
+                    holes_a_for_jr.append(h_t)
+                    if not _contains_hole(pa.holes, h_t):
+                        pa.holes.append(h_t)
+                for h_raw in h_list_b:
+                    h_t = tag_joint_hole(h_raw, jr.uid)
+                    holes_b_for_jr.append(h_t)
+                    if not _contains_hole(pb.holes, h_t):
+                        pb.holes.append(h_t)
+                continue
+
+            dmp = pl.get("double_minifix_params")
+            if isinstance(dmp, dict) and dmp:
+                h_list_a, h_list_b, h_list_p = make_double_minifix_holes(joint, pl["point"], dmp, issues=all_issues)
+                for h_raw in h_list_a:
+                    h_t = tag_joint_hole(h_raw, jr.uid)
+                    holes_a_for_jr.append(h_t)
+                    if not _contains_hole(pa.holes, h_t):
+                        pa.holes.append(h_t)
+                for h_raw in h_list_b:
+                    h_t = tag_joint_hole(h_raw, jr.uid)
+                    holes_b_for_jr.append(h_t)
+                    if not _contains_hole(pb.holes, h_t):
+                        pb.holes.append(h_t)
+                if pp is not None:
+                    for h_raw in h_list_p:
+                        h_t = tag_joint_hole(h_raw, jr.uid)
+                        holes_p_for_jr.append(h_t)
+                        if not _contains_hole(pp.holes, h_t):
+                            pp.holes.append(h_t)
                 continue
 
             ha, hb = make_joint_holes(
@@ -524,6 +591,8 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
 
         pa.joint_hole_map.setdefault(jr.uid, []).extend(holes_a_for_jr)
         pb.joint_hole_map.setdefault(jr.uid, []).extend(holes_b_for_jr)
+        if pp is not None and holes_p_for_jr:
+            pp.joint_hole_map.setdefault(jr.uid, []).extend(holes_p_for_jr)
 
     if rebuild_geometry:
         for p in panels:
@@ -574,7 +643,7 @@ def get_joint_fastener_items(jr: JointRecord, blocks) -> list[dict]:
 
     placements: list[dict[str, Any]] = []
     if pa is not None and pb is not None and pa is not pb:
-        joint = find_joint_for_record(pa, pb, jr)
+        joint = find_joint_for_record(pa, pb, jr, all_panels=list(by_uid.values()))
         if joint is not None:
             placements = compute_joint_record_placements(joint, jr)
 
@@ -644,7 +713,7 @@ def get_single_fastener_info(jr: JointRecord, blocks=None) -> dict[str, Any]:
         pa = by_uid.get(str(jr.panel_a_uid or ""))
         pb = by_uid.get(str(jr.panel_b_uid or ""))
         if pa is not None and pb is not None and pa is not pb:
-            joint = find_joint_for_record(pa, pb, jr)
+            joint = find_joint_for_record(pa, pb, jr, all_panels=list(by_uid.values()))
             if joint is not None:
                 pts = compute_joint_record_points(joint, jr)
                 if pts:
@@ -688,6 +757,9 @@ def build_scheme_joint_commit(
     scheme: Any,
     *,
     existing_uid: str = "",
+    bracket_side: int | None = None,
+    swap_wings: bool | None = None,
+    cam_side: int | None = None,
 ) -> tuple[JointRecord | None, list[Any], list[tuple], list[tuple], list]:
     """Подготавливает запись стыка ``JointRecord`` и списки отверстий для применения схемы.
 
@@ -708,6 +780,17 @@ def build_scheme_joint_commit(
         joint_record.params["facade_side"] = str(hf.facade_side)
         joint_record.params["hinge_mode"] = str(hf.mode)
         joint_record.params["hinge_assoc"] = capture_hinge_assoc(joint)
+    pp = getattr(joint, "partition_panel", None)
+    if pp is not None:
+        pp_uid = str(getattr(pp, "uid", "") or "").strip()
+        if pp_uid:
+            joint_record.params["partition_panel_uid"] = pp_uid
+    if bracket_side is not None and int(bracket_side) != 0:
+        joint_record.params["bracket_side"] = 1 if int(bracket_side) > 0 else -1
+    if swap_wings is not None:
+        joint_record.params["swap_wings"] = bool(swap_wings)
+    if cam_side is not None and int(cam_side) != 0:
+        joint_record.params["cam_side"] = 1 if int(cam_side) > 0 else -1
 
     holes_a = [
         h for h in joint.panel_a.holes
@@ -723,6 +806,28 @@ def build_scheme_joint_commit(
         hp = getattr(pl, "hinge_params", None)
         if isinstance(hp, dict) and hp and hf is not None:
             h_list_a, h_list_b = make_hinge_holes(joint, pl.point, hp, issues=joint_issues)
+            for h_raw in h_list_a:
+                holes_a.append(tag_joint_hole(h_raw, joint_record.uid))
+            for h_raw in h_list_b:
+                holes_b.append(tag_joint_hole(h_raw, joint_record.uid))
+            continue
+
+        cbp = getattr(pl, "corner_bracket_params", None)
+        if isinstance(cbp, dict) and cbp:
+            h_list_a, h_list_b = make_corner_bracket_holes(
+                joint, pl.point, cbp, bracket_side=bracket_side, swap_wings=swap_wings, issues=joint_issues,
+            )
+            for h_raw in h_list_a:
+                holes_a.append(tag_joint_hole(h_raw, joint_record.uid))
+            for h_raw in h_list_b:
+                holes_b.append(tag_joint_hole(h_raw, joint_record.uid))
+            continue
+
+        dmp = getattr(pl, "double_minifix_params", None)
+        if isinstance(dmp, dict) and dmp:
+            h_list_a, h_list_b, _ = make_double_minifix_holes(
+                joint, pl.point, dmp, cam_side=cam_side, issues=joint_issues,
+            )
             for h_raw in h_list_a:
                 holes_a.append(tag_joint_hole(h_raw, joint_record.uid))
             for h_raw in h_list_b:
@@ -746,14 +851,14 @@ def build_scheme_joint_commit(
         cam_h = getattr(pl, "cam_depth", None)
         cam_x = getattr(pl, "cam_offset_x", None)
         if cam_d and cam_h and cam_x:
-            cam_side, cam_hole = make_joint_eccentric_cam_hole(
+            ecc_cam_side, cam_hole = make_joint_eccentric_cam_hole(
                 joint, pl.point, cam_diameter=float(cam_d), cam_depth=float(cam_h), cam_offset_x=float(cam_x),
             )
             if cam_hole is not None:
                 tagged_cam = tag_joint_hole(cam_hole, joint_record.uid)
-                if cam_side == "a":
+                if ecc_cam_side == "a":
                     holes_a.append(tagged_cam)
-                elif cam_side == "b":
+                elif ecc_cam_side == "b":
                     holes_b.append(tagged_cam)
 
     return joint_record, placements, holes_a, holes_b, joint_issues

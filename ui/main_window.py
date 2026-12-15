@@ -110,6 +110,8 @@ class MainWindow(
         self.structure_dock.room_object_selected.connect(self._on_room_object_selected_from_tree)
         self.structure_dock.room_product_edit_requested.connect(self._enter_room_product_edit)
         self.structure_dock.room_action_requested.connect(self._on_room_tree_action)
+        self.structure_dock.modifier_selected.connect(self._on_structure_modifier_selected)
+        self.structure_dock.modifier_delete_requested.connect(self._on_structure_modifier_deleted)
 
         self.properties_dock.property_changed.connect(self._on_property_changed)
         self.properties_dock.property_applied.connect(self._on_property_applied)
@@ -122,6 +124,15 @@ class MainWindow(
         self.properties_dock.assoc_panel.assoc_deleted.connect(self._on_assoc_deleted)
         self.properties_dock.assoc_panel.add_assoc_requested.connect(self.add_assoc_ref_dialog)
         self.properties_dock.assoc_panel.edit_assoc_requested.connect(self._on_assoc_edit_dialog)
+        self.properties_dock.modifiers_widget.modifiers_changed.connect(
+            self._on_panel_modifiers_changed
+        )
+        self.properties_dock.modifiers_widget.add_modifier_requested.connect(
+            self.open_machining_constructor
+        )
+        self.properties_dock.modifiers_widget.modifier_highlighted.connect(
+            self._on_modifier_highlighted
+        )
         self.properties_dock.panel_placement_panel.config_changed.connect(
             self._on_panel_placement_config_changed
         )

@@ -9,6 +9,11 @@ from typing import Any, ClassVar, Optional, Tuple
 from uuid import uuid4
 
 from models import hooks as _hooks
+from models.panel_modifiers import (
+    PanelModifier,
+    groove_modifier_local_box,
+    normalize_modifiers_list,
+)
 
 # Параметры материала по умолчанию (МИСТ VL 16 мм из seed-каталога)
 DEFAULT_MATERIAL_ID = "mat_mist_vl_16"
@@ -55,6 +60,8 @@ class Panel:
     selected: bool = False
     grooves: list[tuple] = field(default_factory=list)
     holes: list[tuple] = field(default_factory=list)
+    modifiers: list[PanelModifier] = field(default_factory=list)
+    modifier_brep_errors: list[str] = field(default_factory=list, repr=False)
     fastener_issues: list = field(default_factory=list)
     joint_hole_map: dict[str, list[tuple]] = field(default_factory=dict, repr=False)
     assoc_hole_map: dict[str, list[tuple]] = field(default_factory=dict, repr=False)
@@ -152,6 +159,9 @@ class Panel:
             self.thickness_axis = int(explicit_tax) % 3
         else:
             self.thickness_axis = int(min(range(3), key=lambda i: dims0[i]))
+
+        if self.modifiers:
+            self.modifiers = normalize_modifiers_list(self.modifiers)
 
         ctrl = self._get_controller()
         if ctrl is not None:
@@ -395,6 +405,10 @@ class Panel:
         p.missing_edges = dict(getattr(self, "missing_edges", {}) or {})
         p.grooves = [tuple(g) for g in getattr(self, "grooves", [])]
         p.holes = [tuple(h) for h in getattr(self, "holes", [])]
+        p.modifiers = [
+            m.clone(new_uid=True)
+            for m in normalize_modifiers_list(getattr(self, "modifiers", []))
+        ]
         p.rebuild_geometry()
         return p
 
@@ -459,10 +473,22 @@ class Panel:
     def check_hole_groove_collision(self, hole: tuple) -> bool:
         """Проверяет пересечение цилиндра отверстия с существующими пазами детали.
 
-        Предотвращает пробитие крепежом паза задней стенки (ХДФ).
+        Учитывает как классические ``self.grooves``, так и параметрические пазы ``groove``
+        из ``self.modifiers``. Предотвращает пробитие крепежом паза ХДФ и других пазов.
         hole: (lx, ly, lz, radius, depth, axis)
         """
-        if not self.grooves or len(hole) < 6:
+        groove_boxes: list[tuple[float, float, float, float, float, float]] = [
+            (float(g[0]), float(g[1]), float(g[2]), float(g[3]), float(g[4]), float(g[5]))
+            for g in (self.grooves or ())
+            if g and len(g) >= 6
+        ]
+        tax = int(getattr(self, "thickness_axis", 0)) % 3
+        for m in getattr(self, "modifiers", None) or ():
+            if getattr(m, "enabled", True) and getattr(m, "kind", "") == "groove":
+                box = groove_modifier_local_box(m, self.width, self.height, self.depth, tax)
+                if box is not None:
+                    groove_boxes.append(box)
+        if not groove_boxes or len(hole) < 6:
             return False
 
         hx, hy, hz, radius, length, axis = hole[:6]
@@ -476,8 +502,7 @@ class Panel:
             h_min = (hx - radius, hy - radius, hz)
             h_max = (hx + radius, hy + radius, hz + length)
 
-        for g in self.grooves:
-            gx, gy, gz, gw, gh, gd = g
+        for gx, gy, gz, gw, gh, gd in groove_boxes:
             g_max = (gx + gw, gy + gh, gz + gd)
 
             if (h_min[0] < g_max[0] and h_max[0] > gx and
@@ -629,6 +654,7 @@ class Panel:
             p.color = (float(col[0]), float(col[1]), float(col[2]))
         p.grooves = [tuple(g) for g in d.get("grooves", [])]
         p.holes = [tuple(h) for h in d.get("holes", [])]
+        p.modifiers = normalize_modifiers_list(d.get("modifiers"))
         raw_jmap = d.get("joint_hole_map")
         if isinstance(raw_jmap, dict):
             p.joint_hole_map = {

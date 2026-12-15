@@ -29,8 +29,9 @@ class ViewportKeyboardEventsMixin:
         has_dims = bool(self.dimensions) or self.measure_mode
         has_drag = self.drag_mode
         has_place = bool(getattr(self, "panel_place_mode", False))
+        has_machining = bool(getattr(self, "machining_mode", False))
         has_snap = bool(getattr(self, "ctrl_held", False) and getattr(self, "measure_snap_info", None) is not None)
-        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place
+        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place and not has_machining
         # ViewCube всегда рисуем
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -44,6 +45,9 @@ class ViewportKeyboardEventsMixin:
 
         if has_place:
             self._draw_panel_place_overlay(painter)
+
+        if has_machining:
+            self._draw_machining_overlay(painter)
 
         if has_handles:
             self._draw_resize_handles(painter)
@@ -131,6 +135,9 @@ class ViewportKeyboardEventsMixin:
                 self.fastener_message.emit("Размер: отменено")
                 self.update()
                 return
+            if self.machining_mode:
+                self._handle_machining_key(event)
+                return
             if self.panel_place_mode:
                 self._handle_panel_place_escape()
                 return
@@ -183,6 +190,9 @@ class ViewportKeyboardEventsMixin:
                     if was_scheme
                     else "Режим крепежа завершён"
                 )
+                return
+        if self.machining_mode:
+            if self._handle_machining_key(event):
                 return
         if self.panel_place_mode:
             if self._handle_panel_place_key(event):
@@ -251,15 +261,19 @@ class ViewportKeyboardEventsMixin:
                 self.fastener_message.emit("Свободное перемещение (все оси)")
                 self.update()
                 return
-        # Петля: R — поменять сторону фасада (чашка ↔ ответная планка) в одиночном, массивном и схемном режимах
+        # Петля / Уголок / Двухсторонняя стяжка: R — сменить сторону установки
         if (
             self.fastener_mode
             and self.fastener_joint is not None
-            and getattr(self.fastener_joint, "hinge_frame", None) is not None
             and event.key() == Qt.Key.Key_R
         ):
-            self._flip_hinge_facade_side()
-            return
+            if getattr(self.fastener_joint, "hinge_frame", None) is not None:
+                self._flip_hinge_facade_side()
+                return
+            if self._flip_corner_bracket_orientation():
+                return
+            if self._flip_double_minifix_cam_side():
+                return
         # Крепёж: Tab — пресет; 1 — одиночный; 2/3/4 — число точек массива (сбрасывает pitch)
         if self.fastener_mode and self.fastener_joint is not None and self.fastener_scheme is None:
             if event.key() == Qt.Key.Key_Tab:

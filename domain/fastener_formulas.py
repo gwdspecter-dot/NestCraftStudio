@@ -130,6 +130,73 @@ SHELF_PIN_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
     "h": (0.0, 200.0),
     "y": (-100.0, 100.0),
 }
+
+# Уголок (2 независимых крыла в одной таблице): D1/H1/X1/A1/N1/B1 + D2/H2/X2/A2/N2/B2
+CORNER_BRACKET_FORMULA_FIELDS: tuple[str, ...] = (
+    "d1",
+    "h1",
+    "x1",
+    "a1",
+    "n1",
+    "b1",
+    "d2",
+    "h2",
+    "x2",
+    "a2",
+    "n2",
+    "b2",
+)
+CORNER_BRACKET_FIELD_LABELS: dict[str, str] = {
+    "d1": "D1",
+    "h1": "H1",
+    "x1": "X1",
+    "a1": "A1",
+    "n1": "N1",
+    "b1": "B1",
+    "d2": "D2",
+    "h2": "H2",
+    "x2": "X2",
+    "a2": "A2",
+    "n2": "N2",
+    "b2": "B2",
+}
+CORNER_BRACKET_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
+    "d1": (0.0, 50.0),
+    "h1": (0.0, 200.0),
+    "x1": (0.0, 300.0),
+    "a1": (0.0, 300.0),
+    "n1": (0.0, 10.0),
+    "b1": (0.0, 300.0),
+    "d2": (0.0, 50.0),
+    "h2": (0.0, 200.0),
+    "x2": (0.0, 300.0),
+    "a2": (0.0, 300.0),
+    "n2": (0.0, 10.0),
+    "b2": (0.0, 300.0),
+}
+
+# Двухсторонняя стяжка (торец-торец и сквозь перегородку): D/H/H2 → D1/H1 → X/Y/A
+DOUBLE_MINIFIX_FORMULA_FIELDS: tuple[str, ...] = ("d", "h", "h2", "d1", "h1", "x", "y", "a")
+DOUBLE_MINIFIX_FIELD_LABELS: dict[str, str] = {
+    "d": "D",
+    "h": "H",
+    "h2": "H2",
+    "d1": "D1",
+    "h1": "H1",
+    "x": "X",
+    "y": "Y",
+    "a": "A",
+}
+DOUBLE_MINIFIX_FIELD_BOUNDS: dict[str, tuple[float, float]] = {
+    "d": (0.0, 100.0),
+    "h": (0.0, 500.0),
+    "h2": (0.0, 300.0),
+    "d1": (0.0, 100.0),
+    "h1": (0.0, 200.0),
+    "x": (0.0, 300.0),
+    "y": (0.0, 200.0),
+    "a": (0.0, 500.0),
+}
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _REL_PREFIXES = ("+=", "-=", "*=", "/=")
 

@@ -1,0 +1,52 @@
+<svg width="240" height="148" viewBox="0 0 240 148" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Вид на крыло уголка вдоль линии стыка: сетка отверстий N×(X, B) с шагом A -->
+  <!-- Фон панели под крылом -->
+  <rect x="26" y="24" width="188" height="104" fill="#1E293B"/>
+  <!-- Линия сгиба стыка (внутренний угол) -->
+  <path d="M26 24H214" stroke="#E2F1FF" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M26 24V128M214 24V128" stroke="#E2F1FF" stroke-width="1.6" stroke-opacity="0.7" stroke-linecap="round"/>
+
+  <!-- Контур крыла уголка -->
+  <rect x="52" y="24" width="136" height="84" rx="4" fill="#787880" fill-opacity="0.32" stroke="#E2F1FF" stroke-width="2.1"/>
+
+  <!-- Отверстия 1-го ряда (X) — N отверстий с шагом A -->
+  <circle cx="80" cy="52" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="120" cy="52" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+  <circle cx="160" cy="52" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.8"/>
+
+  <!-- Отверстия 2-го ряда (B, при B > 0) — пунктир-контур для опционального ряда -->
+  <circle cx="80" cy="88" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.5" stroke-dasharray="3 2"/>
+  <circle cx="120" cy="88" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.5" stroke-dasharray="3 2"/>
+  <circle cx="160" cy="88" r="7.5" fill="#0F141C" stroke="#E2F1FF" stroke-width="1.5" stroke-dasharray="3 2"/>
+
+  <!-- Осевые линии рядов и столбцов -->
+  <path d="M46 52H194M46 88H194" stroke="#F43F5E" stroke-opacity="0.82" stroke-width="1.15" stroke-dasharray="8 3 2 3"/>
+  <path d="M80 38V102M120 38V102M160 38V102" stroke="#F43F5E" stroke-opacity="0.72" stroke-width="1.1" stroke-dasharray="6 3 2 3"/>
+
+  <!-- Шаг A1 / A2 между соседними отверстиями -->
+  <path d="M80 102V138M120 102V138" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.15"/>
+  <path d="M80 132H120" stroke="#38BDF8" stroke-width="1.5"/>
+  <path d="M85 129.5L80 132L85 134.5M115 129.5L120 132L115 134.5" stroke="#38BDF8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="100" y="126" fill="#7DD3FC" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">A1 / A2</text>
+
+  <!-- Подпись N1 / N2 (число отверстий в ряду) -->
+  <path d="M120 132H160" stroke="#FBBF24" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <path d="M160 102V138" stroke="#FBBF24" stroke-opacity="0.7" stroke-width="1.1"/>
+  <text x="150" y="126" fill="#FDE68A" font-family="sans-serif" font-size="10" font-style="italic" font-weight="600" text-anchor="middle">× N1 / N2</text>
+
+  <!-- Отступ 1-го ряда X1 / X2 слева -->
+  <path d="M26 24H8M46 52H8" stroke="#FBBF24" stroke-opacity="0.75" stroke-width="1.1"/>
+  <path d="M14 24V52" stroke="#FBBF24" stroke-width="1.4"/>
+  <path d="M11.5 29L14 24L16.5 29M11.5 47L14 52L16.5 47" stroke="#FBBF24" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="14" y="17" fill="#FDE68A" font-family="sans-serif" font-size="9.5" font-style="italic" font-weight="600" text-anchor="middle">X</text>
+
+  <!-- Отступ 2-го ряда B1 / B2 справа -->
+  <path d="M214 24H232M194 88H232" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.1"/>
+  <path d="M226 24V88" stroke="#38BDF8" stroke-width="1.4"/>
+  <path d="M223.5 29L226 24L228.5 29M223.5 83L226 88L228.5 83" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="226" y="17" fill="#7DD3FC" font-family="sans-serif" font-size="9.5" font-style="italic" font-weight="600" text-anchor="middle">B</text>
+
+  <!-- Диаметр D1 / D2 сверху над правым отверстием -->
+  <path d="M166 47L182 14H208" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="195" y="11" fill="#7DD3FC" font-family="sans-serif" font-size="9.5" font-style="italic" font-weight="600" text-anchor="middle">D1 / D2</text>
+</svg>

@@ -22,6 +22,7 @@ from app.undo_panel_cmds import (
     ReplaceBlocksCommand,
     ResizePanelCommand,
     SetHolesCommand,
+    SetPanelModifiersCommand,
 )
 from domain.relations import reapply_panel_block_features as _reapply_panel_block_joints
 
@@ -32,7 +33,7 @@ __all__ = [
     "EditJointCommand", "EditProductParamsCommand", "EditPropertyCommand",
     "EditRoomWorkspaceCommand", "MovePanelCommand", "PasteBlocksCommand",
     "PlaceJointFastenerCommand", "ReplaceBlocksCommand", "ResizePanelCommand",
-    "SetHolesCommand", "UndoStack", "_clone_product_state",
+    "SetHolesCommand", "SetPanelModifiersCommand", "UndoStack", "_clone_product_state",
     "_clone_room_workspace_state", "_reapply_panel_block_joints",
 ]
 

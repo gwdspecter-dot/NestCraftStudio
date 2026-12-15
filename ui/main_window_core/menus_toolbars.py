@@ -283,6 +283,16 @@ class MainWindowMenusToolbarsMixin:
         act_assoc.triggered.connect(self.add_assoc_ref_dialog)
         tools_menu.addAction(act_assoc)
 
+        self.act_machining = QAction(
+            QIcon(str(_ICONS_DIR / "tool_machining.svg")), "Обработки панели… (Ctrl+Shift+E)", self
+        )
+        self.act_machining.setShortcut(QKeySequence("Ctrl+Shift+E"))
+        self.act_machining.setToolTip(
+            "Конструктор обработок панели: скругления, фаски, пазы и вырезы (Ctrl+Shift+E)"
+        )
+        self.act_machining.triggered.connect(self.open_machining_constructor)
+        tools_menu.addAction(self.act_machining)
+
         tools_menu.addSeparator()
         self.act_catalog = QAction("Библиотека материалов и крепежа…", self)
         self.act_catalog.setShortcut(QKeySequence("Ctrl+Shift+M"))
@@ -553,6 +563,7 @@ class MainWindowMenusToolbarsMixin:
 
         left_tb.addSeparator()
         left_tb.addAction(self.act_hole)  # общий QAction, создан в _create_menu_bar
+        left_tb.addAction(self.act_machining)  # общий QAction, создан в _create_menu_bar
 
         left_tb.addSeparator()
         act_dup_btn = QAction(QIcon(str(_ICONS_DIR / "tool_duplicate.svg")), "Дублировать", self)
@@ -601,6 +612,7 @@ class MainWindowMenusToolbarsMixin:
             ("act_clear", "action_clear.svg", 16),
             ("act_grid", "tool_grid.svg", 16),
             ("act_face_snap", "tool_magnet.svg", 16),
+            ("act_machining", "tool_machining.svg", 24),
             ("section_flip_btn", "section_flip.svg", 16),
             ("section_cap_btn", "section_cap.svg", 16),
         )

@@ -6,6 +6,7 @@ import logging
 import math
 from typing import Callable
 
+from domain.machining_geom import check_hole_against_modifier, validate_panel_modifiers_geometry
 from domain.ports import get_catalog
 from models.issue import Issue
 
@@ -329,7 +330,14 @@ def check_holes_in_grooves_in_blocks(blocks) -> list[Issue]:
     """Проверяет попадание отверстий присадки в пазы детали (п. 2.2, 3.8)."""
     out: list[Issue] = []
     for p in _iter_panels(blocks):
-        if not getattr(p, "grooves", None) or not getattr(p, "holes", None):
+        if not getattr(p, "holes", None):
+            continue
+        has_legacy = bool(getattr(p, "grooves", None))
+        has_mod_groove = any(
+            getattr(m, "kind", "") == "groove" and getattr(m, "enabled", True)
+            for m in (getattr(p, "modifiers", None) or ())
+        )
+        if not has_legacy and not has_mod_groove:
             continue
         if not hasattr(p, "check_hole_groove_collision"):
             continue
@@ -345,6 +353,87 @@ def check_holes_in_grooves_in_blocks(blocks) -> list[Issue]:
                         message=f"Деталь «{pname}»: отверстие #{idx} пересекает паз",
                     )
                 )
+    return out
+
+
+def check_panel_modifiers_in_blocks(blocks) -> list[Issue]:
+    """Проверяет геометрию обработок панелей, ошибки B-Rep и конфликты с присадкой/стыками."""
+    out: list[Issue] = []
+    for p in _iter_panels(blocks):
+        pname = str(getattr(p, "name", "") or "Панель")
+        puid = str(getattr(p, "uid", "") or "")
+
+        for err_msg in getattr(p, "modifier_brep_errors", None) or ():
+            if err_msg:
+                out.append(
+                    Issue(
+                        severity="error",
+                        panel_uid=puid,
+                        code="modifier_brep_failed",
+                        message=f"Деталь «{pname}»: {err_msg}",
+                    )
+                )
+
+        mods = [m for m in (getattr(p, "modifiers", None) or ()) if getattr(m, "enabled", True)]
+        if not mods:
+            continue
+
+        for severity, code, msg in validate_panel_modifiers_geometry(p):
+            out.append(Issue(severity=severity, panel_uid=puid, code=code, message=msg))
+
+        holes = getattr(p, "holes", None) or []
+        if not holes:
+            continue
+        for idx, h in enumerate(holes, start=1):
+            if len(h) < 6:
+                continue
+            is_joint_hole = len(h) >= 7 and bool(str(h[6] or "").strip())
+            for mod in mods:
+                if mod.kind == "groove" and not is_joint_hole:
+                    # Обычные отверстия в пазу уже отлавливает check_holes_in_grooves_in_blocks
+                    continue
+                hit = check_hole_against_modifier(p, h, mod)
+                if hit is None:
+                    continue
+                status, wall = hit
+                mtitle = mod.display_title() if hasattr(mod, "display_title") else str(mod.kind)
+                if status == "inside":
+                    if is_joint_hole:
+                        out.append(
+                            Issue(
+                                severity="error",
+                                panel_uid=puid,
+                                code="joint_clipped_by_modifier",
+                                message=(
+                                    f"Деталь «{pname}»: отверстие стыка #{idx} попадает в зону "
+                                    f"обработки «{mtitle}»"
+                                ),
+                            )
+                        )
+                    else:
+                        out.append(
+                            Issue(
+                                severity="error",
+                                panel_uid=puid,
+                                code="hole_in_cutout",
+                                message=(
+                                    f"Деталь «{pname}»: отверстие #{idx} попадает в вырез "
+                                    f"«{mtitle}»"
+                                ),
+                            )
+                        )
+                elif status == "near_edge":
+                    out.append(
+                        Issue(
+                            severity="warning",
+                            panel_uid=puid,
+                            code="hole_near_cutout_edge",
+                            message=(
+                                f"Деталь «{pname}»: отверстие #{idx} слишком близко к краю "
+                                f"обработки «{mtitle}» (остаток {wall:.1f} мм)"
+                            ),
+                        )
+                    )
     return out
 
 
@@ -704,6 +793,7 @@ ISSUE_CHECKS: list[Callable[[list], list[Issue]]] = [
     check_fastener_issues_in_blocks,
     check_hole_edge_distance_in_blocks,
     check_holes_in_grooves_in_blocks,
+    check_panel_modifiers_in_blocks,
     check_holes_intersection_in_blocks,
     check_oversized_panels_in_blocks,
     check_broken_joints_in_blocks,

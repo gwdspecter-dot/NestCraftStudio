@@ -247,6 +247,7 @@ class ViewportHoleNavMixin:
             or self.paste_mode
             or self.clipboard_await_anchor
             or self.panel_place_mode
+            or self.machining_mode
         )
 
     def _find_draggable_joint_fastener(self, hit: HoleHit | None):
@@ -283,7 +284,7 @@ class ViewportHoleNavMixin:
         pb = by_uid.get(str(rec.panel_b_uid or ""))
         if pa is None or pb is None or pa is pb:
             return None
-        joint = find_joint_for_record(pa, pb, rec)
+        joint = find_joint_for_record(pa, pb, rec, all_panels=list(by_uid.values()))
         if joint is None:
             return None
 

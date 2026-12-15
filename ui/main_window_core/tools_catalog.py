@@ -7,6 +7,7 @@ from app.undo import AddAssocRefCommand, EditPropertyCommand, SetHolesCommand
 from models.panel import Panel, bind_scene_blocks, ensure_root_block
 from ui.dialogs import HoleDialog
 from ui.fastener_constructor_dialog import FastenerConstructorDialog
+from ui.machining_constructor_dialog import MachiningConstructorDialog
 
 
 class MainWindowToolsCatalogMixin:
@@ -98,6 +99,27 @@ class MainWindowToolsCatalogMixin:
             "кликните первую и вторую панель на стыке без Shift (Esc — отмена)",
             12000,
         )
+
+    def open_machining_constructor(self):
+        """Открывает Конструктор обработок панели и запускает 3D-постановку выбранной схемы."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        sel_panel = vp.get_selected_panel() if hasattr(vp, "get_selected_panel") else None
+        panel_t = 16.0
+        if sel_panel is not None and hasattr(sel_panel, "material_thickness_mm"):
+            try:
+                panel_t = float(sel_panel.material_thickness_mm())
+            except (TypeError, ValueError):
+                panel_t = 16.0
+        dlg = MachiningConstructorDialog(self, panel_thickness=panel_t)
+        if not dlg.exec():
+            return
+        spec = dlg.selected_machining()
+        if not spec:
+            return
+        if hasattr(vp, "start_machining_mode"):
+            vp.start_machining_mode(spec)
 
     def _on_fastener_message(self, text: str):
         if not text:

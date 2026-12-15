@@ -217,6 +217,8 @@ class ViewportSceneRenderMixin:
             self._draw_drag_preview()
         if self.panel_place_mode:
             self._draw_panel_place_preview()
+        if self.machining_mode or self.highlighted_modifier_uid:
+            self._draw_machining_preview()
 
         glBindVertexArray(0)
         glUseProgram(0)

@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from models.panel import Panel
+from models.panel_modifiers import PanelModifier, face_axes, panel_plane_axes
 
 
 def _clean_copy_base_name(name: str) -> str:
@@ -193,6 +194,96 @@ def _mirror_panel_edges(edges: dict[str, str] | None, axis: str) -> dict[str, st
     return base
 
 
+def _mirror_corner_key(corner: str, flip_u: bool, flip_v: bool) -> str:
+    if not corner or "_" not in corner:
+        return corner
+    u_part, v_part = corner.split("_", 1)
+    if flip_u:
+        u_part = "u1" if u_part == "u0" else "u0"
+    if flip_v:
+        v_part = "v1" if v_part == "v0" else "v0"
+    return f"{u_part}_{v_part}"
+
+
+def _mirror_face_key(face: str, ax: str) -> str:
+    if len(face) == 2 and face[0].upper() == ax:
+        return f"{ax}{'-' if face[1] == '+' else '+'}"
+    return face
+
+
+def _mirror_panel_modifiers(
+    modifiers: list[PanelModifier],
+    axis: str,
+    dims: tuple[float, float, float],
+    thickness_axis: int,
+) -> list[PanelModifier]:
+    """Зеркалит параметрические обработки панели вдоль оси `axis` ('X', 'Y', 'Z')."""
+    ax = str(axis or "X").upper()
+    ax_idx = {"X": 0, "Y": 1, "Z": 2}.get(ax, 0)
+    tax = int(thickness_axis) % 3
+    pu_ax, pv_ax, pt_ax = panel_plane_axes(tax)
+    out: list[PanelModifier] = []
+
+    for mod in modifiers or []:
+        m = mod.clone(new_uid=True) if isinstance(mod, PanelModifier) else PanelModifier.from_dict(mod)
+        if m.kind in ("corner_fillet", "corner_chamfer", "corner_notch"):
+            m.corner = _mirror_corner_key(m.corner, ax_idx == pu_ax, ax_idx == pv_ax)
+            out.append(m)
+            continue
+
+        # Граничные обработки (groove, rect_cutout, circle_cutout)
+        old_face = m.face or f"{('X', 'Y', 'Z')[pt_ax]}+"
+        u_ax, v_ax, n_ax, _sign = face_axes(old_face)
+        u_span, v_span = dims[u_ax], dims[v_ax]
+        flip_u = ax_idx == u_ax
+        flip_v = ax_idx == v_ax
+        flip_n = ax_idx == n_ax
+        if flip_n:
+            m.face = _mirror_face_key(old_face, ax)
+            if m.face_side in ("pos", "neg"):
+                m.face_side = "neg" if m.face_side == "pos" else "pos"
+
+        if m.kind == "groove":
+            if m.mode == "edge":
+                if flip_u and m.edge_side in ("u0", "u1"):
+                    m.edge_side = "u1" if m.edge_side == "u0" else "u0"
+                elif flip_v and m.edge_side in ("v0", "v1"):
+                    m.edge_side = "v1" if m.edge_side == "v0" else "v0"
+                if (flip_u and m.edge_side in ("v0", "v1")) or (flip_v and m.edge_side in ("u0", "u1")):
+                    s_off = float(m.params.get("start_offset_mm", 0.0))
+                    e_off = float(m.params.get("end_offset_mm", 0.0))
+                    m.params["start_offset_mm"] = e_off
+                    m.params["end_offset_mm"] = s_off
+            else:
+                su = float(m.params.get("start_u_mm", 0.0))
+                sv = float(m.params.get("start_v_mm", 0.0))
+                eu = float(m.params.get("end_u_mm", 0.0))
+                ev = float(m.params.get("end_v_mm", 0.0))
+                if flip_u:
+                    su, eu = u_span - su, u_span - eu
+                if flip_v:
+                    sv, ev = v_span - sv, v_span - ev
+                if flip_u ^ flip_v:
+                    if m.align == "left":
+                        m.align = "right"
+                    elif m.align == "right":
+                        m.align = "left"
+                m.params["start_u_mm"] = round(su, 4)
+                m.params["start_v_mm"] = round(sv, 4)
+                m.params["end_u_mm"] = round(eu, 4)
+                m.params["end_v_mm"] = round(ev, 4)
+        else:
+            if m.anchor == "center":
+                if flip_u:
+                    m.params["offset_u_mm"] = round(-float(m.params.get("offset_u_mm", 0.0)), 4)
+                if flip_v:
+                    m.params["offset_v_mm"] = round(-float(m.params.get("offset_v_mm", 0.0)), 4)
+            else:
+                m.anchor = _mirror_corner_key(m.anchor, flip_u, flip_v)
+        out.append(m)
+    return out
+
+
 def build_mirror_panel(
     panel: Panel,
     *,
@@ -252,6 +343,12 @@ def build_mirror_panel(
         dims = (w, h, d)
         clone.holes = _mirror_panel_holes(list(getattr(panel, "holes", []) or []), ax, dims)
         clone.grooves = _mirror_panel_grooves(list(getattr(panel, "grooves", []) or []), ax, dims)
+        clone.modifiers = _mirror_panel_modifiers(
+            list(getattr(panel, "modifiers", []) or []),
+            ax,
+            dims,
+            int(getattr(panel, "thickness_axis", 0)),
+        )
         clone.edges = _mirror_panel_edges(getattr(panel, "edges", None), ax)
         # Отражение углов Эйлера для наклонной детали
         rx = float(getattr(panel, "rx", 0.0))

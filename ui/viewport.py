@@ -49,6 +49,7 @@ from ui.viewport_core import (
     ViewportDragPasteMixin,
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
+    ViewportMachiningModeMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -83,6 +84,7 @@ class Viewport3D(
     ViewportDragPasteMixin,
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
+    ViewportMachiningModeMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -284,6 +286,27 @@ class Viewport3D(
         self.panel_place_input_spec: PlacementInputSpec | None = None
         self.panel_place_dim_step: int = 0
         self.panel_place_locked_dim1: float | None = None
+
+        # Интерактивный режим нанесения обработок панели (скругления, фаски, пазы, вырезы)
+        self.machining_mode: bool = False
+        self.machining_stage: int = 0
+        self.machining_spec: dict | None = None
+        self.machining_panel: Panel | None = None
+        self.machining_face: str = ""
+        self.machining_hover_panel: Panel | None = None
+        self.machining_hover_face: str = ""
+        self.machining_start_uv: tuple[float, float] | None = None
+        self.machining_cursor_uv: tuple[float, float] | None = None
+        self.machining_snap_desc: str = ""
+        self.machining_preview_mod = None
+        self.machining_preview_valid: bool = True
+        self.machining_preview_reason: str = ""
+        self.machining_swapped_ab: bool = False
+        self.machining_align: str = "center"
+        self.machining_stamp_anchor: str = "center"
+        self.machining_input_buf: str = ""
+        self.highlighted_modifier_panel: Panel | None = None
+        self.highlighted_modifier_uid: str = ""
 
         # Core Profile ресурсы
         self._prog_solid = 0

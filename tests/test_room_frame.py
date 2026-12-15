@@ -343,7 +343,7 @@ def test_b3d_v0_0_13_roundtrip_autosave_and_migration(tmp_path: Path):
         room_workspace=ws,
     )
     raw = json.loads(out_path.read_text(encoding="utf-8"))
-    assert raw["version"] == FORMAT_VERSION == "0.0.13"
+    assert raw["version"] == FORMAT_VERSION
     assert raw["workspace_mode"] == "room"
     assert raw["room_workspace"] is not None
 
@@ -388,8 +388,8 @@ def test_b3d_v0_0_13_roundtrip_autosave_and_migration(tmp_path: Path):
         "blocks": [],
     }
     migrated, steps = migrate_project_dict(legacy_v12, in_place=False)
-    assert steps == ["0.0.12 -> 0.0.13"]
-    assert migrated["version"] == "0.0.13"
+    assert steps == ["0.0.12 -> 0.0.13", "0.0.13 -> 0.0.14"]
+    assert migrated["version"] == FORMAT_VERSION
     assert migrated["workspace_mode"] == "product"
     assert migrated["room_workspace"] is None
 

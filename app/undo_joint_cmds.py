@@ -8,7 +8,7 @@ from app.undo_base import Command
 
 
 class PlaceJointFastenerCommand(Command):
-    """Ставит отверстия присадки на двух панелях по стыку и регистрирует JointRecord в block.joints (п. 3.1)."""
+    """Ставит отверстия присадки на панелях по стыку и регистрирует JointRecord в block.joints (п. 3.1)."""
 
     def __init__(
         self,
@@ -22,14 +22,22 @@ class PlaceJointFastenerCommand(Command):
         *,
         block=None,
         joint_record=None,
+        panel_c=None,
+        holes_c_old=None,
+        holes_c_new=None,
     ):
         super().__init__(description)
         self.panel_a = panel_a
         self.panel_b = panel_b
+        self.panel_c = panel_c
         self.holes_a_old = [tuple(h) for h in holes_a_old]
         self.holes_a_new = [tuple(h) for h in holes_a_new]
         self.holes_b_old = [tuple(h) for h in holes_b_old]
         self.holes_b_new = [tuple(h) for h in holes_b_new]
+        self.holes_c_old = [tuple(h) for h in holes_c_old] if holes_c_old is not None else (
+            [tuple(h) for h in (getattr(panel_c, "holes", []) or [])] if panel_c is not None else []
+        )
+        self.holes_c_new = [tuple(h) for h in holes_c_new] if holes_c_new is not None else list(self.holes_c_old)
         self.issues_a_new = list(getattr(panel_a, "fastener_issues", []) or [])
         self.issues_b_new = list(getattr(panel_b, "fastener_issues", []) or [])
         self.issues_a_old = list(self.issues_a_new) if holes_a_old else []
@@ -40,6 +48,7 @@ class PlaceJointFastenerCommand(Command):
         self.joint_record = joint_record
         self._jmap_a_old = copy.deepcopy(getattr(panel_a, "joint_hole_map", {}) or {})
         self._jmap_b_old = copy.deepcopy(getattr(panel_b, "joint_hole_map", {}) or {})
+        self._jmap_c_old = copy.deepcopy(getattr(panel_c, "joint_hole_map", {}) or {}) if panel_c is not None else {}
 
     def redo(self) -> None:
         if self.joint_record is not None and self.block is not None:
@@ -59,12 +68,16 @@ class PlaceJointFastenerCommand(Command):
 
         self.panel_a.holes = [tuple(h) for h in self.holes_a_new]
         self.panel_b.holes = [tuple(h) for h in self.holes_b_new]
+        if self.panel_c is not None:
+            self.panel_c.holes = [tuple(h) for h in self.holes_c_new]
         if hasattr(self.panel_a, "fastener_issues"):
             self.panel_a.fastener_issues = list(self.issues_a_new)
         if hasattr(self.panel_b, "fastener_issues"):
             self.panel_b.fastener_issues = list(self.issues_b_new)
         self.panel_a.rebuild_geometry()
         self.panel_b.rebuild_geometry()
+        if self.panel_c is not None:
+            self.panel_c.rebuild_geometry()
 
     def undo(self) -> None:
         if self.joint_record is not None and self.block is not None and hasattr(self.block, "joints"):
@@ -74,16 +87,22 @@ class PlaceJointFastenerCommand(Command):
             ]
         self.panel_a.holes = [tuple(h) for h in self.holes_a_old]
         self.panel_b.holes = [tuple(h) for h in self.holes_b_old]
+        if self.panel_c is not None:
+            self.panel_c.holes = [tuple(h) for h in self.holes_c_old]
         if hasattr(self.panel_a, "joint_hole_map"):
             self.panel_a.joint_hole_map = copy.deepcopy(self._jmap_a_old)
         if hasattr(self.panel_b, "joint_hole_map"):
             self.panel_b.joint_hole_map = copy.deepcopy(self._jmap_b_old)
+        if self.panel_c is not None and hasattr(self.panel_c, "joint_hole_map"):
+            self.panel_c.joint_hole_map = copy.deepcopy(self._jmap_c_old)
         if hasattr(self.panel_a, "fastener_issues"):
             self.panel_a.fastener_issues = list(self.issues_a_old)
         if hasattr(self.panel_b, "fastener_issues"):
             self.panel_b.fastener_issues = list(self.issues_b_old)
         self.panel_a.rebuild_geometry()
         self.panel_b.rebuild_geometry()
+        if self.panel_c is not None:
+            self.panel_c.rebuild_geometry()
 
 
 class AddJointCommand(Command):

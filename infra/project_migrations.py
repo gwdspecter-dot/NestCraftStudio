@@ -9,6 +9,7 @@ from infra.logging_setup import get_logger
 from infra.version import FORMAT_VERSION
 from models.bounding_frame import BoundingFrame
 from models.panel import ParametricCabinet, new_uid
+from models.panel_modifiers import normalize_modifiers_list
 from models.room_frame import RoomWorkspace
 
 _log = get_logger("project_io")
@@ -307,6 +308,21 @@ def _migrate_to_0_0_13(data: dict) -> dict:
     return data
 
 
+def _migrate_to_0_0_14(data: dict) -> dict:
+    """v0.0.13 -> v0.0.14: список параметрических обработок `modifiers` на панелях.
+
+    Старые проекты без `modifiers` получают пустой список без изменения существующих
+    пазов (`grooves`), присадки и кромок.
+    """
+    for _bd, pd in _iter_panel_dicts(data):
+        raw_mods = pd.get("modifiers")
+        if isinstance(raw_mods, list) and raw_mods:
+            pd["modifiers"] = [m.to_dict() for m in normalize_modifiers_list(raw_mods)]
+        else:
+            pd["modifiers"] = []
+    return data
+
+
 MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.1", "0.0.2", _migrate_to_0_0_2),
     ("0.0.2", "0.0.3", _migrate_to_0_0_3),
@@ -320,6 +336,7 @@ MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.10", "0.0.11", _migrate_to_0_0_11),
     ("0.0.11", "0.0.12", _migrate_to_0_0_12),
     ("0.0.12", "0.0.13", _migrate_to_0_0_13),
+    ("0.0.13", "0.0.14", _migrate_to_0_0_14),
 ]
 
 

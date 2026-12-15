@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="150" viewBox="0 0 320 150" fill="none">
+  <rect x="28" y="28" width="160" height="96" fill="#1E293B" stroke="#E2F1FF" stroke-width="2.1"/>
+  <rect x="64" y="48" width="88" height="56" rx="8" fill="#0F141C" stroke="#38BDF8" stroke-width="2.2"/>
+  <path d="M108 38V114M52 76H164" stroke="#F43F5E" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <path d="M64 48V16M152 48V16M64 20H152" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="103" y="16" fill="#7DD3FC" font-family="sans-serif" font-size="12" font-weight="700">A</text>
+  <path d="M152 48H206M152 104H206M201 48V104" stroke="#FBBF24" stroke-width="1.4"/>
+  <text x="208" y="80" fill="#FDE68A" font-family="sans-serif" font-size="12" font-weight="700">B</text>
+  <path d="M72 56L66.5 50.5" stroke="#38BDF8" stroke-width="1.5"/>
+  <text x="74" y="65" fill="#7DD3FC" font-family="sans-serif" font-size="11" font-weight="700">R</text>
+  <text x="226" y="62" fill="#787880" font-family="sans-serif" font-size="11">H = 0:</text>
+  <text x="226" y="77" fill="#787880" font-family="sans-serif" font-size="11">насквозь</text>
+  <text x="226" y="96" fill="#787880" font-family="sans-serif" font-size="11">H &gt; 0:</text>
+  <text x="226" y="111" fill="#787880" font-family="sans-serif" font-size="11">карман</text>
+  <text x="28" y="142" fill="#787880" font-family="sans-serif" font-size="11">R — повернуть A↔B · Q — якорь · Tab — 2 точки</text>
+</svg>

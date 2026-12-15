@@ -8,10 +8,12 @@ from domain.joint import (
     JOINT_SCHEME_PRESET_ID,
     SINGLE_FASTENER_PRESET_ID,
     explain_empty_scheme_on_joint,
+    find_double_minifix_joint,
     find_hinge_joint,
     find_joint,
     get_fastener_preset,
     joint_array_points,
+    next_corner_bracket_orientation,
     single_joint_edge_margin,
 )
 from domain.joint_schemes import JointScheme, evaluate_scheme_fasteners
@@ -50,6 +52,8 @@ class ViewportFastenerModeMixin:
         self.stop_fastener_mode()
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
+        if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
+            self.stop_machining_mode(quiet=True)
         if self.drag_mode:
             self.cancel_drag_mode(quiet=True)
         for b in self.blocks:
@@ -81,6 +85,8 @@ class ViewportFastenerModeMixin:
         self.stop_fastener_mode()
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
+        if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
+            self.stop_machining_mode(quiet=True)
         if self.drag_mode:
             self.cancel_drag_mode(quiet=True)
         for b in self.blocks:
@@ -153,6 +159,22 @@ class ViewportFastenerModeMixin:
         ftype = str(custom.get("type") or custom.get("fastener_type") or "").strip().lower()
         return ftype == "hinge" or isinstance(custom.get("hinge_params"), dict)
 
+    def _is_active_corner_bracket_custom(self) -> bool:
+        """Возвращает True, если в Конструкторе фурнитуры выбран мебельный уголок."""
+        custom = getattr(self, "_last_fastener_params", None)
+        if not isinstance(custom, dict):
+            return False
+        ftype = str(custom.get("type") or custom.get("fastener_type") or "").strip().lower()
+        return ftype == "corner_bracket" or isinstance(custom.get("corner_bracket_params"), dict)
+
+    def _is_active_double_minifix_custom(self) -> bool:
+        """Возвращает True, если в Конструкторе фурнитуры выбрана двухсторонняя стяжка."""
+        custom = getattr(self, "_last_fastener_params", None)
+        if not isinstance(custom, dict):
+            return False
+        ftype = str(custom.get("type") or custom.get("fastener_type") or "").strip().lower()
+        return ftype == "double_minifix" or isinstance(custom.get("double_minifix_params"), dict)
+
     @staticmethod
     def _is_scheme_hinge(sch: JointScheme | None) -> bool:
         """Возвращает True, если схема стыка использует петлю."""
@@ -161,6 +183,91 @@ class ViewportFastenerModeMixin:
         if getattr(sch.main_fastener, "is_hinge", False):
             return True
         return any(getattr(a, "is_hinge", False) for a in getattr(sch, "aux_fasteners", ()))
+
+    @staticmethod
+    def _is_scheme_corner_bracket(sch: JointScheme | None) -> bool:
+        """Возвращает True, если схема стыка использует мебельный уголок."""
+        if sch is None:
+            return False
+        if getattr(sch.main_fastener, "is_corner_bracket", False):
+            return True
+        aux = getattr(sch, "aux_fastener", None)
+        return bool(aux is not None and getattr(aux, "is_corner_bracket", False))
+
+    @staticmethod
+    def _is_scheme_double_minifix(sch: JointScheme | None) -> bool:
+        """Возвращает True, если схема стыка использует двухстороннюю стяжку."""
+        if sch is None:
+            return False
+        if getattr(sch.main_fastener, "is_double_minifix", False):
+            return True
+        aux = getattr(sch, "aux_fastener", None)
+        return bool(aux is not None and getattr(aux, "is_double_minifix", False))
+
+    def _active_double_minifix_params(self) -> dict | None:
+        if self.fastener_scheme is not None:
+            sch = self.fastener_scheme
+            if getattr(sch.main_fastener, "double_minifix_params", None):
+                return dict(sch.main_fastener.double_minifix_params)
+            aux = getattr(sch, "aux_fastener", None)
+            if aux is not None and getattr(aux, "double_minifix_params", None):
+                return dict(aux.double_minifix_params)
+            return None
+        custom = getattr(self, "_last_fastener_params", None)
+        if isinstance(custom, dict) and isinstance(custom.get("double_minifix_params"), dict):
+            return dict(custom["double_minifix_params"])
+        return None
+
+    def _flip_double_minifix_cam_side(self) -> bool:
+        """Переворачивает сторону врезки чашек двухсторонней стяжки клавишей R (снизу ↔ сверху)."""
+        j = self.fastener_joint
+        dm = self._active_double_minifix_params()
+        if not self.fastener_mode or j is None or dm is None:
+            return False
+        cur_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
+        new_side = 1 if cur_side <= 0 else -1
+        self._double_minifix_cam_side = new_side
+        side_lbl = "чашки сверху (+)" if new_side > 0 else "чашки снизу (−)"
+        self.fastener_message.emit(
+            f"Двухсторонняя стяжка ({side_lbl}) | R — перевернуть чашки, ЛКМ — поставить, Esc — выход"
+        )
+        self.update()
+        return True
+
+    def _active_corner_bracket_params(self) -> dict | None:
+        if self.fastener_scheme is not None:
+            sch = self.fastener_scheme
+            if getattr(sch.main_fastener, "corner_bracket_params", None):
+                return dict(sch.main_fastener.corner_bracket_params)
+            aux = getattr(sch, "aux_fastener", None)
+            if aux is not None and getattr(aux, "corner_bracket_params", None):
+                return dict(aux.corner_bracket_params)
+            return None
+        custom = getattr(self, "_last_fastener_params", None)
+        if isinstance(custom, dict) and isinstance(custom.get("corner_bracket_params"), dict):
+            return dict(custom["corner_bracket_params"])
+        return None
+
+    def _flip_corner_bracket_orientation(self) -> bool:
+        """Переключает сторону внутреннего угла и/или обмен крыльев уголка клавишей R."""
+        j = self.fastener_joint
+        cb = self._active_corner_bracket_params()
+        if not self.fastener_mode or j is None or cb is None:
+            return False
+        cur_side = int(getattr(self, "_corner_bracket_side", 0) or 0)
+        cur_swap = bool(getattr(self, "_corner_bracket_swap", False))
+        if cur_side == 0:
+            cur_side = -1
+        new_side, new_swap = next_corner_bracket_orientation(cur_side, cur_swap, cb)
+        self._corner_bracket_side = new_side
+        self._corner_bracket_swap = new_swap
+        side_lbl = "сторона +" if new_side > 0 else "сторона −"
+        wing_lbl = " · крылья поменяны" if new_swap else ""
+        self.fastener_message.emit(
+            f"Уголок ({side_lbl}{wing_lbl}) | R — повернуть/перекинуть, ЛКМ — поставить, Esc — выход"
+        )
+        self.update()
+        return True
 
     def _flip_hinge_facade_side(self) -> bool:
         """Меняет сторону фасада (чашки петли) клавишей R в режиме постановки петли."""
@@ -207,6 +314,7 @@ class ViewportFastenerModeMixin:
         if sch is None:
             return "Схема стыка не активна"
         is_hinge_sch = ViewportFastenerModeMixin._is_scheme_hinge(sch)
+        is_dm_sch = ViewportFastenerModeMixin._is_scheme_double_minifix(sch)
         if is_hinge_sch:
             self._hinge_facade_side = "auto"
             joint = find_hinge_joint(p1, p2, tol=6.0, facade_side=self._hinge_facade_side)
@@ -214,6 +322,14 @@ class ViewportFastenerModeMixin:
                 return (
                     "Стык не найден: для петли нужны панели под 90° или 180° (фальш-панель) "
                     "с зазором ≤ 6 мм"
+                )
+        elif is_dm_sch:
+            all_panels = [p for b in self.blocks for p in getattr(b, "panels", [])]
+            joint = find_double_minifix_joint(p1, p2, all_panels=all_panels, tol=3.0)
+            if joint is None:
+                return (
+                    "Стык не найден: для двухсторонней стяжки выберите две панели торец-в-торец "
+                    "или напротив друг друга сквозь перегородку"
                 )
         else:
             joint = find_joint(p1, p2)
@@ -229,23 +345,29 @@ class ViewportFastenerModeMixin:
         self.fastener_pick_stage = 0
         self.fastener_pick_second = False
         self._fastener_hover_panel = None
-        self.fastener_anchor = p1
+        self.fastener_anchor = joint.panel_a
         self.fastener_mode = True
         self.fastener_single_mode = False
         self.fastener_preset_id = JOINT_SCHEME_PRESET_ID
         self.fastener_joint = joint
+        self._corner_bracket_side = 0
+        self._corner_bracket_swap = False
+        self._double_minifix_cam_side = 0
         self.fastener_scheme_placements = list(placements)
         self.fastener_preview_points = [np.asarray(pl.point, dtype=float) for pl in placements]
         self.fastener_preview = self.fastener_preview_points[0]
         self.fastener_diameter = float(sch.main_fastener.effective_diameter(fallback=7.0))
         self.fastener_depth = float(sch.main_fastener.effective_depth(fallback=42.0))
 
+        part_p = getattr(joint, "partition_panel", None)
         for b in self.blocks:
             b.selected = False
             for p in b.panels:
-                p.selected = p is p1 or p is p2
-        p1.selected = True
-        p2.selected = True
+                p.selected = p is joint.panel_a or p is joint.panel_b or (part_p is not None and p is part_p)
+        joint.panel_a.selected = True
+        joint.panel_b.selected = True
+        if part_p is not None:
+            part_p.selected = True
         try:
             self.unsetCursor()
         except Exception as exc:
@@ -260,6 +382,11 @@ class ViewportFastenerModeMixin:
             mode_lbl = "180°" if joint.hinge_frame.mode == "180" else "90°"
             fac_name = getattr(joint.hinge_frame.facade_panel, "name", "Фасад")
             hinge_hint = f" · петля {mode_lbl}, чашка на «{fac_name}», R — поменять сторону"
+        elif ViewportFastenerModeMixin._is_scheme_corner_bracket(sch):
+            hinge_hint = " · уголок, R — повернуть/перекинуть"
+        elif is_dm_sch:
+            dm_mode = f"сквозь «{getattr(part_p, 'name', 'перегородку')}»" if part_p is not None else "торец-торец"
+            hinge_hint = f" · двойная стяжка ({dm_mode}), R — перевернуть чашки"
         self.fastener_message.emit(
             f"Превью «{sch.name}» ({joint_len:.0f} мм): {counts_txt}{hinge_hint} | "
             "ЛКМ/Enter — поставить стык, Backspace — другие панели, Esc — выход"
@@ -328,6 +455,7 @@ class ViewportFastenerModeMixin:
         *,
         single_mode: bool | None = None,
     ) -> str:
+        is_dm_custom = ViewportFastenerModeMixin._is_active_double_minifix_custom(self)
         if ViewportFastenerModeMixin._is_active_hinge_custom(self):
             self._hinge_facade_side = "auto"
             joint = find_hinge_joint(p1, p2, tol=6.0, facade_side=self._hinge_facade_side)
@@ -335,6 +463,14 @@ class ViewportFastenerModeMixin:
                 return (
                     "Стык не найден: для петли нужны панели под 90° или 180° (фальш-панель) "
                     "с зазором ≤ 6 мм"
+                )
+        elif is_dm_custom:
+            all_panels = [p for b in self.blocks for p in getattr(b, "panels", [])]
+            joint = find_double_minifix_joint(p1, p2, all_panels=all_panels, tol=3.0)
+            if joint is None:
+                return (
+                    "Стык не найден: для двухсторонней стяжки выберите две панели торец-в-торец "
+                    "или напротив друг друга сквозь перегородку"
                 )
         else:
             joint = find_joint(p1, p2)
@@ -345,9 +481,12 @@ class ViewportFastenerModeMixin:
         self.fastener_pick_stage = 0
         self.fastener_pick_second = False
         self._fastener_hover_panel = None
-        self.fastener_anchor = p1
+        self.fastener_anchor = joint.panel_a
         self.fastener_mode = True
         self.fastener_joint = joint
+        self._corner_bracket_side = 0
+        self._corner_bracket_swap = False
+        self._double_minifix_cam_side = 0
         self.fastener_diameter = float(diameter)
         self.fastener_depth = float(depth)
         if single_mode is not None:
@@ -361,12 +500,15 @@ class ViewportFastenerModeMixin:
         mid_s = 0.5 * (joint.s_min + joint.s_max)
         self.fastener_preview = joint.origin + mid_t * joint.slide_dir + mid_s * joint.slide_dir2
         self._refresh_fastener_preview_points(center_t=mid_t)
+        part_p = getattr(joint, "partition_panel", None)
         for b in self.blocks:
             b.selected = False
             for p in b.panels:
-                p.selected = p is p1 or p is p2
-        p1.selected = True
-        p2.selected = True
+                p.selected = p is joint.panel_a or p is joint.panel_b or (part_p is not None and p is part_p)
+        joint.panel_a.selected = True
+        joint.panel_b.selected = True
+        if part_p is not None:
+            part_p.selected = True
         try:
             self.unsetCursor()
         except Exception as exc:
@@ -378,6 +520,21 @@ class ViewportFastenerModeMixin:
             self.fastener_message.emit(
                 f"Петля ({mode_lbl}) · чашка на «{fac_name}»: водите вдоль стыка, "
                 "R — поменять сторону, ЛКМ — поставить, Tab — массив, Esc — выход"
+            )
+        elif ViewportFastenerModeMixin._is_active_corner_bracket_custom(self):
+            self.fastener_message.emit(
+                "Уголок: водите вдоль стыка, R — повернуть/перекинуть, "
+                "ЛКМ — поставить, Tab — массив, Esc — выход"
+            )
+        elif is_dm_custom:
+            dm_mode = (
+                f"сквозь перегородку «{getattr(part_p, 'name', 'Перегородка')}»"
+                if part_p is not None
+                else "торец-торец"
+            )
+            self.fastener_message.emit(
+                f"Двухсторонняя стяжка ({dm_mode}): водите вдоль стыка, R — перевернуть чашки, "
+                "ЛКМ — поставить, Tab — массив, Esc — выход"
             )
         elif self.fastener_single_mode:
             self.fastener_message.emit(
@@ -490,6 +647,9 @@ class ViewportFastenerModeMixin:
         self.fastener_scheme = None
         self.fastener_scheme_placements = []
         self._hinge_facade_side = "auto"
+        self._corner_bracket_side = 0
+        self._corner_bracket_swap = False
+        self._double_minifix_cam_side = 0
         try:
             self.unsetCursor()
         except Exception as exc:

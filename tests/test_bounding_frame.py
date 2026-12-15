@@ -279,7 +279,7 @@ def test_7_save_load_roundtrip_and_autosave_preserve_order_and_bounding_frame(tm
     )
 
     raw = json.loads(out_path.read_text(encoding="utf-8"))
-    assert raw["version"] == FORMAT_VERSION == "0.0.13"
+    assert raw["version"] == FORMAT_VERSION
     assert raw["order_number"] == "ЗАК-2026-042"
     assert raw["bounding_frame"]["width"] == 800.0
     assert raw["bounding_frame"]["visible"] is False
