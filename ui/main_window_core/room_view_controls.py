@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
@@ -15,7 +16,13 @@ from PyQt6.QtWidgets import (
 )
 from app.undo import EditRoomWorkspaceCommand
 from cad.room_geometry import snap_product_to_wall
-from infra.project_io import ProjectDataSnapshot, materialize_project_snapshot, scene_to_dict
+from infra.project_io import (
+    FORMAT_VERSION,
+    ProjectDataSnapshot,
+    materialize_project_snapshot,
+    migrate_project_dict,
+    scene_to_dict,
+)
 from models.bounding_frame import BoundingFrame
 from models.panel import Block, bind_scene_blocks
 from models.room_frame import PlacedProduct, RoomWorkspace
@@ -390,17 +397,22 @@ class MainWindowRoomViewControlsMixin:
         # Материализуем локальные блоки изделия в независимой СК (0, 0, 0)
         blocks: list[Block] = []
         if prod.blocks_data:
+            raw_payload = {
+                "format": "NestCraft",
+                "version": FORMAT_VERSION,
+                "name": prod.name,
+                "order_number": prod.order_number,
+                "bounding_frame": prod.bounding_frame.to_dict(),
+                "blocks": prod.blocks_data,
+            }
+            migrated_dict, migrations = migrate_project_dict(raw_payload)
             snap = ProjectDataSnapshot(
-                data={
-                    "format": "NestCraft",
-                    "version": "0.0.13",
-                    "name": prod.name,
-                    "order_number": prod.order_number,
-                    "bounding_frame": prod.bounding_frame.to_dict(),
-                    "blocks": prod.blocks_data,
-                },
+                path=Path("room_product.ncs"),
+                name=prod.name,
+                raw_version=FORMAT_VERSION,
+                migrated_dict=migrated_dict,
                 warnings=[],
-                source_path=None,
+                migrations=migrations,
             )
             res = materialize_project_snapshot(snap)
             blocks = list(res.blocks)
@@ -694,6 +706,17 @@ class MainWindowRoomViewControlsMixin:
             getattr(b, "selected", False) for b in getattr(vp, "blocks", [])
         )
         if not has_selected_items:
+            if (
+                getattr(vp, "workspace_mode", "product") == "room"
+                and getattr(vp, "room_workspace", None) is not None
+            ):
+                sel_room = getattr(vp, "selected_room_object", None)
+                if isinstance(sel_room, tuple) and len(sel_room) == 2:
+                    r_kind, r_uid = sel_room
+                    if r_kind == "product" and r_uid:
+                        self._delete_selected_room_product(str(r_uid))
+                        vp.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                        return True
             owner = getattr(vp, "_active_hole_owner", None)
             if isinstance(owner, tuple) and len(owner) == 3:
                 o_blk, o_kind, o_uid = owner

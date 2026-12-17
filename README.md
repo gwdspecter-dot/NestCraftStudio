@@ -144,7 +144,7 @@ nestcraft_studio/
 │
 ├── infra/                       # Инфраструктура, ввод-вывод, SQLite-каталог, ОС
 │   ├── version.py               # APP_VERSION, FORMAT_VERSION, MIN_BUILD123D_VERSION
-│   ├── project_migrations.py    # Цепочка миграций формата проекта 0.0.1 → 0.0.13
+│   ├── project_migrations.py    # Цепочка миграций формата проекта 0.0.1 → 0.0.14
 │   ├── project_serializer.py    # Атомарный save/load и сериализация .ncs / .b3d
 │   ├── recent_files.py          # Список недавних файлов проекта
 │   ├── project_io.py            # Автосохранение с изоляцией PID и фасад I/O

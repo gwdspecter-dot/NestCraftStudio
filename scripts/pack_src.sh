@@ -19,6 +19,10 @@ zip -r "$OUT" . \
   -x '.mypy_cache/*' \
   -x '*/.git/*' \
   -x '.git/*' \
+  -x '*/venv/*' \
+  -x 'venv/*' \
+  -x '*/.venv/*' \
+  -x '.venv/*' \
   -x '*.log' \
   -x 'data/catalog/*.db' \
   -x 'data/catalog/*.db-*' \

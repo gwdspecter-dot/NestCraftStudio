@@ -698,6 +698,7 @@ def check_broken_joints_in_blocks(blocks) -> list[Issue]:
         for p in (getattr(blk, "panels", None) or [])
         if str(getattr(p, "uid", "") or "")
     }
+    all_panels = list(by_uid.values())
 
     issues: list[Issue] = []
     for b in scene_blocks:
@@ -727,7 +728,7 @@ def check_broken_joints_in_blocks(blocks) -> list[Issue]:
                 )
                 continue
 
-            joint = find_joint_for_record(pa, pb, jr)
+            joint = find_joint_for_record(pa, pb, jr, all_panels=all_panels)
             if joint is None:
                 na = str(getattr(pa, "name", "") or "A")
                 nb = str(getattr(pb, "name", "") or "B")

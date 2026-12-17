@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from app.undo_base import Command
-from domain.relations import reapply_panel_block_features as _reapply_panel_block_joints
+from domain.relations import (
+    reapply_blocks_relations,
+    reapply_panel_block_features as _reapply_panel_block_joints,
+)
 from infra.logging_setup import get_logger
 from models.panel_modifiers import normalize_modifiers_list
 
@@ -30,10 +33,7 @@ class AddPanelCommand(Command):
         if self.panel not in self.block.panels:
             self.block.panels.append(self.panel)
         bind_scene_blocks(self.blocks)
-        if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks)
 
     def undo(self) -> None:
         from models.panel import bind_scene_blocks
@@ -43,10 +43,7 @@ class AddPanelCommand(Command):
         if self._block_was_missing and self.block in self.blocks and not self.block.panels:
             self.blocks.remove(self.block)
         bind_scene_blocks(self.blocks)
-        if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks)
 
 
 class DeleteItemsCommand(Command):
@@ -112,10 +109,7 @@ class DeleteItemsCommand(Command):
             if b in self.blocks:
                 self.blocks.remove(b)
         bind_scene_blocks(self.blocks)
-        if had_joints and self.blocks:
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks, force_joints=had_joints)
 
     def undo(self) -> None:
         from models.panel import bind_scene_blocks
@@ -134,10 +128,7 @@ class DeleteItemsCommand(Command):
             if jr not in b.joints:
                 b.joints.insert(min(k, len(b.joints)), jr)
         bind_scene_blocks(self.blocks)
-        if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks)
 
 
 class MovePanelCommand(Command):

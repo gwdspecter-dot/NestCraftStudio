@@ -170,15 +170,15 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         if isinstance(obj, ParametricCabinet):
             props = [
                 ("Наименование модуля", obj.name, "name"),
-                ("Ширина корпуса (X), мм", str(int(obj.width)), "width"),
-                ("Высота корпуса (Y), мм", str(int(obj.height)), "height"),
-                ("Глубина корпуса (Z), мм", str(int(obj.depth)), "depth"),
-                ("Толщина ЛДСП, мм", str(int(obj.thickness)), "thickness"),
+                ("Ширина корпуса (X), мм", f"{float(obj.width):g}", "width"),
+                ("Высота корпуса (Y), мм", f"{float(obj.height):g}", "height"),
+                ("Глубина корпуса (Z), мм", f"{float(obj.depth):g}", "depth"),
+                ("Толщина ЛДСП, мм", f"{float(obj.thickness):g}", "thickness"),
                 ("Количество полок, шт", str(obj.shelves_count), "shelves_count"),
                 ("Фасад (1 - да, 0 - нет)", "1" if obj.has_facade else "0", "has_facade"),
-                ("Позиция X, мм", str(int(obj.x)), "x"),
-                ("Позиция Y, мм", str(int(obj.y)), "y"),
-                ("Позиция Z, мм", str(int(obj.z)), "z"),
+                ("Позиция X, мм", f"{float(obj.x):g}", "x"),
+                ("Позиция Y, мм", f"{float(obj.y):g}", "y"),
+                ("Позиция Z, мм", f"{float(obj.z):g}", "z"),
             ]
             self.table.setRowCount(len(props) + 1)
             for row, (label, val, attr) in enumerate(props):
@@ -677,7 +677,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             rec = self._joint_record_ref
             raw_text = item.text().strip()
             try:
-                val = self._parse_finite_float(raw_text.replace(",", "."))
+                val = self._parse_finite_float(raw_text)
             except (ValueError, TypeError, OverflowError):
                 self.validation_failed.emit(f"Недопустимое числовое значение «{raw_text}»")
                 self.show_joint_properties(owner_blk, j_uid, self._joint_blocks_ref)
@@ -717,7 +717,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
                 self.room_property_applied.emit(kind, uid, str(attr_name), raw_text)
                 return
             try:
-                val = self._parse_finite_float(raw_text.replace(",", "."))
+                val = self._parse_finite_float(raw_text)
             except (ValueError, TypeError, OverflowError):
                 self.validation_failed.emit(f"Недопустимое числовое значение «{raw_text}»")
                 if self._room_ws_ref is not None:
@@ -735,7 +735,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
 
         old_val = getattr(self.current_obj, attr_name, None)
         raw_input = item.text().strip()
-        new_val_str = raw_input.replace(",", ".")
+        new_val_str = raw_input
         if not new_val_str and attr_name in (
             self._SIZE_ATTRS | self._COORD_ATTRS | self._ANGLE_ATTRS | {"shelves_count"}
         ):

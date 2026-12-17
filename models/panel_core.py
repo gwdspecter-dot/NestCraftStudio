@@ -366,6 +366,7 @@ class Panel:
         z: float | None = None,
         pos_num: str | None = None,
         role: str = "",
+        keep_relation_tags: bool = True,
     ) -> "Panel":
         """Полная копия панели: геометрия, поворот, кромка, пазы, присадка, материал.
 
@@ -404,7 +405,11 @@ class Panel:
         p.missing_material_id = str(getattr(self, "missing_material_id", "") or "")
         p.missing_edges = dict(getattr(self, "missing_edges", {}) or {})
         p.grooves = [tuple(g) for g in getattr(self, "grooves", [])]
-        p.holes = [tuple(h) for h in getattr(self, "holes", [])]
+        p.holes = [
+            tuple(h) if keep_relation_tags else tuple(h[:6])
+            for h in getattr(self, "holes", [])
+        ]
+        p.drivers = dict(getattr(self, "drivers", {}) or {})
         p.modifiers = [
             m.clone(new_uid=True)
             for m in normalize_modifiers_list(getattr(self, "modifiers", []))

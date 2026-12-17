@@ -114,6 +114,8 @@ class ViewportFastenerModeMixin:
         panels = self.get_selected_panels()
         if len(panels) >= 2:
             self.stop_fastener_mode()
+            if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
+                self.stop_machining_mode(quiet=True)
             if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
                 self.stop_panel_placement(quiet=True)
             if self.drag_mode:
@@ -182,7 +184,7 @@ class ViewportFastenerModeMixin:
             return False
         if getattr(sch.main_fastener, "is_hinge", False):
             return True
-        return any(getattr(a, "is_hinge", False) for a in getattr(sch, "aux_fasteners", ()))
+        return bool(getattr(getattr(sch, "aux_fastener", None), "is_hinge", False))
 
     @staticmethod
     def _is_scheme_corner_bracket(sch: JointScheme | None) -> bool:

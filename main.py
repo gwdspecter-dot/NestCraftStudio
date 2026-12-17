@@ -41,6 +41,15 @@ def format_app_context_error(
     return "\n".join(lines)
 
 
+def _open_startup_project(window: object, target: str) -> None:
+    """Проверяет автосохранение до открытия файла из аргументов запуска, чтобы не стереть копию."""
+    timer = getattr(window, "_autosave_recovery_timer", None)
+    if timer is not None:
+        timer.stop()
+    if not window._check_autosave_recovery():  # type: ignore[attr-defined]
+        window.open_project_from_path(target, confirm_discard=False)  # type: ignore[attr-defined]
+
+
 def main():
     # OpenGL Core Profile 3.3+ до создания QApplication/виджетов
     fmt = QSurfaceFormat()
@@ -128,9 +137,7 @@ def main():
     if startup_project is not None and window is not None:
         QTimer.singleShot(
             0,
-            lambda target=str(startup_project): window.open_project_from_path(
-                target, confirm_discard=False
-            ),
+            lambda win=window, target=str(startup_project): _open_startup_project(win, target),
         )
 
     sys.exit(app.exec())

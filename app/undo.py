@@ -24,7 +24,10 @@ from app.undo_panel_cmds import (
     SetHolesCommand,
     SetPanelModifiersCommand,
 )
-from domain.relations import reapply_panel_block_features as _reapply_panel_block_joints
+from domain.relations import (
+    reapply_blocks_relations,
+    reapply_panel_block_features as _reapply_panel_block_joints,
+)
 
 __all__ = [
     "AddAssocRefCommand", "AddJointCommand", "AddMultiplePanelsCommand",
@@ -275,10 +278,7 @@ class AddMultiplePanelsCommand(Command):
                 self.block.panels.append(p)
             p.selected = True
         bind_scene_blocks(self.blocks)
-        if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks)
 
     def undo(self) -> None:
         from models.panel import bind_scene_blocks
@@ -290,10 +290,7 @@ class AddMultiplePanelsCommand(Command):
         if self._block_was_missing and self.block in self.blocks and not self.block.panels:
             self.blocks.remove(self.block)
         bind_scene_blocks(self.blocks)
-        if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
-
-            apply_joints_in_blocks(self.blocks)
+        reapply_blocks_relations(self.blocks)
 
 
 def _clone_product_state(state: dict) -> dict:

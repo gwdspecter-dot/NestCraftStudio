@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from PyQt6.QtCore import QRect, Qt
-from app.undo import EditJointCommand, MovePanelCommand, ResizePanelCommand
+from app.undo import EditJointCommand, MovePanelCommand, ResizePanelCommand, _reapply_panel_block_joints
 from cad import math3d
 from domain.joint import update_joint_fastener_slot_state
 from infra.logging_setup import get_logger
@@ -171,6 +171,7 @@ class ViewportMouseReleasePickMixin:
                     cmd = ResizePanelCommand(p, old_box, new_box)
                     self.undo_stack.push(cmd, execute=False)
                     p.rebuild_geometry()
+                    _reapply_panel_block_joints(p)
                     self.coordinates_changed.emit(p.x, p.y, p.z)
                     self.scene_structure_changed.emit()
                     self.panel_clicked.emit(p)

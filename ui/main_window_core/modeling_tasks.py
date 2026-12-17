@@ -396,6 +396,7 @@ class MainWindowModelingTasksMixin:
             z=float(sel.z),
             pos_num=new_pos,
             role="",  # не структурная деталь корпуса
+            keep_relation_tags=False,  # копия не принадлежит стыкам/ассоциациям оригинала
         )
 
         sel.selected = False

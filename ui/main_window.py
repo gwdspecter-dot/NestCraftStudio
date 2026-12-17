@@ -88,7 +88,10 @@ class MainWindow(
 
         self._connect_signals()
         self.show_home_page()
-        QTimer.singleShot(400, self._check_autosave_recovery)
+        self._autosave_recovery_timer = QTimer(self)
+        self._autosave_recovery_timer.setSingleShot(True)
+        self._autosave_recovery_timer.timeout.connect(self._check_autosave_recovery)
+        self._autosave_recovery_timer.start(400)
 
     def _connect_signals(self):
         self.home_page.create_model_requested.connect(self._on_home_create_model)

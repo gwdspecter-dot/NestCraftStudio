@@ -40,6 +40,13 @@ _log = get_logger("viewport")
 class ViewportDragPasteMixin:
     """Интерактивное перетаскивание деталей, копирование/вставка и призрачный предпросмотр."""
 
+    def _stop_machining_and_placement_modes(self) -> None:
+        """Отключает конфликтующие режимы обработок и постановки панелей."""
+        if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
+            self.stop_machining_mode(quiet=True)
+        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
+            self.stop_panel_placement(quiet=True)
+
     def start_drag_mode(self, panel: Panel | None = None):
         """Активирует режим перемещения детали по клавише G:
         Порядок:
@@ -57,8 +64,7 @@ class ViewportDragPasteMixin:
 
         self.stop_measure_mode()
         self.stop_fastener_mode()
-        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
-            self.stop_panel_placement(quiet=True)
+        self._stop_machining_and_placement_modes()
         self.setMouseTracking(True)
 
         self.drag_mode = True
@@ -99,8 +105,7 @@ class ViewportDragPasteMixin:
     def copy_selection(self) -> None:
         """Ctrl+C: снимок выделения → ждём клик точки привязки."""
         self.cancel_drag_mode(quiet=True)
-        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
-            self.stop_panel_placement(quiet=True)
+        self._stop_machining_and_placement_modes()
         if (
             getattr(self, "fastener_mode", False)
             or getattr(self, "fastener_pick_stage", 0) != 0
@@ -141,8 +146,7 @@ class ViewportDragPasteMixin:
             self.fastener_message.emit("Сначала кликните точку привязки на оригинале")
             return
         self.cancel_drag_mode(quiet=True)
-        if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
-            self.stop_panel_placement(quiet=True)
+        self._stop_machining_and_placement_modes()
         self.paste_mode = True
         self.clipboard_await_anchor = False
         self.setMouseTracking(True)
