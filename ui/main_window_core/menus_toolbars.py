@@ -125,7 +125,11 @@ class MainWindowMenusToolbarsMixin:
         act_del.triggered.connect(self.delete_selection)
         edit_menu.addAction(act_del)
 
-        self.act_drag = QAction(QIcon(str(_ICONS_DIR / "tool_move.svg")), "Переместить мышкой", self)
+        self.act_drag = QAction(
+            render_svg_icon("tool_move.svg", size=24) or QIcon(),
+            "Переместить мышкой",
+            self,
+        )
         self.act_drag.setShortcut(QKeySequence("G"))
         self.act_drag.setToolTip("Переместить мышкой (G)")
         self.act_drag.triggered.connect(self.start_drag_move_tool)
@@ -155,7 +159,9 @@ class MainWindowMenusToolbarsMixin:
 
         view_menu.addSeparator()
         self.act_ghost_others = QAction(
-            QIcon(str(_ICONS_DIR / "view_isolate.svg")), "Призраки окружения (Isolate)", self
+            render_svg_icon("view_isolate.svg", size=18) or QIcon(),
+            "Призраки окружения (Isolate)",
+            self,
         )
         self.act_ghost_others.setCheckable(True)
         self.act_ghost_others.setShortcut(QKeySequence("I"))
@@ -167,7 +173,9 @@ class MainWindowMenusToolbarsMixin:
         view_menu.addAction(self.act_ghost_others)
 
         self.act_section = QAction(
-            QIcon(str(_ICONS_DIR / "view_section.svg")), "Сечение 3D-вида (GL Clip)", self
+            render_svg_icon("view_section.svg", size=18) or QIcon(),
+            "Сечение 3D-вида (GL Clip)",
+            self,
         )
         self.act_section.setCheckable(True)
         self.act_section.setShortcut(QKeySequence("Alt+S"))
@@ -179,7 +187,9 @@ class MainWindowMenusToolbarsMixin:
         view_menu.addAction(self.act_section)
 
         self.act_live_collisions = QAction(
-            QIcon(str(_ICONS_DIR / "view_collisions.svg")), "Живые коллизии 3D", self
+            render_svg_icon("view_collisions.svg", size=18) or QIcon(),
+            "Живые коллизии 3D",
+            self,
         )
         self.act_live_collisions.setCheckable(True)
         self.act_live_collisions.setChecked(True)
@@ -202,14 +212,22 @@ class MainWindowMenusToolbarsMixin:
         view_menu.addAction(self.act_bounding_frame_visible)
 
         tools_menu = menubar.addMenu("Инструменты")
-        self.act_measure = QAction(QIcon(str(_ICONS_DIR / "tool_measure.svg")), "Рулетка / Измерения", self)
+        self.act_measure = QAction(
+            render_svg_icon("tool_measure.svg", size=24) or QIcon(),
+            "Рулетка / Измерения",
+            self,
+        )
         self.act_measure.setCheckable(True)
         self.act_measure.setShortcut(QKeySequence("M"))
         self.act_measure.setToolTip("Рулетка / Измерения (M)")
         self.act_measure.triggered.connect(self.toggle_measure_tool)
         tools_menu.addAction(self.act_measure)
 
-        self.act_clear_dims = QAction(QIcon(str(_ICONS_DIR / "tool_clear_dims.svg")), "Очистить размерные линии", self)
+        self.act_clear_dims = QAction(
+            render_svg_icon("tool_clear_dims.svg", size=24) or QIcon(),
+            "Очистить размерные линии",
+            self,
+        )
         self.act_clear_dims.setToolTip("Очистить размерные линии")
         self.act_clear_dims.triggered.connect(self.clear_dimensions_action)
         tools_menu.addAction(self.act_clear_dims)
@@ -284,7 +302,9 @@ class MainWindowMenusToolbarsMixin:
         tools_menu.addAction(act_assoc)
 
         self.act_machining = QAction(
-            QIcon(str(_ICONS_DIR / "tool_machining.svg")), "Обработки панели… (Ctrl+Shift+E)", self
+            render_svg_icon("tool_machining.svg", size=24) or QIcon(),
+            "Обработки панели… (Ctrl+Shift+E)",
+            self,
         )
         self.act_machining.setShortcut(QKeySequence("Ctrl+Shift+E"))
         self.act_machining.setToolTip(
@@ -439,7 +459,7 @@ class MainWindowMenusToolbarsMixin:
 
         # Режимы отображения: каркас / X-Ray / призраки / сечение / коллизии — только иконки
         self.act_wireframe = QAction(
-            QIcon(str(_ICONS_DIR / "view_wireframe.svg")), "Каркас", self
+            render_svg_icon("view_wireframe.svg", size=18) or QIcon(), "Каркас", self
         )
         self.act_wireframe.setCheckable(True)
         self.act_wireframe.setToolTip("Каркас\nТолько рёбра деталей, без заливки")
@@ -447,7 +467,7 @@ class MainWindowMenusToolbarsMixin:
         top_tb1.addAction(self.act_wireframe)
 
         self.act_xray = QAction(
-            QIcon(str(_ICONS_DIR / "view_xray.svg")), "X-Ray (скрытые серые)", self
+            render_svg_icon("view_xray.svg", size=18) or QIcon(), "X-Ray (скрытые серые)", self
         )
         self.act_xray.setCheckable(True)
         self.act_xray.setToolTip(
@@ -566,10 +586,14 @@ class MainWindowMenusToolbarsMixin:
         left_tb.addAction(self.act_machining)  # общий QAction, создан в _create_menu_bar
 
         left_tb.addSeparator()
-        act_dup_btn = QAction(QIcon(str(_ICONS_DIR / "tool_duplicate.svg")), "Дублировать", self)
-        act_dup_btn.setToolTip("Дублировать (Ctrl+D)")
-        act_dup_btn.triggered.connect(self.duplicate_selected_panel)
-        left_tb.addAction(act_dup_btn)
+        self.act_dup_btn = QAction(
+            render_svg_icon("tool_duplicate.svg", size=24) or QIcon(),
+            "Дублировать",
+            self,
+        )
+        self.act_dup_btn.setToolTip("Дублировать (Ctrl+D)")
+        self.act_dup_btn.triggered.connect(self.duplicate_selected_panel)
+        left_tb.addAction(self.act_dup_btn)
 
         left_tb.addAction(self.act_drag)
 
@@ -610,8 +634,17 @@ class MainWindowMenusToolbarsMixin:
             ("act_array", "action_array.svg", 16),
             ("act_catalog", "action_library.svg", 16),
             ("act_clear", "action_clear.svg", 16),
-            ("act_grid", "tool_grid.svg", 16),
-            ("act_face_snap", "tool_magnet.svg", 16),
+            ("act_grid", "tool_grid.svg", 18),
+            ("act_face_snap", "tool_magnet.svg", 18),
+            ("act_wireframe", "view_wireframe.svg", 18),
+            ("act_xray", "view_xray.svg", 18),
+            ("act_ghost_others", "view_isolate.svg", 18),
+            ("act_section", "view_section.svg", 18),
+            ("act_live_collisions", "view_collisions.svg", 18),
+            ("act_measure", "tool_measure.svg", 24),
+            ("act_clear_dims", "tool_clear_dims.svg", 24),
+            ("act_drag", "tool_move.svg", 24),
+            ("act_dup_btn", "tool_duplicate.svg", 24),
             ("act_machining", "tool_machining.svg", 24),
             ("section_flip_btn", "section_flip.svg", 16),
             ("section_cap_btn", "section_cap.svg", 16),

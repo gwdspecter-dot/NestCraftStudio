@@ -29,8 +29,17 @@ _THEMED_ICON_EXACT = {
     "view_left.svg",
     "view_right.svg",
     "view_back.svg",
+    "view_wireframe.svg",
+    "view_xray.svg",
+    "view_isolate.svg",
+    "view_section.svg",
+    "view_collisions.svg",
     "tool_grid.svg",
     "tool_magnet.svg",
+    "tool_measure.svg",
+    "tool_move.svg",
+    "tool_duplicate.svg",
+    "tool_clear_dims.svg",
 }
 
 _SVG_REF_RE = re.compile(r'["\']([a-z0-9_]+\.svg)["\']')
@@ -84,6 +93,43 @@ def test_all_svg_icons_are_valid_xml_with_viewbox() -> None:
             with open(full, "r", encoding="utf-8") as fh:
                 content = fh.read()
             assert "currentColor" in content, f"{fn}: тематическая иконка должна использовать currentColor"
+            low = content.lower()
+            for legacy_hex in ("#c8c8c8", "#9a9a9a"):
+                assert legacy_hex not in low, (
+                    f"{fn}: содержит неадаптируемый цвет {legacy_hex} вместо currentColor"
+                )
+
+
+def test_toolbar_monochrome_icons_refresh_with_theme() -> None:
+    """Монохромные SVG тулбаров и меню должны перекрашиваться в _refresh_ui_icons, а не грузиться статическим QIcon."""
+    menus_path = os.path.join(ROOT_DIR, "ui", "main_window_core", "menus_toolbars.py")
+    with open(menus_path, "r", encoding="utf-8") as fh:
+        src = fh.read()
+
+    monochrome_icons = (
+        "view_wireframe.svg",
+        "view_xray.svg",
+        "view_isolate.svg",
+        "view_section.svg",
+        "view_collisions.svg",
+        "tool_measure.svg",
+        "tool_move.svg",
+        "tool_duplicate.svg",
+        "tool_clear_dims.svg",
+    )
+    for icon_name in monochrome_icons:
+        static_ref = f'_ICONS_DIR / "{icon_name}"'
+        assert static_ref not in src, (
+            f"menus_toolbars.py загружает {icon_name} через статический QIcon вместо render_svg_icon"
+        )
+
+    m = re.search(r"def _refresh_ui_icons\(self\) -> None:(.*?)(?:\n    def |\Z)", src, re.DOTALL)
+    assert m is not None, "Не найден метод _refresh_ui_icons в menus_toolbars.py"
+    refresh_body = m.group(1)
+    for icon_name in monochrome_icons:
+        assert icon_name in refresh_body, (
+            f"{icon_name} отсутствует в _refresh_ui_icons() и не обновится при смене темы"
+        )
 
 
 def test_all_referenced_svg_icons_exist() -> None:
