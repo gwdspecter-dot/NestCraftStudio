@@ -6,6 +6,7 @@ from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from infra.file_association import register_file_association
 from infra.logging_setup import get_logger
+from infra.workspace import ensure_workspace_ready, workspace_subdir
 from infra.project_io import (
     DEFAULT_PROJECT_NAME,
     FORMAT_VERSION,
@@ -31,6 +32,7 @@ from infra.project_io import (
 )
 from models.panel import bind_scene_blocks
 from pathlib import Path
+from ui.settings_dialog import open_folder_in_explorer, open_workspace_settings_dialog
 from ui.theme import current_theme
 
 _log = get_logger("ui")
@@ -246,7 +248,13 @@ class MainWindowProjectIOMixin:
     def open_project(self):
         if not self._confirm_discard_changes("открыть другой файл"):
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Открыть проект", "", OPEN_FILE_FILTER)
+        if self.project_path:
+            start_dir = str(Path(self.project_path).parent)
+        else:
+            proj_dir = workspace_subdir("projects")
+            proj_dir.mkdir(parents=True, exist_ok=True)
+            start_dir = str(proj_dir)
+        path, _ = QFileDialog.getOpenFileName(self, "Открыть проект", start_dir, OPEN_FILE_FILTER)
         if not path:
             return
         self.open_project_from_path(path, confirm_discard=False)
@@ -430,7 +438,16 @@ class MainWindowProjectIOMixin:
     def save_project_as(self):
         if self.workspace.current_viewport() is None:
             return
-        default_target = suggested_save_filename(self.project_name, self.project_path)
+        default_dir = None
+        if not self.project_path:
+            proj_dir = workspace_subdir("projects")
+            proj_dir.mkdir(parents=True, exist_ok=True)
+            default_dir = proj_dir
+        default_target = suggested_save_filename(
+            self.project_name,
+            self.project_path,
+            default_dir=default_dir,
+        )
         path, _ = QFileDialog.getSaveFileName(
             self, "Сохранить проект", default_target, SAVE_FILE_FILTER
         )
@@ -540,3 +557,22 @@ class MainWindowProjectIOMixin:
                 "Ассоциация файлов .ncs",
                 res.message,
             )
+
+    def open_workspace_folder_action(self) -> None:
+        """Открывает текущую единую рабочую папку пользователя в системном проводнике."""
+        folder = ensure_workspace_ready()
+        if open_folder_in_explorer(self, folder, title="Рабочая папка"):
+            self.statusBar().showMessage(f"Рабочая папка: {folder}", 6000)
+
+    def open_workspace_settings_action(self) -> None:
+        """Открывает диалог настройки и переноса единой рабочей папки."""
+        result = open_workspace_settings_dialog(
+            self,
+            app_context=getattr(self, "app_context", None),
+        )
+        if result is not None and result.changed:
+            for idx in range(self.workspace.count()):
+                vp_tab = self.workspace.widget(idx)
+                if vp_tab is not None and hasattr(vp_tab, "invalidate_texture_cache"):
+                    vp_tab.invalidate_texture_cache(clear_loaded=True)
+            self.statusBar().showMessage(f"Рабочая папка: {result.new_dir}", 6000)

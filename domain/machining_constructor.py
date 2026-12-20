@@ -21,7 +21,7 @@ from domain.machining_params import (
     recalculate_machining_row,
     validate_machining_row,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.machining_constructor")
 
@@ -48,7 +48,7 @@ __all__ = [
 
 def machining_storage_file(data_dir: Path | None = None) -> Path:
     """Путь к JSON-файлу пользовательских таблиц пресетов Конструктора обработок."""
-    base = Path(data_dir) if data_dir is not None else Path(get_user_data_dir())
+    base = Path(data_dir) if data_dir is not None else Path(get_workspace_subdir("libraries"))
     return base / "machining_constructor_rows.json"
 
 

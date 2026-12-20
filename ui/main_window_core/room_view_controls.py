@@ -602,6 +602,16 @@ class MainWindowRoomViewControlsMixin:
         self.act_live_collisions.setChecked(state)
         self.act_live_collisions.blockSignals(False)
 
+    def _toggle_textures_mode(self, checked: bool) -> None:
+        """Переключает отображение текстур материалов в текущем 3D-вьюпорте."""
+        vp = self.workspace.current_viewport()
+        if not vp or not hasattr(vp, "toggle_textures_mode"):
+            return
+        state = vp.toggle_textures_mode(bool(checked))
+        self.act_textures.blockSignals(True)
+        self.act_textures.setChecked(state)
+        self.act_textures.blockSignals(False)
+
     def _on_section_axis_changed(self, _index: int):
         vp = self.workspace.current_viewport()
         if not vp:

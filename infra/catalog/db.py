@@ -9,7 +9,8 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional
 
-from infra.logging_setup import get_logger
+from infra.logging_setup import get_logger, user_data_dir
+from infra.workspace import CATALOG_DB_FILENAME, ensure_workspace_ready, workspace_subdir
 
 _log = get_logger("catalog")
 
@@ -154,29 +155,31 @@ def get_bundled_db_path() -> Path:
 
 
 def get_user_db_path() -> Path:
-    """Рабочая БД пользователя в AppData (план §2.3)."""
-    try:
-        from infra.logging_setup import user_data_dir
-        base = user_data_dir()
-    except Exception:
-        base = Path.home() / ".local" / "share" / "NestCraft"
-    return base / "catalog" / "nestcraft_catalog.db"
+    """Рабочая БД пользователя внутри единой рабочей папки (раздел «База данных»)."""
+    return workspace_subdir("database") / CATALOG_DB_FILENAME
 
 
 def get_default_db_path() -> Path:
-    """Рабочий путь каталога — всегда user AppData, не Program Files."""
+    """Рабочий путь каталога — всегда в рабочей папке пользователя, не Program Files."""
     return get_user_db_path()
 
 
 def _copy_seed_if_needed(user_path: Path) -> None:
-    """Первый запуск: копируем bundled (или legacy data/) в AppData."""
+    """Первый запуск: переносит legacy БД из AppData или копирует bundled seed."""
+    try:
+        is_default_user_db = user_path.resolve() == get_user_db_path().resolve()
+    except OSError:
+        is_default_user_db = user_path == get_user_db_path()
+
+    if is_default_user_db:
+        ensure_workspace_ready()
+
     if user_path.exists() and user_path.stat().st_size > 0:
         return
     user_path.parent.mkdir(parents=True, exist_ok=True)
     candidates = [
+        user_data_dir() / "catalog" / CATALOG_DB_FILENAME,
         get_bundled_db_path(),
-        # на случай, если кто-то уже работал со старым путём в data/
-        get_app_root() / "data" / "catalog" / "nestcraft_catalog.db",
     ]
     for src in candidates:
         try:

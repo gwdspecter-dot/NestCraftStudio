@@ -319,6 +319,8 @@ class MainWindowToolsCatalogMixin:
             lambda eid, side: self._assign_edge_from_catalog(eid, side, dlg)
         )
         dlg.exec()
+        if vp is not None and hasattr(vp, "invalidate_texture_cache"):
+            vp.invalidate_texture_cache(clear_loaded=False)
 
     def _assign_edge_from_catalog(self, edge_id: str, side: str = "all", dlg=None):
         """Наносит кромку из каталога на выделенную деталь (с Undo)."""

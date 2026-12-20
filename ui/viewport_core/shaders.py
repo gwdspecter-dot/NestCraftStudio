@@ -49,6 +49,15 @@ uniform vec3 uFillDir;
 uniform vec3 uViewDir;
 uniform vec4 uClipPlane;
 uniform float uAlpha;
+uniform sampler2D uTex;
+uniform int uUseTex;
+uniform int uTexSwap;
+uniform float uTexTint;
+uniform vec3 uPanelCenter;
+uniform vec3 uTexAxisU;
+uniform vec3 uTexAxisV;
+uniform vec3 uTexAxisN;
+uniform vec2 uTexScale;
 out vec4 fragColor;
 void main() {
     // Стабилизация плоских граней через аналитическую производную (dFdx/dFdy),
@@ -65,9 +74,28 @@ void main() {
     }
 
     vec3 baseColor = uColor;
+    if (uUseTex == 1) {
+        vec3 rel = vPos - uPanelCenter;
+        vec3 ln = vec3(dot(n, uTexAxisU), dot(n, uTexAxisV), dot(n, uTexAxisN));
+        vec3 aln = abs(ln);
+        // rawUV.y — продольное направление волокон (uTexAxisU), rawUV.x — поперечное
+        vec2 rawUV;
+        if (aln.z >= aln.x && aln.z >= aln.y) {
+            rawUV = vec2(dot(rel, uTexAxisV), dot(rel, uTexAxisU));
+        } else if (aln.x >= aln.y) {
+            rawUV = vec2(dot(rel, uTexAxisN), dot(rel, uTexAxisV));
+        } else {
+            rawUV = vec2(dot(rel, uTexAxisN), dot(rel, uTexAxisU));
+        }
+        vec2 uv = (uTexSwap == 1) ? rawUV : rawUV.yx;
+        vec2 scale = max(uTexScale, vec2(1.0));
+        vec3 texColor = texture(uTex, uv / scale).rgb;
+        baseColor = mix(texColor, uColor, clamp(uTexTint, 0.0, 1.0));
+    }
+
     // При активном сечении подсвечиваем внутренние стенки распила (!gl_FrontFacing) тёплым древесным тоном
     if (dot(uClipPlane.xyz, uClipPlane.xyz) > 1e-6 && !gl_FrontFacing) {
-        baseColor = mix(uColor, vec3(0.92, 0.68, 0.36), 0.42);
+        baseColor = mix(baseColor, vec3(0.92, 0.68, 0.36), 0.42);
         n = -n;
     }
 

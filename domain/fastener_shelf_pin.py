@@ -16,7 +16,7 @@ from domain.fastener_formulas import (
     normalize_fastener_formula,
     recalculate_typed_row,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.fastener_shelf_pin")
 
@@ -205,7 +205,7 @@ _SESSION_SHELF_PIN_SELECTED_INDEX: int = 0
 def _shelf_pin_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_shelf_pin_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_shelf_pin_rows.json"
 
 
 def load_shelf_pin_rows(
@@ -281,3 +281,10 @@ def reset_shelf_pin_rows(custom_path: Path | None = None) -> None:
             target.unlink()
         except OSError:
             _log.debug("Could not remove fastener_constructor_shelf_pin_rows.json", exc_info=True)
+
+
+def clear_shelf_pin_session_cache() -> None:
+    """Сбрасывает in-memory кэш строк конструктора полкодержателей."""
+    global _SESSION_SHELF_PIN_ROWS, _SESSION_SHELF_PIN_SELECTED_INDEX
+    _SESSION_SHELF_PIN_ROWS = None
+    _SESSION_SHELF_PIN_SELECTED_INDEX = 0

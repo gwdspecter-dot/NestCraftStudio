@@ -109,6 +109,7 @@ class Viewport3D(
     panel_placement_state_changed = pyqtSignal(bool, object)  # (active, PanelPlacementConfig | None)
     guide_mode_changed = pyqtSignal(bool)
     guides_changed = pyqtSignal()
+    panel_texture_direction_requested = pyqtSignal(object, str)  # (panel, new_direction)
 
 
     def __init__(self, title="Модель", *, context: AppContext | None = None):
@@ -166,6 +167,8 @@ class Viewport3D(
         self.wireframe_only = False
         # solid | wireframe | xray (прозрачный + серые скрытые рёбра)
         self.display_mode = "solid"
+        self.textures_enabled: bool = True
+        self._gl_texture_cache = None
         self.move_step = 50.0
         # Сетка только в 2D-видах (как в Базисе): вкл/выкл и шаг привязки
         self.grid_enabled = True
@@ -388,6 +391,28 @@ class Viewport3D(
 
         self._init_default_scene()
         self._rebuild_scene_gpu_ids()
+
+    def toggle_textures_mode(self, enabled: bool | None = None) -> bool:
+        """Включает или выключает отображение текстур материалов на панелях в 3D."""
+        self.textures_enabled = (not self.textures_enabled) if enabled is None else bool(enabled)
+        self.update()
+        return self.textures_enabled
+
+    def invalidate_texture_cache(self, *, clear_loaded: bool = False) -> None:
+        """Сбрасывает кэш текстур (после импорта, правки материала или смены рабочей папки)."""
+        cache = getattr(self, "_gl_texture_cache", None)
+        if cache is None:
+            return
+        if clear_loaded and getattr(self, "_gl_ready", False):
+            try:
+                self.makeCurrent()
+                cache.clear_gl()
+                self.doneCurrent()
+            except Exception as exc:  # noqa: BLE001 — граница GL-контекста при сбросе текстур
+                _log.debug("Не удалось очистить GL-текстуры при смене рабочей папки: %s", exc)
+        else:
+            cache.invalidate_missing()
+        self.update()
 
     def _init_default_scene(self):
         b1 = ParametricCabinet(

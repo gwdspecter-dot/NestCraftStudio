@@ -73,6 +73,14 @@ class MainWindowMenusToolbarsMixin:
         act_assoc_ncs.triggered.connect(self.register_ncs_file_association_action)
         file_menu.addAction(act_assoc_ncs)
 
+        act_ws_open = QAction("Открыть рабочую папку…", self)
+        act_ws_open.triggered.connect(self.open_workspace_folder_action)
+        file_menu.addAction(act_ws_open)
+
+        act_ws_settings = QAction("Настройки рабочей папки…", self)
+        act_ws_settings.triggered.connect(self.open_workspace_settings_action)
+        file_menu.addAction(act_ws_settings)
+
         file_menu.addSeparator()
         act_clear = QAction("Очистить сцену", self)
         act_clear.triggered.connect(self.clear_scene)
@@ -200,6 +208,11 @@ class MainWindowMenusToolbarsMixin:
         )
         self.act_live_collisions.triggered.connect(self._toggle_live_collisions)
         view_menu.addAction(self.act_live_collisions)
+        self.act_textures = QAction("Текстуры материалов", self)
+        self.act_textures.setCheckable(True)
+        self.act_textures.setChecked(True)
+        self.act_textures.triggered.connect(self._toggle_textures_mode)
+        view_menu.addAction(self.act_textures)
 
         view_menu.addSeparator()
         self.act_bounding_frame_visible = QAction("Показать габаритную рамку", self)

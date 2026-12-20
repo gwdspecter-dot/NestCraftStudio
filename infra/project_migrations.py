@@ -350,6 +350,18 @@ def _migrate_to_0_0_15(data: dict) -> dict:
     return data
 
 
+def _migrate_to_0_0_16(data: dict) -> dict:
+    """v0.0.15 -> v0.0.16: направление текстуры `texture_direction` на панелях.
+
+    Старые проекты без `texture_direction` получают `'auto'` без изменения геометрии,
+    размеров и присадки панелей.
+    """
+    for _bd, pd in _iter_panel_dicts(data):
+        raw_dir = str(pd.get("texture_direction") or "auto").strip().lower()
+        pd["texture_direction"] = raw_dir if raw_dir in ("auto", "along", "across") else "auto"
+    return data
+
+
 MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.1", "0.0.2", _migrate_to_0_0_2),
     ("0.0.2", "0.0.3", _migrate_to_0_0_3),
@@ -365,6 +377,7 @@ MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.12", "0.0.13", _migrate_to_0_0_13),
     ("0.0.13", "0.0.14", _migrate_to_0_0_14),
     ("0.0.14", "0.0.15", _migrate_to_0_0_15),
+    ("0.0.15", "0.0.16", _migrate_to_0_0_16),
 ]
 
 

@@ -1,8 +1,8 @@
-"""Порты инверсии зависимостей доменного слоя (путь данных пользователя и каталог).
+"""Порты инверсии зависимостей доменного слоя (пути данных, рабочая папка и каталог).
 
 Слой `domain/` не импортирует `infra/`. Инфраструктурные адаптеры (`infra.logging_setup`,
-`infra.catalog`) регистрируют реализации при импорте, сохраняя чистый направленный граф
-зависимостей (`domain` ← `infra`).
+`infra.workspace`, `infra.catalog`) регистрируют реализации при импорте, сохраняя чистый
+направленный граф зависимостей (`domain` ← `infra`).
 """
 
 from __future__ import annotations
@@ -11,7 +11,18 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+# Фиксированная структура подпапок единой рабочей папки пользователя
+WORKSPACE_SUBDIRS: dict[str, str] = {
+    "database": "База данных",
+    "textures": "Текстуры",
+    "fasteners": "Фурнитура",
+    "libraries": "Библиотеки",
+    "projects": "Проекты",
+    "documents": "Документы",
+}
+
 _data_dir_provider: Callable[[], Path] | None = None
+_workspace_dir_provider: Callable[[], Path] | None = None
 _catalog_provider: Callable[[bool], Any] | None = None
 
 
@@ -22,6 +33,11 @@ def _default_user_data_dir() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "NestCraft"
     return Path.home() / ".local" / "share" / "NestCraft"
+
+
+def _default_workspace_dir() -> Path:
+    """Чистый stdlib-fallback единой рабочей папки пользователя (Документы/NestCraft)."""
+    return Path.home() / "Documents" / "NestCraft"
 
 
 def register_data_dir_provider(provider: Callable[[], Path] | None) -> None:
@@ -35,6 +51,26 @@ def get_user_data_dir() -> Path:
     if _data_dir_provider is not None:
         return Path(_data_dir_provider())
     return _default_user_data_dir()
+
+
+def register_workspace_dir_provider(provider: Callable[[], Path] | None) -> None:
+    """Регистрирует провайдер единой рабочей папки пользователя (вызывается слоем infra/)."""
+    global _workspace_dir_provider
+    _workspace_dir_provider = provider
+
+
+def get_workspace_dir() -> Path:
+    """Возвращает корень единой рабочей папки через провайдер или fallback."""
+    if _workspace_dir_provider is not None:
+        return Path(_workspace_dir_provider())
+    return _default_workspace_dir()
+
+
+def get_workspace_subdir(key: str) -> Path:
+    """Возвращает путь к стандартной подпапке рабочей папки по ключу из `WORKSPACE_SUBDIRS`."""
+    if key not in WORKSPACE_SUBDIRS:
+        raise KeyError(f"Неизвестный раздел рабочей папки: {key!r}")
+    return get_workspace_dir() / WORKSPACE_SUBDIRS[key]
 
 
 def register_catalog_provider(provider: Callable[[bool], Any] | None) -> None:

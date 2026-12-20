@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -77,6 +79,20 @@ class CatalogService:
             self._edge_cache.clear()
             self._fst_cache.clear()
 
+    def reopen(self, db_path: Optional[Path | str] = None) -> None:
+        """Закрывает текущее соединение и открывает каталог по новому пути БД."""
+        self.close()
+        self._db_path = Path(db_path) if db_path else get_default_db_path()
+        self.open()
+
+    @classmethod
+    def reload_instance(cls, db_path: Optional[Path | str] = None) -> "CatalogService":
+        """Переоткрывает синглтон каталога (например, после смены рабочей папки)."""
+        if cls._instance is None:
+            return cls.instance(db_path)
+        cls._instance.reopen(db_path)
+        return cls._instance
+
     def commit(self) -> None:
         if self._conn:
             self._conn.commit()
@@ -142,16 +158,18 @@ class CatalogService:
             raise RuntimeError("Каталог материалов пуст")
         return items[0]
 
-    def insert_material(self, m: Material) -> None:
+    def insert_material(self, m: Material, *, commit: bool = True) -> None:
         """Добавить материал и обновить кэш."""
         self._mat_repo().insert(m)
-        self.commit()
+        if commit:
+            self.commit()
         self._mat_cache[m.id] = m
 
-    def update_material(self, m: Material) -> None:
+    def update_material(self, m: Material, *, commit: bool = True) -> None:
         """Обновить материал и инвалидировать/обновить кэш."""
         self._mat_repo().update(m)
-        self.commit()
+        if commit:
+            self.commit()
         self._mat_cache[m.id] = m
 
     def delete_material(self, material_id: str) -> bool:
@@ -188,14 +206,16 @@ class CatalogService:
         """Алиас для list_edges."""
         return self.list_edges(active_only=active_only)
 
-    def insert_edge(self, e: EdgeBand) -> None:
+    def insert_edge(self, e: EdgeBand, *, commit: bool = True) -> None:
         self._mat_repo().insert_edge(e)
-        self.commit()
+        if commit:
+            self.commit()
         self._edge_cache[e.id] = e
 
-    def update_edge(self, e: EdgeBand) -> None:
+    def update_edge(self, e: EdgeBand, *, commit: bool = True) -> None:
         self._mat_repo().update_edge(e)
-        self.commit()
+        if commit:
+            self.commit()
         self._edge_cache[e.id] = e
 
     def delete_edge(self, edge_id: str) -> bool:
@@ -283,9 +303,10 @@ class CatalogService:
     def get_group(self, group_id: str):
         return self._mat_repo().get_group(group_id)
 
-    def insert_group(self, g) -> None:
+    def insert_group(self, g, *, commit: bool = True) -> None:
         self._mat_repo().insert_group(g)
-        self.commit()
+        if commit:
+            self.commit()
 
     def update_group(self, g) -> None:
         self._mat_repo().update_group(g)
@@ -301,6 +322,116 @@ class CatalogService:
     def descendant_group_ids(self, group_id: str) -> list:
         return self._mat_repo().descendant_group_ids(group_id)
 
+    def move_group(self, group_id: str, new_parent_id: Optional[str]) -> bool:
+        """Перемещает группу каталога (вместе с подгруппами) под нового родителя или в корень (`None`)."""
+        g = self.get_group(group_id)
+        if g is None:
+            return False
+        target_parent = new_parent_id or None
+        if target_parent == g.parent_id:
+            return False
+        if target_parent is not None:
+            descendants = set(self.descendant_group_ids(group_id))
+            if target_parent in descendants:
+                raise ValueError("Нельзя переместить группу внутрь самой себя или своей подгруппы.")
+            parent = self.get_group(target_parent)
+            if parent is None:
+                raise ValueError(f"Целевая группа не найдена: {target_parent}")
+            if parent.scope != "all" and g.scope != "all" and parent.scope != g.scope:
+                raise ValueError(
+                    f"Тип перемещаемой группы ({g.scope}) не совпадает с типом целевого раздела ({parent.scope}). "
+                    "Сначала смените тип группы."
+                )
+
+        siblings = [x for x in self.list_groups() if x.parent_id == target_parent and x.id != group_id]
+        g.parent_id = target_parent
+        g.sort_order = max((int(x.sort_order or 0) for x in siblings), default=0) + 10
+        self._mat_repo().update_group(g)
+        self.commit()
+        return True
+
+    def convert_group_scope(self, group_id: str, new_scope: str) -> int:
+        """Меняет тип группы и её подгрупп (`material` | `edge` | `fastener` | `all`).
+
+        При переключении между `material` и `edge` переносит записи между таблицами
+        `materials` и `edge_bands`. Возвращает количество перенесённых позиций.
+        """
+        scope_norm = str(new_scope or "").strip().lower()
+        if scope_norm not in ("material", "edge", "fastener", "all"):
+            raise ValueError(f"Неизвестный тип группы: {new_scope!r}")
+
+        target_ids = self.descendant_group_ids(group_id)
+        if not target_ids:
+            return 0
+        id_set = set(target_ids)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        moved_items = 0
+
+        if scope_norm == "material":
+            for e in self.list_edges(group_ids=target_ids, active_only=False):
+                mat = Material(
+                    id=f"mat_conv_{uuid.uuid4().hex[:10]}",
+                    sku=e.sku,
+                    name=e.name,
+                    category_id="cat_ldsp" if e.thickness_mm >= 8.0 else "cat_other",
+                    group_id=e.group_id,
+                    supplier_id=e.supplier_id,
+                    material_type="ldsp" if e.thickness_mm >= 8.0 else "other",
+                    thickness_mm=max(1.0, float(e.thickness_mm)),
+                    density=680.0 if e.thickness_mm >= 8.0 else 0.0,
+                    color_name=e.color_name,
+                    color_rgb=e.color_rgb,
+                    texture_path=e.texture_path,
+                    grain_direction="length" if e.texture_path else "none",
+                    price_per_m2=float(e.price_per_m),
+                    currency=e.currency,
+                    is_builtin=False,
+                    is_active=e.is_active,
+                    notes=e.notes,
+                    created_at=e.created_at or now,
+                    updated_at=now,
+                )
+                self._mat_repo().insert(mat)
+                self._mat_cache[mat.id] = mat
+                self._mat_repo().delete_edge(e.id)
+                self._edge_cache.pop(e.id, None)
+                moved_items += 1
+        elif scope_norm == "edge":
+            for m in self.list_materials(group_ids=target_ids, active_only=False):
+                edge = EdgeBand(
+                    id=f"edge_conv_{uuid.uuid4().hex[:10]}",
+                    sku=m.sku,
+                    name=m.name,
+                    group_id=m.group_id,
+                    supplier_id=m.supplier_id,
+                    material_type="abs",
+                    thickness_mm=float(m.thickness_mm),
+                    width_mm=19.0,
+                    color_name=m.color_name,
+                    color_rgb=m.color_rgb,
+                    texture_path=m.texture_path,
+                    price_per_m=float(m.price_per_m2),
+                    currency=m.currency,
+                    is_builtin=False,
+                    is_active=m.is_active,
+                    notes=m.notes,
+                    created_at=m.created_at or now,
+                    updated_at=now,
+                )
+                self._mat_repo().insert_edge(edge)
+                self._edge_cache[edge.id] = edge
+                self._mat_repo().delete(m.id)
+                self._mat_cache.pop(m.id, None)
+                moved_items += 1
+
+        for g in self.list_groups():
+            if g.id in id_set and g.scope != scope_norm:
+                g.scope = scope_norm
+                self._mat_repo().update_group(g)
+
+        self.commit()
+        return moved_items
+
     def ensure_default_groups(self) -> None:
         """Создать стандартные группы при необходимости и привязать позиции без group_id."""
         if self._materials is None:
@@ -315,6 +446,7 @@ class CatalogService:
             ("grp_sheet", "Листовые материалы", None, 10, "material"),
             ("grp_edge", "Кромочные материалы", None, 20, "edge"),
             ("grp_hardware", "Фурнитура", None, 30, "fastener"),
+            ("grp_import", "Импорт", None, 40, "all"),
             ("grp_ldsp", "ЛДСП", "grp_sheet", 10, "material"),
             ("grp_mdf", "МДФ", "grp_sheet", 20, "material"),
             ("grp_hdf", "ХДФ", "grp_sheet", 30, "material"),

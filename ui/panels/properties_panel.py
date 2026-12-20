@@ -26,12 +26,14 @@ from models.panel import (
     Block,
     Panel,
     ParametricCabinet,
+    normalize_texture_direction,
 )
 from ui.icon_utils import render_svg_icon
 from ui.panels.assoc_panel import AssocPanelWidget
 from ui.panels.panel_placement_panel import PanelPlacementPanelWidget
 from ui.panels.panel_modifiers_widget import PanelModifiersWidget
 from ui.theme import current_theme
+from ui.viewport_core.gl_textures import texture_direction_options_for_panel
 from ui.panels.properties_joint_views import PropertiesJointViewsMixin, _fmt_joint_num
 
 _log = get_logger("properties_ui")
@@ -246,7 +248,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
                 ("Кромка Право (W2)", "right"),
             ]
 
-            total_rows = 1 + 1 + (len(props) - 1) + len(edge_sides)
+            total_rows = 1 + 1 + 1 + (len(props) - 1) + len(edge_sides)
             self.table.setRowCount(total_rows)
 
             # 0. Наименование
@@ -258,8 +260,13 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             combo = self._make_material_combo(obj)
             self.table.setCellWidget(1, 1, combo)
 
-            # 2..N. Числовые свойства
-            curr_row = 2
+            # 2. Направление текстуры (combo)
+            self._set_label_cell(2, "Направление текстуры", "texture_direction")
+            tex_combo = self._make_texture_direction_combo(obj)
+            self.table.setCellWidget(2, 1, tex_combo)
+
+            # 3..N. Числовые свойства
+            curr_row = 3
             for label, val, attr in props[1:]:
                 self._set_label_cell(curr_row, label, attr)
                 self._set_value_cell(curr_row, val, editable=(attr is not None))
@@ -544,6 +551,30 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         # Передаём material_id как new_val — EditPropertyCommand умеет резолвить и id, и имя
         old_display = self.current_obj.material
         self.property_applied.emit(self.current_obj, "material", old_display, new_id)
+        self.property_changed.emit()
+
+    def _make_texture_direction_combo(self, panel: Panel) -> QComboBox:
+        combo = QComboBox()
+        cur_dir = normalize_texture_direction(getattr(panel, "texture_direction", "auto"))
+        selected_idx = 0
+        for idx, (label, code) in enumerate(texture_direction_options_for_panel(panel)):
+            combo.addItem(label, code)
+            if code == cur_dir:
+                selected_idx = idx
+        combo.setCurrentIndex(selected_idx)
+        combo.currentIndexChanged.connect(
+            lambda _idx, c=combo: self._on_texture_direction_combo_changed(c)
+        )
+        return combo
+
+    def _on_texture_direction_combo_changed(self, combo: QComboBox) -> None:
+        if self._updating or not isinstance(self.current_obj, Panel):
+            return
+        new_dir = normalize_texture_direction(str(combo.currentData() or "auto"))
+        old_dir = normalize_texture_direction(getattr(self.current_obj, "texture_direction", "auto"))
+        if new_dir == old_dir:
+            return
+        self.property_applied.emit(self.current_obj, "texture_direction", old_dir, new_dir)
         self.property_changed.emit()
 
     def _make_edge_combo(self, panel: Panel, side: str) -> QComboBox:

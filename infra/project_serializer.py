@@ -44,6 +44,8 @@ def is_supported_project_path(path: str | Path) -> bool:
 def suggested_save_filename(
     project_name: str | None,
     project_path: str | Path | None = None,
+    *,
+    default_dir: str | Path | None = None,
 ) -> str:
     """Формирует имя/путь по умолчанию для диалога «Сохранить как…» в формате `.ncs`."""
     raw_name = str(project_name or "").strip()
@@ -63,6 +65,8 @@ def suggested_save_filename(
         parent = Path(project_path).parent
         if str(parent) and str(parent) != ".":
             return str(parent / Path(base_name).name)
+    if default_dir:
+        return str(Path(default_dir) / Path(base_name).name)
     return base_name
 
 
@@ -86,6 +90,7 @@ def _panel_to_dict(p: Panel) -> dict:
         "height": p.height,
         "depth": p.depth,
         "thickness_axis": int(getattr(p, "thickness_axis", 0)) % 3,
+        "texture_direction": getattr(p, "texture_direction", "auto") or "auto",
         "material_id": getattr(p, "material_id", "") or "",
         # Исходный id из файла, если материал не найден в каталоге (не теряем ссылку)
         "missing_material_id": getattr(p, "missing_material_id", "") or "",

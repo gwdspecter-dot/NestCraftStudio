@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtGui import QColor
+from ui.texture_picker import TexturePickerWidget
 
 
 # Тип материала → категория в БД
@@ -140,7 +141,11 @@ class MaterialEditDialog(QDialog):
             idx = self.grain_combo.findData(material.grain_direction)
             if idx >= 0:
                 self.grain_combo.setCurrentIndex(idx)
-        form.addRow("Текстура:", self.grain_combo)
+        form.addRow("Направление волокон:", self.grain_combo)
+
+        # Файл текстуры
+        self.texture_picker = TexturePickerWidget(material.texture_path if material else "", self)
+        form.addRow("Файл текстуры:", self.texture_picker)
 
         # Плотность
         self.density_spin = QDoubleSpinBox()
@@ -270,6 +275,7 @@ class MaterialEditDialog(QDialog):
             density=self.density_spin.value(),
             color_name=self.color_name_edit.text().strip() or name,
             color_rgb=self._color_rgb,
+            texture_path=self.texture_picker.texture_path(),
             grain_direction=self.grain_combo.currentData() or "none",
             price_per_m2=self.price_spin.value(),
             currency="RUB",

@@ -19,6 +19,15 @@ from models.panel_modifiers import (
 DEFAULT_MATERIAL_ID = "mat_mist_vl_16"
 DEFAULT_MATERIAL_NAME = "МИСТ VL 16 мм"
 DEFAULT_MATERIAL_COLOR: Tuple[float, float, float] = (0.88, 0.85, 0.80)
+TEXTURE_DIRECTION_VALUES: tuple[str, ...] = ("auto", "along", "across")
+
+
+def normalize_texture_direction(raw: str | None) -> str:
+    """Нормализует направление текстуры панели (`auto` | `along` | `across`)."""
+    val = str(raw or "auto").strip().lower()
+    if val in TEXTURE_DIRECTION_VALUES:
+        return val
+    return "auto"
 
 
 def new_uid() -> str:
@@ -54,6 +63,7 @@ class Panel:
     uid: str = ""
     rebuild: InitVar[bool] = True
     thickness_axis: Optional[int] = None
+    texture_direction: str = "auto"
     color: Tuple[float, float, float] = DEFAULT_MATERIAL_COLOR
     missing_material_id: str = ""
     missing_edges: dict[str, str] = field(default_factory=dict)
@@ -148,6 +158,7 @@ class Panel:
 
         self.material_id = str(requested_material_id or DEFAULT_MATERIAL_ID)
         self.material = str(legacy_material or DEFAULT_MATERIAL_NAME)
+        self.texture_direction = normalize_texture_direction(self.texture_direction)
         self.color = (
             (float(self.color[0]), float(self.color[1]), float(self.color[2]))
             if (self.color and len(self.color) == 3)
@@ -400,6 +411,7 @@ class Panel:
         src_tax = getattr(self, "thickness_axis", None)
         if src_tax is not None:
             p.thickness_axis = int(src_tax)
+        p.texture_direction = normalize_texture_direction(getattr(self, "texture_direction", "auto"))
         p.material_thickness = float(getattr(self, "material_thickness", 0.0) or 0.0)
         p.edge_thicknesses = dict(getattr(self, "edge_thicknesses", {}) or {})
         p.missing_material_id = str(getattr(self, "missing_material_id", "") or "")
@@ -622,6 +634,7 @@ class Panel:
             edges=d.get("edges", None),
             role=d.get("role", "") or "",
             uid=str(d.get("uid") or ""),
+            texture_direction=normalize_texture_direction(d.get("texture_direction")),
             rebuild=False,
         )
         raw_missing = str(d.get("missing_material_id") or "").strip()

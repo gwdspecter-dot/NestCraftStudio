@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
 )
 from PyQt6.QtGui import QColor
+from ui.texture_picker import TexturePickerWidget
 
 from infra.catalog.models import EdgeBand
 
@@ -129,6 +130,10 @@ class EdgeBandEditDialog(QDialog):
         self.color_name_edit.setPlaceholderText("Например: Белый шагрень")
         form.addRow("Имя декора:", self.color_name_edit)
 
+        # Файл текстуры
+        self.texture_picker = TexturePickerWidget(edge.texture_path if edge else "", self)
+        form.addRow("Файл текстуры:", self.texture_picker)
+
         # Цена за метр
         self.price_spin = QDoubleSpinBox()
         self.price_spin.setRange(0.0, 10000.0)
@@ -209,7 +214,7 @@ class EdgeBandEditDialog(QDialog):
             width_mm=width,
             color_name=self.color_name_edit.text().strip() or name,
             color_rgb=self._color_rgb,
-            texture_path=self._edit.texture_path if self._edit else "",
+            texture_path=self.texture_picker.texture_path(),
             price_per_m=float(self.price_spin.value()),
             currency="RUB",
             is_builtin=is_builtin,

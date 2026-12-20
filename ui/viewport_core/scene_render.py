@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from OpenGL.GL import (
+    GL_ARRAY_BUFFER,
     GL_BLEND,
     GL_CCW,
     GL_CLIP_DISTANCE0,
@@ -12,6 +13,7 @@ from OpenGL.GL import (
     GL_CULL_FACE,
     GL_DEPTH_BUFFER_BIT,
     GL_DEPTH_TEST,
+    GL_ELEMENT_ARRAY_BUFFER,
     GL_FALSE,
     GL_GREATER,
     GL_LEQUAL,
@@ -22,7 +24,13 @@ from OpenGL.GL import (
     GL_SRC_ALPHA,
     GL_STENCIL_BUFFER_BIT,
     GL_STENCIL_TEST,
+    GL_TEXTURE0,
+    GL_TEXTURE_2D,
     GL_TRUE,
+    GL_UNPACK_ALIGNMENT,
+    glActiveTexture,
+    glBindBuffer,
+    glBindTexture,
     glBindVertexArray,
     glBlendFunc,
     glClear,
@@ -34,6 +42,7 @@ from OpenGL.GL import (
     glDisable,
     glEnable,
     glFrontFace,
+    glPixelStorei,
     glStencilMask,
     glUseProgram,
     glViewport,
@@ -223,6 +232,11 @@ class ViewportSceneRenderMixin:
         if hasattr(self, "_draw_guides_3d"):
             self._draw_guides_3d()
 
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
         glBindVertexArray(0)
         glUseProgram(0)
         glDepthMask(GL_TRUE)

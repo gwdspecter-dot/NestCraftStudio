@@ -34,10 +34,55 @@ from PyQt6.QtGui import (
     QBrush,
 )
 from infra.logging_setup import get_logger
+from ui.texture_picker import make_texture_preview_pixmap
 from ui.theme import current_theme
 from ui.catalog_browser_actions import CatalogBrowserActionsMixin
 
 _log = get_logger("catalog_ui")
+
+
+class _CatalogGroupTree(QTreeWidget):
+    """Дерево групп каталога с перетаскиванием узлов и подгрупп (Drag & Drop)."""
+
+    group_move_requested = pyqtSignal(str, object)  # (group_id, new_parent_id | None)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.setMinimumWidth(240)
+        self.setIndentation(18)
+        self.setUniformRowHeights(True)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        dragged = self.currentItem()
+        if dragged is None:
+            event.ignore()
+            return
+        gid = dragged.data(0, Qt.ItemDataRole.UserRole)
+        if not gid:
+            event.ignore()
+            return
+
+        pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+        target = self.itemAt(pos)
+        ind = self.dropIndicatorPosition()
+        if target is None or ind == QAbstractItemView.DropIndicatorPosition.OnViewport:
+            new_parent_id = None
+        elif ind in (
+            QAbstractItemView.DropIndicatorPosition.AboveItem,
+            QAbstractItemView.DropIndicatorPosition.BelowItem,
+        ):
+            parent_it = target.parent()
+            new_parent_id = parent_it.data(0, Qt.ItemDataRole.UserRole) if parent_it is not None else None
+        else:
+            new_parent_id = target.data(0, Qt.ItemDataRole.UserRole)
+
+        event.ignore()
+        self.group_move_requested.emit(str(gid), new_parent_id)
 
 
 class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
@@ -83,6 +128,10 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
         title.setFixedHeight(22)
         header.addWidget(title)
         header.addStretch()
+        self.import_xml_btn = QPushButton("Импорт XML (Базис)…")
+        self.import_xml_btn.setToolTip("Импортировать материалы, кромки и текстуры из XML-файла БАЗИС-Мебельщика")
+        self.import_xml_btn.clicked.connect(self._on_import_bazis_xml)
+        header.addWidget(self.import_xml_btn)
         self.stats_label = QLabel("")
         self.stats_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.stats_label.setFixedHeight(22)
@@ -103,14 +152,11 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
         self._left_title = QLabel("<b>Группы каталога</b>")  # оформление — в refresh_theme()
         left_lay.addWidget(self._left_title)
 
-        self.group_tree = QTreeWidget()
-        self.group_tree.setHeaderHidden(True)
-        self.group_tree.setMinimumWidth(240)
-        self.group_tree.setIndentation(18)
-        self.group_tree.setUniformRowHeights(True)
+        self.group_tree = _CatalogGroupTree(left)
         self.group_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.group_tree.customContextMenuRequested.connect(self._on_group_context_menu)
         self.group_tree.itemSelectionChanged.connect(self._on_group_selected)
+        self.group_tree.group_move_requested.connect(self._on_move_group_to_parent)
         left_lay.addWidget(self.group_tree, stretch=1)
 
         grp_btns = QHBoxLayout()
@@ -204,7 +250,7 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
 
         self.mat_thick_filter = QComboBox()
         self.mat_thick_filter.addItem("Любая толщина", 0.0)
-        for t in (3, 4, 10, 16, 18, 19, 22, 25):
+        for t in (3, 4, 8, 10, 16, 18, 19, 22, 25, 38):
             self.mat_thick_filter.addItem(f"{t} мм", float(t))
         self.mat_thick_filter.currentIndexChanged.connect(self._filter_materials)
         filters.addWidget(self.mat_thick_filter)
@@ -329,13 +375,14 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
             ("Плотность", f"{m.density:g} кг/м³" if m.density else "—"),
             ("Цвет", m.color_name or "—"),
             ("Текстура", m.grain_direction if m.grain_direction != "none" else "нет"),
+            ("Файл текстуры", m.texture_path or "—"),
             ("Цена", f"{m.price_per_m2:.0f} {m.currency}/м²" if m.price_per_m2 else "—"),
             ("Сверление пласть", f"до {m.max_drill_depth_face:g} мм" if m.max_drill_depth_face else "—"),
             ("Сверление торец", f"до {m.max_drill_depth_edge:g} мм" if m.max_drill_depth_edge else "—"),
             ("Встроенный", "да" if m.is_builtin else "пользовательский"),
             ("Заметки", m.notes or "—"),
         ]
-        self._fill_form(self.mat_detail_form, rows)
+        self._fill_form(self.mat_detail_form, rows, texture_path=m.texture_path)
 
     # ══════════════════════════════════════════════════════════
     #  Edges tab
@@ -499,11 +546,12 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
             ("Толщина", f"{e.thickness_mm:g} мм"),
             ("Ширина", f"{e.width_mm:g} мм"),
             ("Цвет", e.color_name or "—"),
+            ("Файл текстуры", e.texture_path or "—"),
             ("Цена", f"{e.price_per_m:.0f} {e.currency}/м" if e.price_per_m else "—"),
             ("Встроенный", "да" if e.is_builtin else "пользовательский"),
             ("Заметки", e.notes or "—"),
         ]
-        self._fill_form(self.edge_detail_form, rows)
+        self._fill_form(self.edge_detail_form, rows, texture_path=e.texture_path)
 
     # ══════════════════════════════════════════════════════════
     #  Fasteners tab
@@ -653,11 +701,19 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
             form.removeRow(0)
         form.addRow(QLabel("Выберите строку в таблице"))
 
-    def _fill_form(self, form: Optional[QFormLayout], rows: list) -> None:
+    def _fill_form(self, form: Optional[QFormLayout], rows: list, *, texture_path: str = "") -> None:
         if form is None:
             return
         while form.rowCount():
             form.removeRow(0)
+        if texture_path:
+            pm = make_texture_preview_pixmap(texture_path, width=140, height=84)
+            if pm is not None:
+                lbl_img = QLabel(f"<span style='color:{current_theme().text_dim}'>Превью:</span>")
+                img_val = QLabel()
+                img_val.setPixmap(pm)
+                img_val.setStyleSheet(f"border: 1px solid {current_theme().border}; border-radius: 3px;")
+                form.addRow(lbl_img, img_val)
         for label, value in rows:
             lbl = QLabel(f"<span style='color:{current_theme().text_dim}'>{label}:</span>")
             val = QLabel(str(value))

@@ -5,11 +5,17 @@ from __future__ import annotations
 import math
 import numpy as np
 from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtWidgets import QMenu
 from app.undo import EditJointCommand, MovePanelCommand, ResizePanelCommand, _reapply_panel_block_joints
 from cad import math3d
 from domain.joint import update_joint_fastener_slot_state
 from infra.logging_setup import get_logger
-from models.panel import Panel
+from models.panel import Panel, normalize_texture_direction
+from ui.viewport_core.gl_textures import (
+    next_rotated_texture_direction,
+    resolve_panel_material_texture,
+    texture_direction_options_for_panel,
+)
 
 _log = get_logger("viewport")
 
@@ -138,23 +144,36 @@ class ViewportMouseReleasePickMixin:
                     self._right_press_pos = None
                     self._right_did_drag = False
                     return
-            # Короткий ПКМ без перетаскивания по отверстию -> контекстное меню навигации
+            # Короткий ПКМ без перетаскивания по отверстию или панели -> контекстное меню
             if (
                 self._right_press_pos is not None
                 and not self._right_did_drag
-                and self._can_pick_hole_in_current_mode()
             ):
                 rdist = math.hypot(
                     event.pos().x() - self._right_press_pos.x(),
                     event.pos().y() - self._right_press_pos.y(),
                 )
-                if rdist < 6.0:
+                if rdist < 6.0 and self._can_pick_hole_in_current_mode():
                     hit = self.pick_hole_at_screen(event.pos().x(), event.pos().y())
                     if hit is not None:
                         self._right_press_pos = None
                         self._right_did_drag = False
                         self.is_dragging = False
                         self._show_hole_context_menu(hit, event.globalPosition().toPoint())
+                        return
+                if (
+                    rdist < 6.0
+                    and getattr(self, "workspace_mode", "product") != "room"
+                    and not getattr(self, "fastener_mode", False)
+                    and not getattr(self, "measure_mode", False)
+                    and not getattr(self, "paste_mode", False)
+                ):
+                    picked_panel = self._pick_panel_raycast(event.pos().x(), event.pos().y())
+                    if picked_panel is not None:
+                        self._right_press_pos = None
+                        self._right_did_drag = False
+                        self.is_dragging = False
+                        self._show_panel_context_menu(picked_panel, event.globalPosition().toPoint())
                         return
             self._right_press_pos = None
             self._right_did_drag = False
@@ -497,6 +516,46 @@ class ViewportMouseReleasePickMixin:
                     found_any = p
 
         self.panel_clicked.emit(found_any)
+
+    def _show_panel_context_menu(self, panel: Panel, global_pos) -> None:
+        """Контекстное меню по короткому ПКМ на панели в 3D (поворот/направление текстуры)."""
+        if not getattr(panel, "selected", False):
+            for blk in self.blocks:
+                blk.selected = False
+                for p in blk.panels:
+                    p.selected = (p is panel)
+            self.panel_clicked.emit(panel)
+            self.update()
+
+        menu = QMenu(self)
+        title_act = menu.addAction(f"Деталь: {panel.name}")
+        title_act.setEnabled(False)
+        menu.addSeparator()
+
+        ctx = getattr(self, "app_context", None)
+        catalog = getattr(ctx, "catalog", None) if ctx is not None else None
+        _tex_path, grain_dir = resolve_panel_material_texture(panel, catalog)
+        next_dir = next_rotated_texture_direction(panel, grain_dir)
+        act_rotate = menu.addAction("Повернуть текстуру на 90°")
+
+        dir_menu = menu.addMenu("Направление текстуры")
+        cur_dir = normalize_texture_direction(getattr(panel, "texture_direction", "auto"))
+        dir_actions: dict = {}
+        for label, code in texture_direction_options_for_panel(panel):
+            act = dir_menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(cur_dir == code)
+            dir_actions[act] = code
+
+        chosen = menu.exec(global_pos)
+        if chosen is None:
+            return
+        if chosen is act_rotate:
+            self.panel_texture_direction_requested.emit(panel, next_dir)
+        elif chosen in dir_actions:
+            new_code = dir_actions[chosen]
+            if new_code != cur_dir:
+                self.panel_texture_direction_requested.emit(panel, new_code)
 
     def _pick_panel_raycast(self, mouse_x: int, mouse_y: int):
         origin, ray_dir = self._mouse_ray(mouse_x, mouse_y)

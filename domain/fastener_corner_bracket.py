@@ -16,7 +16,7 @@ from domain.fastener_formulas import (
     normalize_fastener_formula,
     recalculate_typed_row,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.fastener_corner_bracket")
 
@@ -343,7 +343,7 @@ _SESSION_CORNER_BRACKET_SELECTED_INDEX: int = 0
 def _corner_bracket_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_corner_bracket_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_corner_bracket_rows.json"
 
 
 def load_corner_bracket_rows(
@@ -419,3 +419,10 @@ def reset_corner_bracket_rows(custom_path: Path | None = None) -> None:
             target.unlink()
         except OSError:
             _log.debug("Could not remove fastener_constructor_corner_bracket_rows.json", exc_info=True)
+
+
+def clear_corner_bracket_session_cache() -> None:
+    """Сбрасывает in-memory кэш строк конструктора уголков."""
+    global _SESSION_CORNER_BRACKET_ROWS, _SESSION_CORNER_BRACKET_SELECTED_INDEX
+    _SESSION_CORNER_BRACKET_ROWS = None
+    _SESSION_CORNER_BRACKET_SELECTED_INDEX = 0

@@ -309,8 +309,8 @@ def test_project_migration_0_0_14_to_0_0_15_and_roundtrip(tmp_path: Path):
         "blocks": [],
     }
     migrated, steps = migrate_project_dict(legacy_v14, in_place=False)
-    assert steps == ["0.0.14 -> 0.0.15"]
-    assert migrated["version"] == FORMAT_VERSION == "0.0.15"
+    assert steps == ["0.0.14 -> 0.0.15", "0.0.15 -> 0.0.16"]
+    assert migrated["version"] == FORMAT_VERSION == "0.0.16"
     assert migrated["guides"] == []
     assert migrated["guide_plane_visibility"] == {}
 

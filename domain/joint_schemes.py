@@ -34,7 +34,7 @@ from domain.joint_schemes_models import (
     _safe_opt_pos_float,
     validate_joint_scheme,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.joint_schemes")
 
@@ -372,7 +372,7 @@ _SESSION_LIBRARY: JointSchemeLibrary | None = None
 def _schemes_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "joint_schemes.json"
+    return get_workspace_subdir("fasteners") / "joint_schemes.json"
 
 
 def load_joint_scheme_library(custom_path: Path | None = None) -> JointSchemeLibrary:
@@ -442,3 +442,9 @@ def get_joint_scheme_by_id(scheme_id: str, custom_path: Path | None = None) -> J
     lib = load_joint_scheme_library(custom_path=custom_path)
     sch = lib.get_scheme(sid)
     return sch.clone() if sch is not None else None
+
+
+def clear_joint_schemes_session_cache() -> None:
+    """Сбрасывает in-memory кэш библиотеки схем стыков (например, при смене рабочей папки)."""
+    global _SESSION_LIBRARY
+    _SESSION_LIBRARY = None

@@ -99,7 +99,7 @@ from domain.fastener_shelf_pin import (
     shelf_pin_formula_vars,
     validate_shelf_pin_row,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.fastener_constructor")
 
@@ -152,7 +152,7 @@ _SESSION_SELECTED_INDEX: int = 0
 def _storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_rows.json"
 
 
 def load_confirmat_rows(
@@ -266,7 +266,7 @@ _SESSION_ECCENTRIC_SELECTED_INDEX: int = 0
 def _eccentric_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_eccentric_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_eccentric_rows.json"
 
 
 def load_eccentric_rows(
@@ -373,7 +373,7 @@ _SESSION_DOWEL_SELECTED_INDEX: int = 0
 def _dowel_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_dowel_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_dowel_rows.json"
 
 
 def load_dowel_rows(
@@ -552,7 +552,7 @@ _SESSION_HINGE_SELECTED_INDEX: int = 0
 def _hinge_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_hinge_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_hinge_rows.json"
 
 
 def load_hinge_rows(
@@ -628,6 +628,22 @@ def reset_hinge_rows(custom_path: Path | None = None) -> None:
             target.unlink()
         except OSError:
             _log.debug("Could not remove fastener_constructor_hinge_rows.json", exc_info=True)
+
+
+def clear_fastener_constructor_session_cache() -> None:
+    """Сбрасывает in-memory кэш строк конструкторов крепежа (например, при смене рабочей папки)."""
+    global _SESSION_ROWS, _SESSION_SELECTED_INDEX
+    global _SESSION_ECCENTRIC_ROWS, _SESSION_ECCENTRIC_SELECTED_INDEX
+    global _SESSION_DOWEL_ROWS, _SESSION_DOWEL_SELECTED_INDEX
+    global _SESSION_HINGE_ROWS, _SESSION_HINGE_SELECTED_INDEX
+    _SESSION_ROWS = None
+    _SESSION_SELECTED_INDEX = 0
+    _SESSION_ECCENTRIC_ROWS = None
+    _SESSION_ECCENTRIC_SELECTED_INDEX = 0
+    _SESSION_DOWEL_ROWS = None
+    _SESSION_DOWEL_SELECTED_INDEX = 0
+    _SESSION_HINGE_ROWS = None
+    _SESSION_HINGE_SELECTED_INDEX = 0
 
 
 def list_constructor_fasteners(

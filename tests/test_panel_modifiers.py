@@ -519,7 +519,7 @@ def test_project_migration_0_0_13_to_0_0_14_and_roundtrip(tmp_path: Path | None 
         ],
     }
     migrated, steps = migrate_project_dict(legacy_v13, in_place=False)
-    assert steps == ["0.0.13 -> 0.0.14", "0.0.14 -> 0.0.15"]
+    assert steps == ["0.0.13 -> 0.0.14", "0.0.14 -> 0.0.15", "0.0.15 -> 0.0.16"]
     assert migrated["version"] == FORMAT_VERSION
     assert migrated["blocks"][0]["panels"][0]["modifiers"] == []
 

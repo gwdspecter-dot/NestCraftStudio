@@ -16,7 +16,13 @@ from typing import Any, ClassVar, Optional
 from app.background_tasks import BackgroundTaskManager
 from app.geometry_service import GeometryService
 from app.scene_controller import SceneController
+from domain.fastener_constructor import clear_fastener_constructor_session_cache
+from domain.fastener_corner_bracket import clear_corner_bracket_session_cache
+from domain.fastener_double_minifix import clear_double_minifix_session_cache
+from domain.fastener_shelf_pin import clear_shelf_pin_session_cache
+from domain.joint_schemes import clear_joint_schemes_session_cache
 from infra.catalog import CatalogService
+from infra.catalog.db import get_default_db_path
 from infra.logging_setup import get_logger
 from models.panel import Panel
 
@@ -132,6 +138,22 @@ class AppContext:
                 type(self)._current = prev_ctx
             Panel._scene_controller = prev_ctrl
             Panel._controller_unbound = prev_unbound
+
+    def close_catalog(self) -> None:
+        """Закрывает текущее соединение БД каталога (например, перед переносом рабочей папки)."""
+        try:
+            self.catalog.close()
+        except (sqlite3.Error, RuntimeError, OSError) as exc:
+            _log.debug("Закрытие CatalogService перед сменой рабочей папки пропущено: %s", exc)
+
+    def reload_workspace(self) -> None:
+        """Переоткрывает каталог по актуальному пути рабочей папки и сбрасывает кэши конструкторов."""
+        self.catalog.reopen(get_default_db_path())
+        clear_fastener_constructor_session_cache()
+        clear_corner_bracket_session_cache()
+        clear_double_minifix_session_cache()
+        clear_shelf_pin_session_cache()
+        clear_joint_schemes_session_cache()
 
     def shutdown(self, *, timeout_ms: int = 2000, close_shared: bool = True) -> None:
         """Корректно завершает фоновые задачи и закрывает ресурсы контекста."""

@@ -581,3 +581,12 @@ class MainWindowSelectionPropsMixin:
         vp.update()
         if isinstance(obj, Panel):
             self._update_coord_boxes(obj.x, obj.y, obj.z)
+
+    def _on_panel_texture_direction_requested(self, panel, new_direction: str) -> None:
+        """Применяет новое направление текстуры панели через UndoStack (по ПКМ в 3D)."""
+        if not isinstance(panel, Panel):
+            return
+        old_dir = str(getattr(panel, "texture_direction", "auto") or "auto")
+        if new_direction == old_dir:
+            return
+        self._on_property_applied(panel, "texture_direction", old_dir, new_direction)

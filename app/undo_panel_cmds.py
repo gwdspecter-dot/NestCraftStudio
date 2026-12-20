@@ -235,7 +235,7 @@ class EditPropertyCommand(Command):
     """
 
     # Свойства, которые никогда не должны вызывать пересборку
-    METADATA_ATTRS = frozenset({"name", "pos_num", "code"})
+    METADATA_ATTRS = frozenset({"name", "pos_num", "code", "texture_direction"})
 
     # Свойства ParametricCabinet, меняющие состав/размеры панелей → полный rebuild()
     CABINET_STRUCTURE_ATTRS = frozenset({

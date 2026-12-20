@@ -74,11 +74,17 @@ def main():
 
     # Логирование после имён приложения (AppDataLocation) — план §2.1
     from infra.logging_setup import setup_logging, install_excepthook, get_logger
+    from infra.workspace import ensure_workspace_ready
     log_path = setup_logging()
     install_excepthook(show_dialog=True)
     log = get_logger("main")
     log.info("NestCraft Studio %s starting", APP_VERSION)
     log.info("Лог-файл: %s", log_path)
+    try:
+        ws_dir = ensure_workspace_ready()
+        log.info("Рабочая папка: %s", ws_dir)
+    except OSError:
+        log.exception("Не удалось инициализировать рабочую папку")
 
     def _boot(splash: SplashScreen):
         splash.show_message("Инициализация OpenGL…", 12)

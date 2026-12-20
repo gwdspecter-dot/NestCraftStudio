@@ -333,6 +333,7 @@ class MainWindowHomeProductMixin:
             ("panel_placement_committed", self._on_panel_placement_committed),
             ("panel_placement_state_changed", self._on_panel_placement_state_changed),
             ("guide_mode_changed", self._on_guide_mode_changed),
+            ("panel_texture_direction_requested", self._on_panel_texture_direction_requested),
         ):
             sig = getattr(vp, sig_name, None)
             if sig is None:
@@ -356,6 +357,10 @@ class MainWindowHomeProductMixin:
             self.act_live_collisions.blockSignals(True)
             self.act_live_collisions.setChecked(bool(getattr(vp, "live_collision_mode", True)))
             self.act_live_collisions.blockSignals(False)
+        if hasattr(self, "act_textures"):
+            self.act_textures.blockSignals(True)
+            self.act_textures.setChecked(bool(getattr(vp, "textures_enabled", True)))
+            self.act_textures.blockSignals(False)
         if hasattr(self, "act_grid"):
             self.act_grid.blockSignals(True)
             self.act_grid.setChecked(bool(getattr(vp, "grid_enabled", True)))
@@ -424,6 +429,10 @@ class MainWindowHomeProductMixin:
                 self.act_live_collisions.blockSignals(True)
                 self.act_live_collisions.setChecked(bool(getattr(vp, "live_collision_mode", True)))
                 self.act_live_collisions.blockSignals(False)
+            if hasattr(self, "act_textures"):
+                self.act_textures.blockSignals(True)
+                self.act_textures.setChecked(bool(getattr(vp, "textures_enabled", True)))
+                self.act_textures.blockSignals(False)
             if hasattr(self, "act_face_snap"):
                 self.act_face_snap.blockSignals(True)
                 self.act_face_snap.setChecked(bool(getattr(vp, "face_snap_enabled", True)))

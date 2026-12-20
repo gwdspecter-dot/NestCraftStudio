@@ -16,7 +16,7 @@ from domain.fastener_formulas import (
     normalize_fastener_formula,
     recalculate_typed_row,
 )
-from domain.ports import get_user_data_dir
+from domain.ports import get_workspace_subdir
 
 _log = logging.getLogger("nestcraft.fastener_double_minifix")
 
@@ -269,7 +269,7 @@ _SESSION_DOUBLE_MINIFIX_SELECTED_INDEX: int = 0
 def _double_minifix_storage_file(custom_path: Path | None = None) -> Path:
     if custom_path is not None:
         return Path(custom_path)
-    return get_user_data_dir() / "fastener_constructor_double_minifix_rows.json"
+    return get_workspace_subdir("fasteners") / "fastener_constructor_double_minifix_rows.json"
 
 
 def load_double_minifix_rows(
@@ -351,3 +351,10 @@ def reset_double_minifix_rows(custom_path: Path | None = None) -> None:
                 "Could not remove fastener_constructor_double_minifix_rows.json",
                 exc_info=True,
             )
+
+
+def clear_double_minifix_session_cache() -> None:
+    """Сбрасывает in-memory кэш строк конструктора двухсторонних стяжек."""
+    global _SESSION_DOUBLE_MINIFIX_ROWS, _SESSION_DOUBLE_MINIFIX_SELECTED_INDEX
+    _SESSION_DOUBLE_MINIFIX_ROWS = None
+    _SESSION_DOUBLE_MINIFIX_SELECTED_INDEX = 0

@@ -27,12 +27,16 @@ from OpenGL.GL import (
     GL_STATIC_DRAW,
     GL_STENCIL,
     GL_STENCIL_ATTACHMENT,
+    GL_TEXTURE0,
+    GL_TEXTURE_2D,
     GL_TRIANGLES,
     GL_TRUE,
     GL_UNSIGNED_INT,
     GL_VENDOR,
     GL_VERSION,
+    glActiveTexture,
     glBindBuffer,
+    glBindTexture,
     glBindVertexArray,
     glBufferData,
     glClearColor,
@@ -54,6 +58,8 @@ from OpenGL.GL import (
     glLineWidth,
     glPolygonOffset,
     glUniform1f,
+    glUniform1i,
+    glUniform2f,
     glUniform3f,
     glUniformMatrix4fv,
     glUseProgram,
@@ -70,6 +76,11 @@ from ui.gl_diagnostics import (
     decode_gl_string,
     format_opengl_init_error,
     is_opengl_version_supported,
+)
+from ui.viewport_core.gl_textures import (
+    GLTextureCache,
+    compute_panel_texture_basis,
+    resolve_panel_material_texture,
 )
 from ui.viewport_core.shaders import (
     _GL_ARRAYS_SEQ,
@@ -156,6 +167,9 @@ class ViewportGpuMixin:
             try:
                 self.makeCurrent()
                 self._flush_gpu_deletes()
+                tex_cache = getattr(self, "_gl_texture_cache", None)
+                if tex_cache is not None:
+                    tex_cache.clear_gl()
                 self.doneCurrent()
             except Exception as exc:
                 _log.debug("Контекст GL недоступен при немедленном освобождении GPU-буферов: %s", exc)
@@ -295,6 +309,10 @@ class ViewportGpuMixin:
             # QOpenGLWidget привязывается в paintGL — проверяем через GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
             self._stencil_checked_fbo = -1
             self._detect_stencil_buffer()
+            old_tex_cache = getattr(self, "_gl_texture_cache", None)
+            if old_tex_cache is not None:
+                old_tex_cache.clear_gl()
+            self._gl_texture_cache = GLTextureCache()
 
             # В Core Profile wide lines не обязательны — обычно [1, 1]
             try:
@@ -612,11 +630,85 @@ class ViewportGpuMixin:
         aloc = glGetUniformLocation(self._prog_solid, "uAlpha")
         if aloc >= 0:
             glUniform1f(aloc, float(alpha))
+        tex_bound = self._bind_panel_texture_uniforms(
+            p,
+            is_selected=is_selected,
+            is_hovered=is_hovered,
+            is_colliding=is_colliding,
+        )
         glBindVertexArray(gpu["vao"])
         glDrawElements(GL_TRIANGLES, gpu["count"], GL_UNSIGNED_INT, None)
         glBindVertexArray(0)
+        if tex_bound:
+            glBindTexture(GL_TEXTURE_2D, 0)
         glUseProgram(0)
         glDisable(GL_POLYGON_OFFSET_FILL)
+
+    def _bind_panel_texture_uniforms(
+        self,
+        panel: Panel,
+        *,
+        is_selected: bool,
+        is_hovered: bool,
+        is_colliding: bool,
+    ) -> bool:
+        """Настраивает uniform-переменные текстуры панели и возвращает True, если текстура привязана."""
+        use_loc = glGetUniformLocation(self._prog_solid, "uUseTex")
+        if use_loc < 0:
+            return False
+
+        tex_cache = getattr(self, "_gl_texture_cache", None)
+        if not getattr(self, "textures_enabled", True) or tex_cache is None:
+            glUniform1i(use_loc, 0)
+            return False
+
+        ctx = getattr(self, "app_context", None)
+        catalog = getattr(ctx, "catalog", None) if ctx is not None else None
+        tex_path, grain_dir = resolve_panel_material_texture(panel, catalog)
+        tex_info = tex_cache.get_or_load_info(tex_path) if tex_path else None
+        if tex_info is None or tex_info.tex_id <= 0:
+            glUniform1i(use_loc, 0)
+            return False
+
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, tex_info.tex_id)
+        glUniform1i(use_loc, 1)
+        t_loc = glGetUniformLocation(self._prog_solid, "uTex")
+        if t_loc >= 0:
+            glUniform1i(t_loc, 0)
+        swap_loc = glGetUniformLocation(self._prog_solid, "uTexSwap")
+        if swap_loc >= 0:
+            glUniform1i(swap_loc, int(tex_info.swap_uv))
+
+        tint = 0.0
+        if is_colliding:
+            tint = 0.50
+        elif is_selected:
+            tint = 0.45
+        elif is_hovered:
+            tint = 0.35
+        elif getattr(panel, "geometry_pending", False):
+            tint = 0.25
+
+        tint_loc = glGetUniformLocation(self._prog_solid, "uTexTint")
+        if tint_loc >= 0:
+            glUniform1f(tint_loc, tint)
+
+        center, u_ax, v_ax, n_ax = compute_panel_texture_basis(panel, grain_dir)
+        for name, vec in (
+            ("uPanelCenter", center),
+            ("uTexAxisU", u_ax),
+            ("uTexAxisV", v_ax),
+            ("uTexAxisN", n_ax),
+        ):
+            loc = glGetUniformLocation(self._prog_solid, name)
+            if loc >= 0:
+                glUniform3f(loc, vec[0], vec[1], vec[2])
+
+        scale_loc = glGetUniformLocation(self._prog_solid, "uTexScale")
+        if scale_loc >= 0:
+            glUniform2f(scale_loc, float(tex_info.tile_x_mm), float(tex_info.tile_y_mm))
+        return True
 
     def _apply_studio_light_uniforms(self, prog: int):
         """Передаёт в шейдер привязанный к камере студийный свет (Key + Fill + View)."""
