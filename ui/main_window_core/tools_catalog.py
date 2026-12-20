@@ -161,6 +161,48 @@ class MainWindowToolsCatalogMixin:
         if vp:
             vp.clear_dimensions()
 
+    def toggle_guide_tool(self, checked: bool | None = None):
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        if checked is None or not isinstance(checked, bool):
+            is_active = vp.toggle_guide_mode()
+        else:
+            if checked:
+                vp.start_guide_mode()
+            else:
+                vp.stop_guide_mode()
+            is_active = bool(getattr(vp, "guide_mode", False))
+        if hasattr(self, "act_guide"):
+            self.act_guide.blockSignals(True)
+            self.act_guide.setChecked(is_active)
+            self.act_guide.blockSignals(False)
+
+    def _on_guide_mode_changed(self, active: bool) -> None:
+        if hasattr(self, "act_guide"):
+            self.act_guide.blockSignals(True)
+            self.act_guide.setChecked(bool(active))
+            self.act_guide.blockSignals(False)
+
+    def toggle_guides_visible_action(self, checked: bool | None = None):
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        if checked is None or not isinstance(checked, bool):
+            visible = vp.toggle_guides_visible()
+        else:
+            vp.set_guides_visible(bool(checked))
+            visible = bool(getattr(vp, "guides_visible", True))
+        if hasattr(self, "act_guides_visible"):
+            self.act_guides_visible.blockSignals(True)
+            self.act_guides_visible.setChecked(visible)
+            self.act_guides_visible.blockSignals(False)
+
+    def clear_plane_guides_action(self):
+        vp = self.workspace.current_viewport()
+        if vp and hasattr(vp, "clear_active_plane_guides"):
+            vp.clear_active_plane_guides()
+
     def start_drag_move_tool(self):
         """Запускает режим перемещения детали мышкой кликом (G)."""
         vp = self.workspace.current_viewport()

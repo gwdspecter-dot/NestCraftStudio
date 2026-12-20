@@ -25,14 +25,17 @@ from app.undo import UndoStack
 from cad import math3d
 from cad.room_geometry import WallGapReport
 from domain.dimension import DimensionAngle, DimensionLine, MeasureTarget
+from domain.guides import GuideManager
 from domain.hole_nav import HoleHit
 from domain.joint import SINGLE_FASTENER_PRESET_ID
 from domain.joint_schemes import JointScheme, SchemeFastenerPlacement
 from domain.panel_niche import NichePlacementResult
 from domain.panel_placement import PanelBox, PanelPlacementConfig
 from domain.panel_placement_input import PlacementInputSpec
+from domain.snap_engine import SceneSnapCache, SnapEngine, SnapResult
 from infra.logging_setup import get_logger
 from models.bounding_frame import BoundingFrame
+from models.guide import GuideLine
 from models.panel import Block, Panel, ParametricCabinet, bind_scene_blocks
 from models.room_frame import RoomWorkspace
 from ui.viewport_core import (
@@ -50,6 +53,7 @@ from ui.viewport_core import (
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
     ViewportMachiningModeMixin,
+    ViewportGuideToolMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -85,6 +89,7 @@ class Viewport3D(
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
     ViewportMachiningModeMixin,
+    ViewportGuideToolMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
     ViewportKeyboardEventsMixin,
@@ -102,6 +107,8 @@ class Viewport3D(
     room_product_edit_requested = pyqtSignal(str)  # product_uid
     panel_placement_committed = pyqtSignal(object, object)  # (PanelBox, PanelPlacementConfig)
     panel_placement_state_changed = pyqtSignal(bool, object)  # (active, PanelPlacementConfig | None)
+    guide_mode_changed = pyqtSignal(bool)
+    guides_changed = pyqtSignal()
 
 
     def __init__(self, title="Модель", *, context: AppContext | None = None):
@@ -307,6 +314,28 @@ class Viewport3D(
         self.machining_input_buf: str = ""
         self.highlighted_modifier_panel: Panel | None = None
         self.highlighted_modifier_uid: str = ""
+
+        # Вспомогательные направляющие и движок привязок (Guide Lines & Snap Engine)
+        self.guide_manager: GuideManager = GuideManager()
+        self.scene_snap_cache: SceneSnapCache = SceneSnapCache()
+        self.snap_engine: SnapEngine = SnapEngine()
+        self.guides_visible: bool = True
+        self.guide_mode: bool = False
+        self.guide_state: str = "IDLE"
+        self.guide_base_origin: tuple[float, float] | None = None
+        self.guide_base_dir: tuple[float, float] | None = None
+        self.guide_base_source_id: str | None = None
+        self.guide_base_desc: str = ""
+        self.guide_p1_uv: tuple[float, float] | None = None
+        self.guide_cursor_world: tuple[float, float, float] | None = None
+        self.guide_cursor_uv: tuple[float, float] | None = None
+        self.guide_input_buf: str = ""
+        self.guide_input_spec = None
+        self.guide_preview_lines: list[GuideLine] = []
+        self.guide_preview_offset_mm: float = 0.0
+        self.guide_snap_result: SnapResult | None = None
+        self.guide_hover_edge: tuple[tuple[float, float], tuple[float, float], str, str] | None = None
+        self.guide_shift_held: bool = False
 
         # Core Profile ресурсы
         self._prog_solid = 0

@@ -233,6 +233,40 @@ class MainWindowMenusToolbarsMixin:
         tools_menu.addAction(self.act_clear_dims)
 
         tools_menu.addSeparator()
+        self.act_guide = QAction(
+            render_svg_icon("tool_guide.svg", size=24) or QIcon(),
+            "Вспомогательная линия (L)",
+            self,
+        )
+        self.act_guide.setCheckable(True)
+        self.act_guide.setShortcut(QKeySequence("L"))
+        self.act_guide.setToolTip(
+            "Вспомогательная линия (L): параллельная к ребру (число/формула или /N) или по 2 точкам"
+        )
+        self.act_guide.triggered.connect(self.toggle_guide_tool)
+        tools_menu.addAction(self.act_guide)
+
+        self.act_guides_visible = QAction(
+            render_svg_icon("tool_guides_visible.svg", size=24) or QIcon(),
+            "Показать направляющие",
+            self,
+        )
+        self.act_guides_visible.setCheckable(True)
+        self.act_guides_visible.setChecked(True)
+        self.act_guides_visible.setToolTip("Показать или скрыть вспомогательные направляющие")
+        self.act_guides_visible.triggered.connect(self.toggle_guides_visible_action)
+        tools_menu.addAction(self.act_guides_visible)
+
+        self.act_guides_clear = QAction(
+            render_svg_icon("tool_guides_clear.svg", size=24) or QIcon(),
+            "Очистить направляющие плоскости",
+            self,
+        )
+        self.act_guides_clear.setToolTip("Удалить все направляющие текущей плоскости (Undo/Redo)")
+        self.act_guides_clear.triggered.connect(self.clear_plane_guides_action)
+        tools_menu.addAction(self.act_guides_clear)
+
+        tools_menu.addSeparator()
 
         # Общие QAction для меню «Инструменты» и левой панели построения (интерактивная постановка)
         self.act_panel_vert = QAction(
@@ -600,6 +634,10 @@ class MainWindowMenusToolbarsMixin:
         left_tb.addSeparator()
         left_tb.addAction(self.act_measure)
         left_tb.addAction(self.act_clear_dims)
+        left_tb.addSeparator()
+        left_tb.addAction(self.act_guide)
+        left_tb.addAction(self.act_guides_visible)
+        left_tb.addAction(self.act_guides_clear)
 
         # Контекстная панель режима «Габаритная рамка помещения»
         self._room_toolbar = QToolBar("Помещение")
@@ -643,6 +681,9 @@ class MainWindowMenusToolbarsMixin:
             ("act_live_collisions", "view_collisions.svg", 18),
             ("act_measure", "tool_measure.svg", 24),
             ("act_clear_dims", "tool_clear_dims.svg", 24),
+            ("act_guide", "tool_guide.svg", 24),
+            ("act_guides_visible", "tool_guides_visible.svg", 24),
+            ("act_guides_clear", "tool_guides_clear.svg", 24),
             ("act_drag", "tool_move.svg", 24),
             ("act_dup_btn", "tool_duplicate.svg", 24),
             ("act_machining", "tool_machining.svg", 24),
@@ -801,6 +842,8 @@ class MainWindowMenusToolbarsMixin:
             return "status_angle.svg", c.accent
         if "отверстие" in low or "шаг ø" in low:
             return "status_hole.svg", c.accent
+        if "направляющ" in low:
+            return "tool_guide.svg", c.accent
         if "отрезок" in low or "отступ" in low or "точка 1" in low or "точка 2" in low or "расстояние" in low or "выбрана грань" in low:
             return "tool_measure.svg", c.accent
         if "драйвер" in low or "формула" in low:

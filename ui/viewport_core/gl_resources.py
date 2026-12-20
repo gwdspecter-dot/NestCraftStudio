@@ -639,9 +639,12 @@ class ViewportGpuMixin:
         if vloc >= 0:
             glUniform3f(vloc, *view_dir)
 
-    def _set_line_color(self, r, g, b):
+    def _set_line_color(self, r, g, b, a: float = 1.0):
         loc = glGetUniformLocation(self._prog_line, "uColor")
         glUniform3f(loc, float(r), float(g), float(b))
+        aloc = glGetUniformLocation(self._prog_line, "uAlpha")
+        if aloc >= 0:
+            glUniform1f(aloc, float(a))
 
     def _begin_line_batch(self) -> None:
         """Включает накопление сегментов GL_LINES по цвету для пакетной отрисовки."""
@@ -697,7 +700,13 @@ class ViewportGpuMixin:
             return
         arr = np.ascontiguousarray(pts, dtype=np.float32).reshape(-1, 3)
         if getattr(self, "_line_batch_active", False):
-            ckey = (round(float(color[0]), 4), round(float(color[1]), 4), round(float(color[2]), 4))
+            r_val = round(float(color[0]), 4)
+            g_val = round(float(color[1]), 4)
+            b_val = round(float(color[2]), 4)
+            if len(color) > 3 and abs(float(color[3]) - 1.0) > 1e-4:
+                ckey: tuple[float, ...] = (r_val, g_val, b_val, round(float(color[3]), 4))
+            else:
+                ckey = (r_val, g_val, b_val)
             self._line_batches.setdefault(ckey, []).append(arr)
             return
         self._draw_lines_immediate(arr, color)

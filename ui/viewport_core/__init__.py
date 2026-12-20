@@ -16,6 +16,7 @@ from ui.viewport_core.drag_paste import ViewportDragPasteMixin
 from ui.viewport_core.resize_handles import ViewportResizeHandlesMixin
 from ui.viewport_core.panel_placement import ViewportPanelPlacementMixin
 from ui.viewport_core.machining_mode import ViewportMachiningModeMixin
+from ui.viewport_core.guide_tool import ViewportGuideToolMixin
 from ui.viewport_core.mouse_press_move import ViewportMousePressMoveMixin
 from ui.viewport_core.mouse_release_pick import ViewportMouseReleasePickMixin
 from ui.viewport_core.keyboard_events import ViewportKeyboardEventsMixin
@@ -49,6 +50,7 @@ __all__ = [
     "ViewportResizeHandlesMixin",
     "ViewportPanelPlacementMixin",
     "ViewportMachiningModeMixin",
+    "ViewportGuideToolMixin",
     "ViewportMousePressMoveMixin",
     "ViewportMouseReleasePickMixin",
     "ViewportKeyboardEventsMixin",

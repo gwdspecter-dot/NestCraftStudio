@@ -105,9 +105,10 @@ void main() {
 _LINE_FS = """
 #version 330 core
 uniform vec3 uColor;
+uniform float uAlpha;
 out vec4 fragColor;
 void main() {
-    fragColor = vec4(uColor, 1.0);
+    fragColor = vec4(uColor, uAlpha);
 }
 """
 

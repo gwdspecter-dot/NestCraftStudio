@@ -28,6 +28,8 @@ class ViewportMeasureMixin:
         self.stop_fastener_mode()
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
+        if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
+            self.stop_guide_mode(quiet=True)
         self.measure_mode = True
         self.measure_pt1 = None
         self.measure_pt2 = None

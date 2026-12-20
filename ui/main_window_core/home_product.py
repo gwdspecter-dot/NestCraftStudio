@@ -118,6 +118,8 @@ class MainWindowHomeProductMixin:
             vp._free_all_panel_gpu()
         vp.blocks[:] = []
         vp.bounding_frame = None
+        if hasattr(vp, "guide_manager"):
+            vp.guide_manager.clear_all()
         vp.order_number = order_num
         vp.set_room_workspace(ws)
         vp.undo_stack.clear()
@@ -168,6 +170,8 @@ class MainWindowHomeProductMixin:
         vp.blocks[:] = [Block(model_name, "", "", is_assembly=False, is_root=True)]
         bind_scene_blocks(vp.blocks)
         vp.bounding_frame = frame
+        if hasattr(vp, "guide_manager"):
+            vp.guide_manager.clear_all()
         vp.order_number = order_num
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
@@ -328,6 +332,7 @@ class MainWindowHomeProductMixin:
             ("room_product_edit_requested", self._enter_room_product_edit),
             ("panel_placement_committed", self._on_panel_placement_committed),
             ("panel_placement_state_changed", self._on_panel_placement_state_changed),
+            ("guide_mode_changed", self._on_guide_mode_changed),
         ):
             sig = getattr(vp, sig_name, None)
             if sig is None:
@@ -339,6 +344,14 @@ class MainWindowHomeProductMixin:
             sig.connect(slot)
         if hasattr(self, "act_measure"):
             self.act_measure.setChecked(vp.measure_mode)
+        if hasattr(self, "act_guide"):
+            self.act_guide.blockSignals(True)
+            self.act_guide.setChecked(bool(getattr(vp, "guide_mode", False)))
+            self.act_guide.blockSignals(False)
+        if hasattr(self, "act_guides_visible"):
+            self.act_guides_visible.blockSignals(True)
+            self.act_guides_visible.setChecked(bool(getattr(vp, "guides_visible", True)))
+            self.act_guides_visible.blockSignals(False)
         if hasattr(self, "act_live_collisions"):
             self.act_live_collisions.blockSignals(True)
             self.act_live_collisions.setChecked(bool(getattr(vp, "live_collision_mode", True)))
@@ -399,6 +412,14 @@ class MainWindowHomeProductMixin:
                     self._update_coord_boxes(0.0, 0.0, 0.0)
             if hasattr(self, "act_measure"):
                 self.act_measure.setChecked(vp.measure_mode)
+            if hasattr(self, "act_guide"):
+                self.act_guide.blockSignals(True)
+                self.act_guide.setChecked(bool(getattr(vp, "guide_mode", False)))
+                self.act_guide.blockSignals(False)
+            if hasattr(self, "act_guides_visible"):
+                self.act_guides_visible.blockSignals(True)
+                self.act_guides_visible.setChecked(bool(getattr(vp, "guides_visible", True)))
+                self.act_guides_visible.blockSignals(False)
             if hasattr(self, "act_live_collisions"):
                 self.act_live_collisions.blockSignals(True)
                 self.act_live_collisions.setChecked(bool(getattr(vp, "live_collision_mode", True)))

@@ -8,6 +8,7 @@ from typing import Callable
 from infra.logging_setup import get_logger
 from infra.version import FORMAT_VERSION
 from models.bounding_frame import BoundingFrame
+from models.guide import GuideLine
 from models.panel import ParametricCabinet, new_uid
 from models.panel_modifiers import normalize_modifiers_list
 from models.room_frame import RoomWorkspace
@@ -323,6 +324,32 @@ def _migrate_to_0_0_14(data: dict) -> dict:
     return data
 
 
+def _migrate_to_0_0_15(data: dict) -> dict:
+    """v0.0.14 -> v0.0.15: список вспомогательных направляющих `guides` и видимость плоскостей.
+
+    Старые проекты без `guides` получают пустой список без изменения деталей сцены.
+    """
+    raw_guides = data.get("guides")
+    norm_guides: list[dict] = []
+    if isinstance(raw_guides, list):
+        for item in raw_guides:
+            if isinstance(item, dict):
+                try:
+                    norm_guides.append(GuideLine.from_dict(item).to_dict())
+                except ValueError:
+                    _log.warning("Некорректная запись направляющей при миграции — пропущена")
+    data["guides"] = norm_guides
+
+    raw_vis = data.get("guide_plane_visibility")
+    if isinstance(raw_vis, dict):
+        data["guide_plane_visibility"] = {
+            str(k): bool(v) for k, v in raw_vis.items() if str(k or "").strip()
+        }
+    else:
+        data["guide_plane_visibility"] = {}
+    return data
+
+
 MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.1", "0.0.2", _migrate_to_0_0_2),
     ("0.0.2", "0.0.3", _migrate_to_0_0_3),
@@ -337,6 +364,7 @@ MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.11", "0.0.12", _migrate_to_0_0_12),
     ("0.0.12", "0.0.13", _migrate_to_0_0_13),
     ("0.0.13", "0.0.14", _migrate_to_0_0_14),
+    ("0.0.14", "0.0.15", _migrate_to_0_0_15),
 ]
 
 

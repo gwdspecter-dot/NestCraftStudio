@@ -8,6 +8,7 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen
 from cad import math3d
 from cad.cad_kernel import CADKernel
+from cad.guide_math import snap_round
 from models.panel import Panel
 
 
@@ -334,8 +335,8 @@ class ViewportResizeHandlesMixin:
             panel=panel,
             min_size=min_size,
         )
-        panel.x, panel.y, panel.z = nx, ny, nz
-        panel.width, panel.height, panel.depth = nw, nh, nd
+        panel.x, panel.y, panel.z = snap_round(nx), snap_round(ny), snap_round(nz)
+        panel.width, panel.height, panel.depth = snap_round(nw), snap_round(nh), snap_round(nd)
         if hasattr(panel, "lock_thickness_to_material"):
             panel.lock_thickness_to_material()
 
@@ -446,8 +447,8 @@ class ViewportResizeHandlesMixin:
             panel=panel,
             min_size=min_size,
         )
-        panel.x, panel.y, panel.z = nx, ny, nz
-        panel.width, panel.height, panel.depth = nw, nh, nd
+        panel.x, panel.y, panel.z = snap_round(nx), snap_round(ny), snap_round(nz)
+        panel.width, panel.height, panel.depth = snap_round(nw), snap_round(nh), snap_round(nd)
 
         if hasattr(panel, "lock_thickness_to_material"):
             panel.lock_thickness_to_material()
@@ -599,16 +600,26 @@ class ViewportResizeHandlesMixin:
         if has_rot:
             # Центр новой детали отстоит от фиксированной грани на new_len * 0.5 вдоль axis_world
             center_new = fixed_world + axis_world * (new_len * 0.5)
-            panel.width, panel.height, panel.depth = new_dims[0], new_dims[1], new_dims[2]
-            panel.x = float(center_new[0]) - panel.width * 0.5
-            panel.y = float(center_new[1]) - panel.height * 0.5
-            panel.z = float(center_new[2]) - panel.depth * 0.5
+            panel.width = snap_round(new_dims[0])
+            panel.height = snap_round(new_dims[1])
+            panel.depth = snap_round(new_dims[2])
+            panel.x = snap_round(float(center_new[0]) - panel.width * 0.5)
+            panel.y = snap_round(float(center_new[1]) - panel.height * 0.5)
+            panel.z = snap_round(float(center_new[2]) - panel.depth * 0.5)
         else:
             coords = [x0, y0, z0]
             if side == 0:
                 coords[ax_idx] = (coords[ax_idx] + dims[ax_idx]) - new_len
-            panel.x, panel.y, panel.z = coords[0], coords[1], coords[2]
-            panel.width, panel.height, panel.depth = new_dims[0], new_dims[1], new_dims[2]
+            panel.x, panel.y, panel.z = (
+                snap_round(coords[0]),
+                snap_round(coords[1]),
+                snap_round(coords[2]),
+            )
+            panel.width, panel.height, panel.depth = (
+                snap_round(new_dims[0]),
+                snap_round(new_dims[1]),
+                snap_round(new_dims[2]),
+            )
 
         if hasattr(panel, "lock_thickness_to_material"):
             panel.lock_thickness_to_material()

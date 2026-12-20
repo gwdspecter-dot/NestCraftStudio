@@ -11,8 +11,11 @@ from app.undo import (
     EditAssocRefCommand,
     EditJointCommand,
     EditPropertyCommand,
+    MovePanelCommand,
     SetPanelModifiersCommand,
 )
+from cad.guide_math import snap_round
+from domain.formula import context_vars_from_object, eval_math_expression
 from domain.joint import is_single_joint_record
 from models.panel import Panel, bind_scene_blocks
 from ui.product_dialogs import CreateBlockDialog
@@ -37,12 +40,9 @@ class MainWindowSelectionPropsMixin:
             return
         import math
         try:
-            from domain.formula import context_vars_from_object, eval_math_expression
-            from app.undo import MovePanelCommand
-
             def _coord(s: str, cur_val: float) -> float:
                 env = context_vars_from_object(sel, current_value=cur_val)
-                v = eval_math_expression(s, current_value=cur_val, variables=env)
+                v = snap_round(eval_math_expression(s, current_value=cur_val, variables=env))
                 if not math.isfinite(v) or v < -50000.0 or v > 50000.0:
                     raise ValueError("coord out of range")
                 return v

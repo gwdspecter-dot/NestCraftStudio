@@ -6,8 +6,10 @@ import math
 import numpy as np
 from cad import math3d
 from cad.cad_kernel import CADKernel
+from cad.guide_math import snap_round_vec3
 from cad.room_geometry import collect_room_snap_points
 from domain.dimension import build_measure_target
+from domain.snap_engine import SnapType
 from infra.logging_setup import get_logger
 from models.panel import Panel
 
@@ -609,17 +611,49 @@ class ViewportSnappingMixin:
         elif self.paste_mode and self.clipboard is not None and self.clipboard.anchor is not None:
             ref_pt = np.asarray(self.clipboard.anchor, dtype=float)
 
+        guide_snap = None
+        if hasattr(self, "_resolve_snap_at_screen") and hasattr(self, "guide_manager"):
+            if self.guide_manager.count() > 0 and bool(getattr(self, "guides_visible", True)):
+                wp = self._active_workplane()
+                g_ref_uv = (
+                    wp.world_to_local(float(ref_pt[0]), float(ref_pt[1]), float(ref_pt[2]))
+                    if ref_pt is not None
+                    else None
+                )
+                guide_snap, _ = self._resolve_snap_at_screen(mx, my, plane=wp, ref_uv=g_ref_uv)
+                if guide_snap is not None and guide_snap.snap_type == SnapType.INTERSECTION:
+                    out_pt = np.asarray(guide_snap.world_pos, dtype=float).copy()
+                    if is_ortho and ref_pt is not None and self.drag_axis_lock is None:
+                        if n_ax in (0, 1, 2):
+                            out_pt[int(n_ax)] = float(ref_pt[int(n_ax)])
+                        else:
+                            out_pt = out_pt - float(np.dot(out_pt - ref_pt, cam_fwd)) * cam_fwd
+                    return out_pt, f"Привязка: {guide_snap.label}"
+
         best_pt, best_label = self._find_magnetic_snap_point(
             mx, my, exclude_panel=self.drag_panel, base_radius=24.0
         )
         if best_pt is not None:
-            out_pt = np.asarray(best_pt, dtype=float).copy()
+            sx_r, sy_r, sz_r = snap_round_vec3((float(best_pt[0]), float(best_pt[1]), float(best_pt[2])))
+            out_pt = np.array([sx_r, sy_r, sz_r], dtype=float)
             if is_ortho and ref_pt is not None and self.drag_axis_lock is None:
                 if n_ax in (0, 1, 2):
                     out_pt[int(n_ax)] = float(ref_pt[int(n_ax)])
                 else:
                     out_pt = out_pt - float(np.dot(out_pt - ref_pt, cam_fwd)) * cam_fwd
             return out_pt, best_label
+
+        if guide_snap is not None and guide_snap.snap_type in (
+            SnapType.GUIDE_EDGE,
+            SnapType.PERPENDICULAR,
+        ):
+            out_pt = np.asarray(guide_snap.world_pos, dtype=float).copy()
+            if is_ortho and ref_pt is not None and self.drag_axis_lock is None:
+                if n_ax in (0, 1, 2):
+                    out_pt[int(n_ax)] = float(ref_pt[int(n_ax)])
+                else:
+                    out_pt = out_pt - float(np.dot(out_pt - ref_pt, cam_fwd)) * cam_fwd
+            return out_pt, f"Привязка: {guide_snap.label}"
 
         origin, ray_dir = self._mouse_ray(mx, my)
 

@@ -30,8 +30,9 @@ class ViewportKeyboardEventsMixin:
         has_drag = self.drag_mode
         has_place = bool(getattr(self, "panel_place_mode", False))
         has_machining = bool(getattr(self, "machining_mode", False))
+        has_guide = bool(getattr(self, "guide_mode", False))
         has_snap = bool(getattr(self, "ctrl_held", False) and getattr(self, "measure_snap_info", None) is not None)
-        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place and not has_machining
+        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place and not has_machining and not has_guide
         # ViewCube всегда рисуем
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -48,6 +49,9 @@ class ViewportKeyboardEventsMixin:
 
         if has_machining:
             self._draw_machining_overlay(painter)
+
+        if has_guide and hasattr(self, "_draw_guides_overlay"):
+            self._draw_guides_overlay(painter)
 
         if has_handles:
             self._draw_resize_handles(painter)
@@ -138,6 +142,9 @@ class ViewportKeyboardEventsMixin:
             if self.machining_mode:
                 self._handle_machining_key(event)
                 return
+            if getattr(self, "guide_mode", False):
+                self._handle_guide_escape()
+                return
             if self.panel_place_mode:
                 self._handle_panel_place_escape()
                 return
@@ -193,6 +200,9 @@ class ViewportKeyboardEventsMixin:
                 return
         if self.machining_mode:
             if self._handle_machining_key(event):
+                return
+        if getattr(self, "guide_mode", False):
+            if self._handle_guide_key(event):
                 return
         if self.panel_place_mode:
             if self._handle_panel_place_key(event):
@@ -375,6 +385,12 @@ class ViewportKeyboardEventsMixin:
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key.Key_Shift and getattr(self, "guide_mode", False):
+            self.guide_shift_held = False
+            if hasattr(self, "last_mouse_pos") and not self.last_mouse_pos.isNull():
+                self._handle_guide_move(self.last_mouse_pos.x(), self.last_mouse_pos.y(), shift_held=False)
+            self.update()
+            return
         if event.key() == Qt.Key.Key_Control:
             self.ctrl_held = False
             if hasattr(self, "last_mouse_pos") and not self.last_mouse_pos.isNull():

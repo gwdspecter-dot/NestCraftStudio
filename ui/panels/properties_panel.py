@@ -16,6 +16,7 @@ from PyQt6.QtCore import (
     Qt,
     pyqtSignal,
 )
+from cad.guide_math import snap_round
 from domain.joint import (
     JointRecord,
     build_joint_property_update_state,
@@ -224,14 +225,14 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             props = [
                 ("Наименование", obj.name, "name"),
                 # row 1: Материал (combo)
-                ("Ширина (по X), мм", str(obj.width), "width" if tax != 0 else None),
-                ("Высота (по Y), мм", str(obj.height), "height" if tax != 1 else None),
-                ("Глубина (по Z), мм", str(obj.depth), "depth" if tax != 2 else None),
+                ("Ширина (по X), мм", f"{snap_round(float(obj.width)):g}", "width" if tax != 0 else None),
+                ("Высота (по Y), мм", f"{snap_round(float(obj.height)):g}", "height" if tax != 1 else None),
+                ("Глубина (по Z), мм", f"{snap_round(float(obj.depth)):g}", "depth" if tax != 2 else None),
                 (f"Толщина плиты (ось {axis_names[tax]}), мм", f"{t_mm:g} — из материала", None),
                 ("Пильный размер (раскрой)", saw_str, None),
-                ("Координата X, мм", str(obj.x), "x"),
-                ("Координата Y, мм", str(obj.y), "y"),
-                ("Координата Z, мм", str(obj.z), "z"),
+                ("Координата X, мм", f"{snap_round(float(obj.x)):g}", "x"),
+                ("Координата Y, мм", f"{snap_round(float(obj.y)):g}", "y"),
+                ("Координата Z, мм", f"{snap_round(float(obj.z)):g}", "z"),
                 ("Поворот Rx, град", str(getattr(obj, "rx", 0.0)), "rx"),
                 ("Поворот Ry, град", str(getattr(obj, "ry", 0.0)), "ry"),
                 ("Поворот Rz, град", str(getattr(obj, "rz", 0.0)), "rz"),
@@ -624,12 +625,12 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         cur_float = float(cur_raw) if isinstance(cur_raw, (int, float)) and not isinstance(cur_raw, bool) else None
         try:
             if attr_name in self._SIZE_ATTRS:
-                v = self._parse_finite_float(raw, current_value=cur_float, obj=self.current_obj)
+                v = snap_round(self._parse_finite_float(raw, current_value=cur_float, obj=self.current_obj))
                 if v < self._SIZE_MIN or v > self._SIZE_MAX:
                     return False, None
                 return True, v
             if attr_name in self._COORD_ATTRS:
-                v = self._parse_finite_float(raw, current_value=cur_float, obj=self.current_obj)
+                v = snap_round(self._parse_finite_float(raw, current_value=cur_float, obj=self.current_obj))
                 if v < self._COORD_MIN or v > self._COORD_MAX:
                     return False, None
                 return True, v

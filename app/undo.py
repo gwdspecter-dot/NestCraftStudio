@@ -5,6 +5,14 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from app.undo_base import Command, UndoStack
+from app.undo_guide_cmds import (
+    AddGuideCommand,
+    AddGuidesBatchCommand,
+    ClearAllGuidesCommand,
+    ClearPlaneGuidesCommand,
+    RemoveGuideCommand,
+    UpdateGuideCommand,
+)
 from app.undo_joint_cmds import (
     AddAssocRefCommand,
     AddJointCommand,
@@ -30,13 +38,16 @@ from domain.relations import (
 )
 
 __all__ = [
-    "AddAssocRefCommand", "AddJointCommand", "AddMultiplePanelsCommand",
-    "AddPanelCommand", "Command", "CreateBlockCommand", "DeleteAssocRefCommand",
+    "AddAssocRefCommand", "AddGuideCommand", "AddGuidesBatchCommand",
+    "AddJointCommand", "AddMultiplePanelsCommand",
+    "AddPanelCommand", "ClearAllGuidesCommand", "ClearPlaneGuidesCommand",
+    "Command", "CreateBlockCommand", "DeleteAssocRefCommand",
     "DeleteItemsCommand", "DeleteJointCommand", "EditAssocRefCommand",
     "EditJointCommand", "EditProductParamsCommand", "EditPropertyCommand",
     "EditRoomWorkspaceCommand", "MovePanelCommand", "PasteBlocksCommand",
-    "PlaceJointFastenerCommand", "ReplaceBlocksCommand", "ResizePanelCommand",
-    "SetHolesCommand", "SetPanelModifiersCommand", "UndoStack", "_clone_product_state",
+    "PlaceJointFastenerCommand", "RemoveGuideCommand", "ReplaceBlocksCommand",
+    "ResizePanelCommand", "SetHolesCommand", "SetPanelModifiersCommand",
+    "UndoStack", "UpdateGuideCommand", "_clone_product_state",
     "_clone_room_workspace_state", "_reapply_panel_block_joints",
 ]
 

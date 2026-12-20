@@ -74,6 +74,7 @@ def test_b3d_migration_chain_from_0_0_4():
         "0.0.11 -> 0.0.12",
         "0.0.12 -> 0.0.13",
         "0.0.13 -> 0.0.14",
+        "0.0.14 -> 0.0.15",
     ], f"Unexpected steps: {steps}"
     assert migrated["version"] == FORMAT_VERSION
 
@@ -122,6 +123,7 @@ def test_b3d_migration_chain_from_0_0_1():
         "0.0.11 -> 0.0.12",
         "0.0.12 -> 0.0.13",
         "0.0.13 -> 0.0.14",
+        "0.0.14 -> 0.0.15",
     ]
     assert migrated["blocks"][0]["joints"] == []
     pd = migrated["blocks"][0]["panels"][0]

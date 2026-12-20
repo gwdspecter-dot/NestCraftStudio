@@ -127,6 +127,17 @@ class ViewportMouseReleasePickMixin:
                     self._right_press_pos = None
                     self._right_did_drag = False
                     return
+            if getattr(self, "guide_mode", False) and self._right_press_pos is not None and not self._right_did_drag:
+                rdist = math.hypot(
+                    event.pos().x() - self._right_press_pos.x(),
+                    event.pos().y() - self._right_press_pos.y(),
+                )
+                if rdist < 6.0:
+                    self._handle_guide_right_click()
+                    self.is_dragging = False
+                    self._right_press_pos = None
+                    self._right_did_drag = False
+                    return
             # Короткий ПКМ без перетаскивания по отверстию -> контекстное меню навигации
             if (
                 self._right_press_pos is not None
@@ -185,6 +196,13 @@ class ViewportMouseReleasePickMixin:
             if self.machining_mode:
                 if is_click:
                     self._handle_machining_click(event.pos().x(), event.pos().y(), mods=event.modifiers())
+                self.is_dragging = False
+                return
+
+            if getattr(self, "guide_mode", False):
+                if is_click:
+                    shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                    self._handle_guide_click(event.pos().x(), event.pos().y(), shift_held=shift_held)
                 self.is_dragging = False
                 return
 

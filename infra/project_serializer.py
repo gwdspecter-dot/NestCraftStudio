@@ -14,6 +14,7 @@ from infra.logging_setup import get_logger
 from infra.project_migrations import migrate_project_dict, version_cmp
 from infra.version import FORMAT_VERSION, MIN_SUPPORTED_VERSION
 from models.bounding_frame import BoundingFrame
+from models.guide import GuideLine
 from models.panel import Block, Panel, ParametricCabinet
 from models.room_frame import RoomWorkspace
 
@@ -263,6 +264,24 @@ def _serialize_room_workspace(room_workspace: RoomWorkspace | dict | None) -> di
     return None
 
 
+def _serialize_guides(guides: list[GuideLine] | list[dict] | None) -> list[dict]:
+    if not guides:
+        return []
+    out: list[dict] = []
+    for item in guides:
+        if isinstance(item, GuideLine):
+            out.append(item.to_dict())
+        elif isinstance(item, dict):
+            out.append(GuideLine.from_dict(item).to_dict())
+    return out
+
+
+def _serialize_guide_visibility(vis: dict[str, bool] | None) -> dict[str, bool]:
+    if not isinstance(vis, dict):
+        return {}
+    return {str(k): bool(v) for k, v in vis.items() if str(k or "").strip()}
+
+
 def scene_to_dict(
     blocks: list,
     project_name: str = "project",
@@ -271,6 +290,8 @@ def scene_to_dict(
     bounding_frame: BoundingFrame | dict | None = None,
     workspace_mode: str = "product",
     room_workspace: RoomWorkspace | dict | None = None,
+    guides: list[GuideLine] | list[dict] | None = None,
+    guide_plane_visibility: dict[str, bool] | None = None,
 ) -> dict:
     mode = "room" if str(workspace_mode or "product").strip().lower() == "room" else "product"
     return {
@@ -281,6 +302,8 @@ def scene_to_dict(
         "workspace_mode": mode,
         "bounding_frame": _serialize_bounding_frame(bounding_frame),
         "room_workspace": _serialize_room_workspace(room_workspace),
+        "guides": _serialize_guides(guides),
+        "guide_plane_visibility": _serialize_guide_visibility(guide_plane_visibility),
         "blocks": [_block_to_dict(b) for b in blocks],
     }
 
@@ -481,6 +504,8 @@ def save_project(
     bounding_frame: BoundingFrame | dict | None = None,
     workspace_mode: str = "product",
     room_workspace: RoomWorkspace | dict | None = None,
+    guides: list[GuideLine] | list[dict] | None = None,
+    guide_plane_visibility: dict[str, bool] | None = None,
 ) -> None:
     """Атомарная запись: temp-файл в той же папке + os.replace."""
     path = Path(path)
@@ -491,6 +516,8 @@ def save_project(
         bounding_frame=bounding_frame,
         workspace_mode=workspace_mode,
         room_workspace=room_workspace,
+        guides=guides,
+        guide_plane_visibility=guide_plane_visibility,
     )
     payload = json.dumps(data, ensure_ascii=False, indent=2)
     try:
@@ -536,6 +563,8 @@ class ProjectLoadResult:
         bounding_frame: BoundingFrame | None = None,
         workspace_mode: str = "product",
         room_workspace: RoomWorkspace | None = None,
+        guides: list[GuideLine] | None = None,
+        guide_plane_visibility: dict[str, bool] | None = None,
     ):
         self.name = name
         self.blocks = blocks
@@ -556,6 +585,15 @@ class ProjectLoadResult:
             room_workspace.clone()
             if isinstance(room_workspace, RoomWorkspace)
             else RoomWorkspace.from_dict(room_workspace)
+        )
+        self.guides: list[GuideLine] = [
+            g.clone() if isinstance(g, GuideLine) else GuideLine.from_dict(g)
+            for g in (guides or ())
+        ]
+        self.guide_plane_visibility: dict[str, bool] = (
+            {str(k): bool(v) for k, v in guide_plane_visibility.items()}
+            if isinstance(guide_plane_visibility, dict)
+            else {}
         )
 
 
@@ -670,6 +708,20 @@ def materialize_project_snapshot(
             room_workspace = None
             workspace_mode = "product"
 
+    raw_vis = snapshot.migrated_dict.get("guide_plane_visibility")
+    guide_plane_visibility = (
+        {str(k): bool(v) for k, v in raw_vis.items() if str(k or "").strip()}
+        if isinstance(raw_vis, dict)
+        else {}
+    )
+    guides: list[GuideLine] = []
+    for item in snapshot.migrated_dict.get("guides") or ():
+        if isinstance(item, dict):
+            try:
+                guides.append(GuideLine.from_dict(item))
+            except ValueError as exc:
+                warnings.append(f"Некорректная запись направляющей в файле: {exc}")
+
     return ProjectLoadResult(
         name=snapshot.name,
         blocks=blocks,
@@ -681,6 +733,8 @@ def materialize_project_snapshot(
         bounding_frame=bounding_frame,
         workspace_mode=workspace_mode,
         room_workspace=room_workspace,
+        guides=guides,
+        guide_plane_visibility=guide_plane_visibility,
     )
 
 

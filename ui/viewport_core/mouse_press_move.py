@@ -77,6 +77,7 @@ class ViewportMousePressMoveMixin:
                 and not self.paste_mode
                 and not self.panel_place_mode
                 and not self.machining_mode
+                and not getattr(self, "guide_mode", False)
             ):
                 picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
                 if picked is not None:
@@ -361,6 +362,7 @@ class ViewportMousePressMoveMixin:
             and not self.measure_mode
             and not self.panel_place_mode
             and not self.machining_mode
+            and not getattr(self, "guide_mode", False)
         ):
             picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
             if picked is not None:
@@ -394,6 +396,13 @@ class ViewportMousePressMoveMixin:
         if self.machining_mode:
             if not (event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton)):
                 self._handle_machining_move(event.pos().x(), event.pos().y(), mods=event.modifiers())
+                self.last_mouse_pos = event.pos()
+                return
+
+        if getattr(self, "guide_mode", False):
+            if not (event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton)):
+                shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                self._handle_guide_move(event.pos().x(), event.pos().y(), shift_held=shift_held)
                 self.last_mouse_pos = event.pos()
                 return
 

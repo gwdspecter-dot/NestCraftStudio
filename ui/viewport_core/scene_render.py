@@ -220,6 +220,9 @@ class ViewportSceneRenderMixin:
         if self.machining_mode or self.highlighted_modifier_uid:
             self._draw_machining_preview()
 
+        if hasattr(self, "_draw_guides_3d"):
+            self._draw_guides_3d()
+
         glBindVertexArray(0)
         glUseProgram(0)
         glDepthMask(GL_TRUE)

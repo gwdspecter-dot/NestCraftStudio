@@ -67,9 +67,23 @@ class SceneController:
     @property
     def catalog(self):
         if self._catalog_service is not None:
-            return self._catalog_service
+            is_closed_real_catalog = (
+                hasattr(self._catalog_service, "_conn")
+                and getattr(self._catalog_service, "_conn", None) is None
+                and getattr(self._catalog_service, "_materials", None) is None
+            )
+            if not is_closed_real_catalog:
+                return self._catalog_service
         try:
             from infra.catalog import CatalogService
+
+            if self._catalog_service is not None:
+                if (
+                    CatalogService._instance is not None
+                    and CatalogService._instance is not self._catalog_service
+                ):
+                    self._catalog_service = CatalogService._instance
+                return self._catalog_service
             return CatalogService.instance()
         except Exception:
             _log.exception("Failed to acquire CatalogService instance")

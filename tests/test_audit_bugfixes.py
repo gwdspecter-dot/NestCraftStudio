@@ -278,115 +278,119 @@ def test_open_startup_project_checks_autosave_before_open() -> None:
 
 
 @pytest.mark.gui
-def test_enter_room_product_edit_and_delete_room_product(qapp, monkeypatch) -> None:
+def test_enter_room_product_edit_and_delete_room_product(qapp, monkeypatch, tmp_path: Path) -> None:
     """Редактирование изделия помещения и клавиша Delete в режиме помещения работают корректно."""
+    from app.context import AppContext
     from ui.main_window import MainWindow
 
     monkeypatch.setattr(MainWindow, "_check_autosave_recovery", lambda self: False)
     monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True: None)
-    win = MainWindow()
-    try:
-        vp = win._ensure_workspace_viewport("Помещение")
-        assert vp is not None
+    with AppContext.create_isolated(tmp_path / "catalog.db") as ctx:
+        win = MainWindow(context=ctx)
+        try:
+            vp = win._ensure_workspace_viewport("Помещение")
+            assert vp is not None
 
-        # Собираем локальную геометрию изделия через scene_to_dict
-        prod_blk = Block("Тумба")
-        prod_blk.add_panel(Panel("Дно", 0.0, 0.0, 0.0, 600.0, 16.0, 500.0))
-        payload = scene_to_dict([prod_blk], "Тумба", bounding_frame=BoundingFrame(600.0, 720.0, 500.0, visible=False))
+            # Собираем локальную геометрию изделия через scene_to_dict
+            prod_blk = Block("Тумба")
+            prod_blk.add_panel(Panel("Дно", 0.0, 0.0, 0.0, 600.0, 16.0, 500.0))
+            payload = scene_to_dict([prod_blk], "Тумба", bounding_frame=BoundingFrame(600.0, 720.0, 500.0, visible=False))
 
-        prod = PlacedProduct(
-            name="Тумба 600",
-            bounding_frame=BoundingFrame(600.0, 720.0, 500.0, visible=False),
-            blocks_data=list(payload["blocks"]),
-        )
-        ws = RoomWorkspace(
-            room_frame=RoomFrame.create_rectangular(3000.0, 2500.0),
-            products=[prod],
-        )
-        vp.set_room_workspace(ws)
-        vp.set_room_selection("product", prod.uid)
-        vp.clearFocus()
+            prod = PlacedProduct(
+                name="Тумба 600",
+                bounding_frame=BoundingFrame(600.0, 720.0, 500.0, visible=False),
+                blocks_data=list(payload["blocks"]),
+            )
+            ws = RoomWorkspace(
+                room_frame=RoomFrame.create_rectangular(3000.0, 2500.0),
+                products=[prod],
+            )
+            vp.set_room_workspace(ws)
+            vp.set_room_selection("product", prod.uid)
+            vp.clearFocus()
 
-        # Вход в редактирование изделия помещения (раньше падал из-за неверной сигнатуры ProjectDataSnapshot)
-        win._enter_room_product_edit(prod.uid)
-        assert vp.workspace_mode == "product"
-        assert win._editing_room_context is not None
-        assert len(vp.blocks) == 1
-        assert len(vp.blocks[0].panels) == 1
-        assert vp.blocks[0].panels[0].name == "Дно"
+            # Вход в редактирование изделия помещения (раньше падал из-за неверной сигнатуры ProjectDataSnapshot)
+            win._enter_room_product_edit(prod.uid)
+            assert vp.workspace_mode == "product"
+            assert win._editing_room_context is not None
+            assert len(vp.blocks) == 1
+            assert len(vp.blocks[0].panels) == 1
+            assert vp.blocks[0].panels[0].name == "Дно"
 
-        # Выход обратно в помещение и проверка delete_selection по выделенному изделию
-        win._return_to_room_workspace()
-        assert vp.workspace_mode == "room"
-        assert vp.room_workspace is not None
-        assert len(vp.room_workspace.products) == 1
-        vp.set_room_selection("product", prod.uid)
-        assert win.delete_selection() is True
-        assert vp.room_workspace is not None
-        assert vp.room_workspace.products == []
-    finally:
-        win.is_modified = False
-        win.close()
+            # Выход обратно в помещение и проверка delete_selection по выделенному изделию
+            win._return_to_room_workspace()
+            assert vp.workspace_mode == "room"
+            assert vp.room_workspace is not None
+            assert len(vp.room_workspace.products) == 1
+            vp.set_room_selection("product", prod.uid)
+            assert win.delete_selection() is True
+            assert vp.room_workspace is not None
+            assert vp.room_workspace.products == []
+        finally:
+            win.is_modified = False
+            win.close()
 
 
 @pytest.mark.gui
-def test_duplicate_selected_panel_and_live_resize_release(qapp, monkeypatch) -> None:
+def test_duplicate_selected_panel_and_live_resize_release(qapp, monkeypatch, tmp_path: Path) -> None:
     """Ctrl+D не теряет отверстия, а live Push-Pull пересчитывает стыки при отпускании ЛКМ."""
     from PyQt6.QtCore import QEvent, QPointF, Qt
     from PyQt6.QtGui import QMouseEvent
+    from app.context import AppContext
     from ui.main_window import MainWindow
 
     monkeypatch.setattr(MainWindow, "_check_autosave_recovery", lambda self: False)
     monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True: None)
-    win = MainWindow()
-    try:
-        vp = win._ensure_workspace_viewport("Тест")
-        assert vp is not None
-        blk = Block("Корпус")
-        side = Panel("Стойка", 0.0, 0.0, 0.0, 16.0, 720.0, 400.0)
-        shelf = Panel("Полка", 16.0, 300.0, 0.0, 400.0, 16.0, 400.0)
-        blk.add_panel(side)
-        blk.add_panel(shelf)
-        blk.joints.append(
-            JointRecord(
-                panel_a_uid=shelf.uid,
-                panel_b_uid=side.uid,
-                preset_id="confirmat_2",
+    with AppContext.create_isolated(tmp_path / "catalog.db") as ctx:
+        win = MainWindow(context=ctx)
+        try:
+            vp = win._ensure_workspace_viewport("Тест")
+            assert vp is not None
+            blk = Block("Корпус")
+            side = Panel("Стойка", 0.0, 0.0, 0.0, 16.0, 720.0, 400.0)
+            shelf = Panel("Полка", 16.0, 300.0, 0.0, 400.0, 16.0, 400.0)
+            blk.add_panel(side)
+            blk.add_panel(shelf)
+            blk.joints.append(
+                JointRecord(
+                    panel_a_uid=shelf.uid,
+                    panel_b_uid=side.uid,
+                    preset_id="confirmat_2",
+                )
             )
-        )
-        vp.blocks[:] = [blk]
-        apply_joints_in_blocks(vp.blocks)
-        orig_holes_count = len(shelf.holes)
-        assert orig_holes_count > 0
+            vp.blocks[:] = [blk]
+            apply_joints_in_blocks(vp.blocks)
+            orig_holes_count = len(shelf.holes)
+            assert orig_holes_count > 0
 
-        # Дублирование полки (Ctrl+D) сохраняет отверстия
-        shelf.selected = True
-        win.duplicate_selected_panel()
-        dup = next(p for p in blk.panels if p is not shelf and p is not side)
-        assert len(dup.holes) == orig_holes_count
+            # Дублирование полки (Ctrl+D) сохраняет отверстия
+            shelf.selected = True
+            win.duplicate_selected_panel()
+            dup = next(p for p in blk.panels if p is not shelf and p is not side)
+            assert len(dup.holes) == orig_holes_count
 
-        # Live Push-Pull отрыв полки от стойки пересчитывает стык сразу при отпускании ЛКМ
-        assert len(side.holes) > 0
-        vp.resize_mode = True
-        vp.resize_panel = shelf
-        vp.resize_orig_box = (shelf.x, shelf.y, shelf.z, shelf.width, shelf.height, shelf.depth)
-        vp.press_pos = QPointF(10.0, 10.0)
-        shelf.x = 120.0  # отодвинули от стойки при перетаскивании
-        shelf.width = 296.0
-        rel_ev = QMouseEvent(
-            QEvent.Type.MouseButtonRelease,
-            QPointF(50.0, 10.0),
-            QPointF(50.0, 10.0),
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        vp.mouseReleaseEvent(rel_ev)
-        # Стык между shelf и side должен быть пересчитан (снят со стойки при потере касания)
-        assert len(side.holes) == 0
-    finally:
-        win.is_modified = False
-        win.close()
+            # Live Push-Pull отрыв полки от стойки пересчитывает стык сразу при отпускании ЛКМ
+            assert len(side.holes) > 0
+            vp.resize_mode = True
+            vp.resize_panel = shelf
+            vp.resize_orig_box = (shelf.x, shelf.y, shelf.z, shelf.width, shelf.height, shelf.depth)
+            vp.press_pos = QPointF(10.0, 10.0)
+            shelf.x = 120.0  # отодвинули от стойки при перетаскивании
+            shelf.width = 296.0
+            rel_ev = QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                QPointF(50.0, 10.0),
+                QPointF(50.0, 10.0),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            vp.mouseReleaseEvent(rel_ev)
+            # Стык между shelf и side должен быть пересчитан (снят со стойки при потере касания)
+            assert len(side.holes) == 0
+        finally:
+            win.is_modified = False
+            win.close()
 
 
 @pytest.mark.gui

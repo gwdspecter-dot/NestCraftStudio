@@ -41,11 +41,13 @@ class ViewportDragPasteMixin:
     """Интерактивное перетаскивание деталей, копирование/вставка и призрачный предпросмотр."""
 
     def _stop_machining_and_placement_modes(self) -> None:
-        """Отключает конфликтующие режимы обработок и постановки панелей."""
+        """Отключает конфликтующие режимы обработок, направляющих и постановки панелей."""
         if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
             self.stop_machining_mode(quiet=True)
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
+        if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
+            self.stop_guide_mode(quiet=True)
 
     def start_drag_mode(self, panel: Panel | None = None):
         """Активирует режим перемещения детали по клавише G:

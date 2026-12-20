@@ -76,6 +76,9 @@ class MainWindowProjectIOMixin:
         try:
             ws_mode = getattr(vp, "workspace_mode", "product")
             rw = getattr(vp, "room_workspace", None)
+            gm = getattr(vp, "guide_manager", None)
+            guides_snap = gm.all_guides() if gm is not None else []
+            guide_vis_snap = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
             snapshot = create_autosave_snapshot(
                 vp.blocks,
                 project_name=self.project_name or DEFAULT_PROJECT_NAME,
@@ -84,6 +87,8 @@ class MainWindowProjectIOMixin:
                 bounding_frame=getattr(vp, "bounding_frame", None),
                 workspace_mode=ws_mode,
                 room_workspace=rw,
+                guides=guides_snap,
+                guide_plane_visibility=guide_vis_snap,
             )
             self.bg_tasks.submit_autosave(snapshot, sync=not async_run)
         except Exception:
@@ -136,6 +141,11 @@ class MainWindowProjectIOMixin:
             vp.bounding_frame = res.bounding_frame.clone() if res.bounding_frame is not None else None
         order_num = str(res.order_number or meta.get("order_number") or "").strip()
         vp.order_number = order_num
+        if hasattr(vp, "guide_manager"):
+            vp.guide_manager.load_from_list(getattr(res, "guides", ()))
+            vp.guide_manager._plane_visibility = dict(
+                getattr(res, "guide_plane_visibility", {}) or {}
+            )
         vp.undo_stack.clear()
         self.project_path = orig_path if orig_path else None
         self._loaded_from_newer_version = None
@@ -219,6 +229,8 @@ class MainWindowProjectIOMixin:
         if vp:
             if hasattr(vp, "clear_room_workspace"):
                 vp.clear_room_workspace()
+            if hasattr(vp, "guide_manager"):
+                vp.guide_manager.clear_all()
             vp.bounding_frame = None
             vp.order_number = ""
             vp.undo_stack.clear()  # clear → _clean_top=None → is_clean True
@@ -246,6 +258,8 @@ class MainWindowProjectIOMixin:
             bounding_frame = result.bounding_frame
             workspace_mode = result.workspace_mode
             room_workspace = result.room_workspace
+            guides = result.guides
+            guide_vis = result.guide_plane_visibility
         else:
             name, blocks = result
             warnings = []
@@ -253,6 +267,8 @@ class MainWindowProjectIOMixin:
             bounding_frame = None
             workspace_mode = "product"
             room_workspace = None
+            guides = []
+            guide_vis = {}
         vp = self._ensure_workspace_viewport(name or p_obj.name)
         if not vp:
             return False
@@ -272,6 +288,9 @@ class MainWindowProjectIOMixin:
             vp.blocks[:] = list(blocks)
             vp.bounding_frame = bounding_frame.clone() if bounding_frame is not None else None
         vp.order_number = str(order_number or "").strip()
+        if hasattr(vp, "guide_manager"):
+            vp.guide_manager.load_from_list(guides)
+            vp.guide_manager._plane_visibility = dict(guide_vis or {})
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
         self.project_path = str(p_obj.resolve())
@@ -434,12 +453,17 @@ class MainWindowProjectIOMixin:
             blocks_to_save = vp.blocks
             bf_to_save = getattr(vp, "bounding_frame", None)
             order_to_save = self.order_number
+            gm = getattr(vp, "guide_manager", None)
+            guides_to_save = gm.all_guides() if gm is not None else []
+            guide_vis_to_save = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
             if self._editing_room_context is not None:
                 # Сохраняем весь проект помещения с актуальными правками текущего изделия и прямой конструкции
                 rw = self._build_synced_room_workspace_from_product_editor(vp)
                 ws_mode = "room"
                 blocks_to_save = list(self._editing_room_context.get("room_blocks") or [])
                 bf_to_save = None
+                guides_to_save = []
+                guide_vis_to_save = {}
                 saved_name = self._editing_room_context.get("room_project_name") or saved_name
                 order_to_save = self._editing_room_context.get("room_order_number") or ""
             save_project(
@@ -450,6 +474,8 @@ class MainWindowProjectIOMixin:
                 bounding_frame=bf_to_save,
                 workspace_mode=ws_mode,
                 room_workspace=rw,
+                guides=guides_to_save,
+                guide_plane_visibility=guide_vis_to_save,
             )
         except Exception as e:
             _log.exception("save_project failed path=%s", path)

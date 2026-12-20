@@ -28,6 +28,7 @@ from domain.panel_placement import (
 from domain.panel_placement_input import PlacementInputSpec
 from infra.logging_setup import get_logger
 from ui.theme import current_theme
+from ui.viewport_core.guide_draw import draw_snap_marker_2d
 
 _log = get_logger("viewport")
 
@@ -43,6 +44,38 @@ _GHOST_XRAY_ALPHA: float = 0.26
 _CALLOUT_LINE_COLOR: tuple[float, float, float] = (0.96, 0.58, 0.14)
 _CALLOUT_MID_COLOR: tuple[float, float, float] = (0.18, 0.78, 0.44)
 _CALLOUT_TICK_HALF_MM: float = 12.0
+
+
+def _approx_panel_hit_normal(hit_pt: np.ndarray, panel) -> tuple[float, float, float]:
+    """Возвращает приближённую внешнюю нормаль грани панели в точке попадания луча."""
+    if hasattr(panel, "has_rotation") and panel.has_rotation() and hasattr(panel, "world_aabb"):
+        mn, mx = panel.world_aabb()
+        bmin = (float(mn[0]), float(mn[1]), float(mn[2]))
+        bmax = (float(mx[0]), float(mx[1]), float(mx[2]))
+    else:
+        bmin = (float(panel.x), float(panel.y), float(panel.z))
+        bmax = (
+            float(panel.x + panel.width),
+            float(panel.y + panel.height),
+            float(panel.z + panel.depth),
+        )
+
+    best_dist = float("inf")
+    best_normal = (0.0, 0.0, 1.0)
+    for ax in range(3):
+        d_min = abs(float(hit_pt[ax]) - bmin[ax])
+        if d_min < best_dist:
+            best_dist = d_min
+            n = [0.0, 0.0, 0.0]
+            n[ax] = -1.0
+            best_normal = (n[0], n[1], n[2])
+        d_max = abs(float(hit_pt[ax]) - bmax[ax])
+        if d_max < best_dist:
+            best_dist = d_max
+            n = [0.0, 0.0, 0.0]
+            n[ax] = 1.0
+            best_normal = (n[0], n[1], n[2])
+    return best_normal
 
 
 def _callout_tick_axis(callout: ClearanceCallout) -> int:
@@ -210,9 +243,13 @@ def draw_panel_place_overlay(vp, painter: QPainter) -> None:
             painter.setBrush(QColor(c.bg))
             painter.drawEllipse(QPoint(px, py), 2, 2)
 
-    # Маркер текущей точки под курсором (единый стиль с drag_paste)
+    # Маркер текущей точки под курсором (единый стиль с drag_paste + маркер SnapEngine)
     cur_scr: tuple[int, int] | None = None
-    if vp.panel_place_cursor is not None:
+    snap_res = getattr(vp, "panel_place_snap_result", None)
+    if snap_res is not None:
+        draw_snap_marker_2d(painter, snap_res)
+        cur_scr = (int(round(snap_res.screen_pos[0])), int(round(snap_res.screen_pos[1])))
+    elif vp.panel_place_cursor is not None:
         cur_scr = _project_pt(vp.panel_place_cursor)
         if cur_scr is not None:
             cx, cy = cur_scr

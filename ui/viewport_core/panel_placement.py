@@ -6,6 +6,7 @@ import numpy as np
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPainter
 from cad import math3d
+from cad.guide_math import snap_round_vec3
 from domain.panel_niche import (
     DEFAULT_MIDPOINT_SNAP_MM,
     NichePlacementResult,
@@ -34,6 +35,7 @@ from domain.panel_placement_input import (
 )
 from infra.logging_setup import get_logger
 from ui.viewport_core.panel_placement_draw import (
+    _approx_panel_hit_normal,
     draw_panel_place_overlay,
     draw_panel_place_preview,
     format_panel_place_status,
@@ -46,38 +48,6 @@ _DIRECT_INPUT_CHARS: frozenset[str] = frozenset("0123456789.,-+*/;()xXхХ×")
 _MAX_DIRECT_INPUT_LEN: int = 32
 
 
-def _approx_panel_hit_normal(hit_pt: np.ndarray, panel) -> tuple[float, float, float]:
-    """Возвращает приближённую внешнюю нормаль грани панели в точке попадания луча."""
-    if hasattr(panel, "has_rotation") and panel.has_rotation() and hasattr(panel, "world_aabb"):
-        mn, mx = panel.world_aabb()
-        bmin = (float(mn[0]), float(mn[1]), float(mn[2]))
-        bmax = (float(mx[0]), float(mx[1]), float(mx[2]))
-    else:
-        bmin = (float(panel.x), float(panel.y), float(panel.z))
-        bmax = (
-            float(panel.x + panel.width),
-            float(panel.y + panel.height),
-            float(panel.z + panel.depth),
-        )
-
-    best_dist = float("inf")
-    best_normal = (0.0, 0.0, 1.0)
-    for ax in range(3):
-        d_min = abs(float(hit_pt[ax]) - bmin[ax])
-        if d_min < best_dist:
-            best_dist = d_min
-            n = [0.0, 0.0, 0.0]
-            n[ax] = -1.0
-            best_normal = (n[0], n[1], n[2])
-        d_max = abs(float(hit_pt[ax]) - bmax[ax])
-        if d_max < best_dist:
-            best_dist = d_max
-            n = [0.0, 0.0, 0.0]
-            n[ax] = 1.0
-            best_normal = (n[0], n[1], n[2])
-    return best_normal
-
-
 class ViewportPanelPlacementMixin:
     """Интерактивная постановка панелей во вьюпорте: 2 точки, «В проём», «Штамп» и ввод с клавиатуры."""
 
@@ -87,6 +57,8 @@ class ViewportPanelPlacementMixin:
         self.stop_fastener_mode()
         if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
             self.stop_machining_mode(quiet=True)
+        if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
+            self.stop_guide_mode(quiet=True)
         if getattr(self, "drag_mode", False):
             self.cancel_drag_mode(quiet=True)
         if getattr(self, "paste_mode", False) or getattr(self, "clipboard_await_anchor", False):
@@ -105,6 +77,7 @@ class ViewportPanelPlacementMixin:
         self.panel_place_input_spec = None
         self.panel_place_dim_step = 0
         self.panel_place_locked_dim1 = None
+        self.panel_place_snap_result = None
         self.setMouseTracking(True)
         try:
             self.setCursor(Qt.CursorShape.CrossCursor)
@@ -166,6 +139,7 @@ class ViewportPanelPlacementMixin:
         self.panel_place_input_spec = None
         self.panel_place_dim_step = 0
         self.panel_place_locked_dim1 = None
+        self.panel_place_snap_result = None
         if was_active:
             try:
                 self.unsetCursor()
@@ -598,15 +572,41 @@ class ViewportPanelPlacementMixin:
         self._sync_viewport_matrices()
         is_ortho = bool(getattr(self, "is_ortho", False))
         n_ax = self._view_plane_normal_axis() if is_ortho else None
+        self.panel_place_snap_result = None
+
+        ref_p1 = (
+            (float(self.panel_place_p1[0]), float(self.panel_place_p1[1]), float(self.panel_place_p1[2]))
+            if stage == 2 and self.panel_place_p1 is not None
+            else None
+        )
+        snap_res = (
+            self._resolve_guide_snap_for_point(mx, my, ref_point=ref_p1)
+            if hasattr(self, "_resolve_guide_snap_for_point")
+            else None
+        )
+        if snap_res is not None and snap_res.snap_type.name == "INTERSECTION":
+            out_pt = np.asarray(snap_res.world_pos, dtype=float).copy()
+            if ref_p1 is not None and is_ortho and n_ax in (0, 1, 2):
+                out_pt[int(n_ax)] = float(ref_p1[int(n_ax)])
+            self.panel_place_snap_result = snap_res
+            return out_pt, f"Привязка: {snap_res.label}"
 
         mag_pt, mag_desc = self._find_magnetic_snap_point(
             mx, my, exclude_panel=None, base_radius=_RAY_SNAP_MAX_DIST_PX
         )
         if mag_pt is not None:
-            out_pt = np.asarray(mag_pt, dtype=float).copy()
-            if stage == 2 and self.panel_place_p1 is not None and is_ortho and n_ax in (0, 1, 2):
-                out_pt[int(n_ax)] = float(self.panel_place_p1[int(n_ax)])
+            sx_r, sy_r, sz_r = snap_round_vec3((float(mag_pt[0]), float(mag_pt[1]), float(mag_pt[2])))
+            out_pt = np.array([sx_r, sy_r, sz_r], dtype=float)
+            if ref_p1 is not None and is_ortho and n_ax in (0, 1, 2):
+                out_pt[int(n_ax)] = float(ref_p1[int(n_ax)])
             return out_pt, mag_desc
+
+        if snap_res is not None and snap_res.snap_type.name in ("GUIDE_EDGE", "PERPENDICULAR", "VERTEX", "MIDPOINT"):
+            out_pt = np.asarray(snap_res.world_pos, dtype=float).copy()
+            if ref_p1 is not None and is_ortho and n_ax in (0, 1, 2):
+                out_pt[int(n_ax)] = float(ref_p1[int(n_ax)])
+            self.panel_place_snap_result = snap_res
+            return out_pt, f"Привязка: {snap_res.label}"
 
         origin, ray_dir = self._mouse_ray(mx, my)
 
