@@ -50,6 +50,43 @@ MAX_MODULE_LINES = 900
 # Храповик размера крупных легаси-модулей: после Этапа 5 все модули всех 6 слоёв <= 900 строк.
 LEGACY_LINE_LIMIT_BASELINE: dict[str, int] = {}
 
+# Храповик ленивых внутренних импортов (AGENTS.md §1.3): число можно только уменьшать.
+LEGACY_LAZY_IMPORT_BASELINE: dict[str, int] = {
+    "app/background_tasks.py": 2,
+    "app/clipboard.py": 4,
+    "app/scene_controller.py": 2,
+    "app/undo.py": 10,
+    "app/undo_joint_cmds.py": 12,
+    "app/undo_panel_cmds.py": 15,
+    "domain/drivers.py": 1,
+    "domain/issues.py": 3,
+    "domain/joint.py": 2,
+    "domain/joint_records.py": 4,
+    "domain/joint_schemes.py": 1,
+    "domain/joint_schemes_eval.py": 1,
+    "infra/project_migrations.py": 3,
+    "ui/catalog_browser.py": 1,
+    "ui/catalog_browser_actions.py": 5,
+    "ui/dialogs.py": 5,
+    "ui/icon_utils.py": 1,
+    "ui/main_window_core/menus_toolbars.py": 2,
+    "ui/main_window_core/modeling_tasks.py": 5,
+    "ui/main_window_core/project_io_actions.py": 1,
+    "ui/main_window_core/selection_props.py": 4,
+    "ui/main_window_core/tools_catalog.py": 5,
+    "ui/material_dialog.py": 2,
+    "ui/panels/assoc_panel.py": 4,
+    "ui/panels/joints_panel.py": 6,
+    "ui/panels/properties_joint_views.py": 3,
+    "ui/panels/properties_panel.py": 5,
+    "ui/viewcube.py": 1,
+    "ui/viewport_core/keyboard_events.py": 1,
+    "ui/viewport_core/mouse_press_move.py": 4,
+}
+
+# Циклы импортов (включая ленивые) полностью устранены во всех слоях (строгий DAG).
+KNOWN_LAZY_IMPORT_CYCLES: tuple[frozenset[str], ...] = ()
+
 
 def _iter_layer_files() -> list[tuple[str, Path]]:
     """Возвращает пары (слой, путь) для всех Python-файлов шести корневых слоёв."""
@@ -70,13 +107,27 @@ def _module_name(py_file: Path) -> str:
     return ".".join(parts)
 
 
-def _extract_imports(tree: ast.Module) -> list[tuple[int, str, bool]]:
+def _extract_imports(tree: ast.Module, *, skip_type_checking: bool = False) -> list[tuple[int, str, bool]]:
     """Извлекает все импорты модуля: (номер_строки, имя_модуля, is_top_level)."""
     found: list[tuple[int, str, bool]] = []
 
     class _Visitor(ast.NodeVisitor):
         def __init__(self) -> None:
             self._func_depth = 0
+            self._tc_depth = 0
+
+        def visit_If(self, node: ast.If) -> None:
+            is_tc = (
+                isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING"
+            ) or (
+                isinstance(node.test, ast.Attribute) and node.test.attr == "TYPE_CHECKING"
+            )
+            if skip_type_checking and is_tc:
+                self._tc_depth += 1
+                self.generic_visit(node)
+                self._tc_depth -= 1
+            else:
+                self.generic_visit(node)
 
         def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
             self._func_depth += 1
@@ -89,10 +140,14 @@ def _extract_imports(tree: ast.Module) -> list[tuple[int, str, bool]]:
             self._func_depth -= 1
 
         def visit_Import(self, node: ast.Import) -> None:
+            if self._tc_depth > 0:
+                return
             for alias in node.names:
                 found.append((node.lineno, alias.name, self._func_depth == 0))
 
         def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+            if self._tc_depth > 0:
+                return
             if node.level == 0 and node.module:
                 found.append((node.lineno, node.module, self._func_depth == 0))
 
@@ -294,3 +349,103 @@ def test_agents_md_documents_six_layer_architecture() -> None:
 
     for token in ("models/", "cad/", "domain/", "infra/", "app/", "ui/", "900", "test_architecture.py"):
         assert token in text, f"В AGENTS.md отсутствует обязательное правило/упоминание '{token}'"
+
+
+def test_lazy_internal_imports_ratchet() -> None:
+    """Количество ленивых внутренних импортов не растёт сверх зафиксированного baseline."""
+    actual_counts: Counter[str] = Counter()
+    seen_files: set[str] = set()
+
+    for _layer, py_file in _iter_layer_files():
+        rel = py_file.relative_to(ROOT_DIR).as_posix()
+        seen_files.add(rel)
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+        for _lineno, target_mod, is_top_level in _extract_imports(tree, skip_type_checking=True):
+            if is_top_level:
+                continue
+            if target_mod.split(".")[0] in KNOWN_LAYERS:
+                actual_counts[rel] += 1
+
+    errors: list[str] = []
+    for rel, cnt in sorted(actual_counts.items()):
+        limit = LEGACY_LAZY_IMPORT_BASELINE.get(rel, 0)
+        if cnt > limit:
+            errors.append(
+                f"{rel}: ленивых внутренних импортов {cnt} > допустимых {limit} "
+                "(используйте верхнеуровневый импорт или инверсию зависимостей)"
+            )
+
+    for rel, limit in sorted(LEGACY_LAZY_IMPORT_BASELINE.items()):
+        if rel not in seen_files:
+            errors.append(f"Устаревшая запись в LEGACY_LAZY_IMPORT_BASELINE: '{rel}' не найден")
+        elif actual_counts.get(rel, 0) == 0:
+            errors.append(
+                f"В '{rel}' больше нет ленивых внутренних импортов — удалите запись из LEGACY_LAZY_IMPORT_BASELINE"
+            )
+        elif limit <= 0:
+            errors.append(f"Некорректный baseline {limit} для '{rel}'")
+
+    assert not errors, "Нарушен храповик ленивых внутренних импортов:\n  " + "\n  ".join(errors)
+
+
+def test_no_new_import_cycles_including_lazy() -> None:
+    """Полный граф импортов (top-level + lazy) не содержит новых циклов сверх KNOWN_LAZY_IMPORT_CYCLES."""
+    edges: dict[str, set[str]] = defaultdict(set)
+    all_mods: set[str] = set()
+
+    for _layer, py_file in _iter_layer_files():
+        mod = _module_name(py_file)
+        all_mods.add(mod)
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for _lineno, target_mod, _is_top_level in _extract_imports(tree, skip_type_checking=True):
+            if target_mod.split(".")[0] in KNOWN_LAYERS:
+                edges[mod].add(target_mod)
+
+    # Алгоритм Тарьяна для компонент сильной связности
+    idx_counter = 0
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    sccs: list[frozenset[str]] = []
+
+    def _strongconnect(node: str) -> None:
+        nonlocal idx_counter
+        indices[node] = lowlink[node] = idx_counter
+        idx_counter += 1
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(edges.get(node, ())):
+            if nxt not in all_mods:
+                continue
+            if nxt not in indices:
+                _strongconnect(nxt)
+                lowlink[node] = min(lowlink[node], lowlink[nxt])
+            elif nxt in on_stack:
+                lowlink[node] = min(lowlink[node], indices[nxt])
+        if lowlink[node] == indices[node]:
+            comp: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == node:
+                    break
+            if len(comp) > 1 or node in edges.get(node, ()):
+                sccs.append(frozenset(comp))
+
+    for mod in sorted(all_mods):
+        if mod not in indices:
+            _strongconnect(mod)
+
+    known_set = set(KNOWN_LAZY_IMPORT_CYCLES)
+    actual_set = set(sccs)
+    unexpected = [sorted(c) for c in actual_set - known_set]
+    resolved = [sorted(c) for c in known_set - actual_set]
+
+    errors: list[str] = []
+    if unexpected:
+        errors.append(f"Новые циклы импортов (включая ленивые): {unexpected}")
+    if resolved:
+        errors.append(f"Устранённые циклы остались в KNOWN_LAZY_IMPORT_CYCLES: {resolved}")
+    assert not errors, "\n".join(errors)

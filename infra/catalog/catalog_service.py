@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from domain.ports import register_catalog_provider
 from infra.catalog.db import connect, get_default_db_path
-from infra.catalog.models import Material, EdgeBand, Fastener, FastenerType, MaterialCategory, Supplier
+from infra.catalog.models import CatalogGroup, Material, EdgeBand, Fastener, FastenerType, MaterialCategory, Supplier
 from infra.catalog.material_repo import MaterialRepository
 from infra.catalog.fastener_repo import FastenerRepository
 from infra.catalog.seed import seed_if_empty
@@ -436,7 +436,6 @@ class CatalogService:
         """Создать стандартные группы при необходимости и привязать позиции без group_id."""
         if self._materials is None:
             return
-        from infra.catalog.models import CatalogGroup
         try:
             existing = {g.id for g in self._materials.list_groups()}
         except Exception:

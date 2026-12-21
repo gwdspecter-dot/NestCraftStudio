@@ -2,7 +2,7 @@
 
 **NestCraft Studio** — параметрическая САПР-система (CAD) для 3D-проектирования корпусной мебели на **Python 3.11+**, **PyQt6**, **build123d** (OpenCASCADE B-Rep) и **PyOpenGL 3.3 Core**.
 
-Текущая версия приложения: **`0.0.26`** · Версия формата проекта `.ncs` (совместим с `.b3d`): **`0.0.16`** (`infra/version.py`).
+Текущая версия приложения: **`0.0.27`** · Версия формата проекта `.ncs` (совместим с `.b3d`): **`0.0.16`** (`infra/version.py`).
 
 ---
 
@@ -326,17 +326,17 @@ mypy models cad domain infra app
 
 ## Формат файла проекта (`.ncs`, совместим с `.b3d`)
 
-Файлы `.ncs` (и ранее сохранённые `.b3d`) хранятся в кодировке UTF-8 в виде JSON (текущая версия формата **`0.0.13`**). Внутри сохраняются:
-- метаданные (`"format": "NestCraft"`, `"version": "0.0.13"`, `"name"`, `"order_number"`, `"bounding_frame"`, `"workspace_mode"`, `"room_workspace"`);
+Файлы `.ncs` (и ранее сохранённые `.b3d`) хранятся в кодировке UTF-8 в виде JSON (текущая версия формата **`0.0.16`**). Внутри сохраняются:
+- метаданные (`"format": "NestCraft"`, `"version": "0.0.16"`, `"name"`, `"order_number"`, `"bounding_frame"`, `"workspace_mode"`, `"room_workspace"`, `"guides"`, `"guide_plane_visibility"`);
 - список блоков (`"type": "block" | "cabinet"`, `uid`, `is_assembly`, `is_root`, параметры корпуса `params`, записи стыков `joints`, ассоциативные связи `assoc_refs`);
-- детали (`panels`) с стабильными `uid`, положением и поворотом (`x/y/z`, `rx/ry/rz`), габаритами и осью толщины (`thickness_axis`), ссылками на материал и кромки (`material_id`, `edges`, `missing_material_id`, `missing_edges`), пазами (`grooves`), отверстиями (`holes`, 6 базовых полей и опциональный 7-й тег `joint_uid` или `a:<uid>`), картами (`joint_hole_map`, `assoc_hole_map`) и формулами (`drivers`).
+- детали (`panels`) с стабильными `uid`, положением и поворотом (`x/y/z`, `rx/ry/rz`), габаритами и осью толщины (`thickness_axis`), ссылками на материал и кромки (`material_id`, `edges`, `missing_material_id`, `missing_edges`), направлением текстуры (`texture_direction`), пазами (`grooves`), параметрическими обработками (`modifiers`), отверстиями (`holes`, 6 базовых полей и опциональный 7-й тег `joint_uid` или `a:<uid>`), картами (`joint_hole_map`, `assoc_hole_map`) и формулами (`drivers`).
 
-Сокращённый пример структуры `.ncs` v`0.0.13`:
+Сокращённый пример структуры `.ncs` v`0.0.16`:
 
 ```json
 {
   "format": "NestCraft",
-  "version": "0.0.13",
+  "version": "0.0.16",
   "name": "Тумба",
   "order_number": "ЗАК-001",
   "bounding_frame": {
@@ -380,7 +380,9 @@ mypy models cad domain infra app
           "color": [0.88, 0.85, 0.8],
           "edges": { "top": "", "bottom": "", "left": "", "right": "" },
           "missing_edges": {},
+          "texture_direction": "auto",
           "grooves": [],
+          "modifiers": [],
           "holes": [],
           "drivers": {}
         }

@@ -6,6 +6,7 @@ import logging
 from typing import Any
 import numpy as np
 
+from domain.issue_utils import check_fastener_thickness_issue, record_panel_issue
 from domain.joint_geom import (
     Joint,
     _hole_local_to_world_cylinder,
@@ -97,7 +98,6 @@ def _hole_dims_for_fastener(
                 getattr(fastener, "id", "?"), thickness, tmax,
             )
         try:
-            from domain.issues import check_fastener_thickness_issue, record_panel_issue
             iss = check_fastener_thickness_issue(panel, fastener)
             if iss is not None:
                 record_panel_issue(panel, iss)

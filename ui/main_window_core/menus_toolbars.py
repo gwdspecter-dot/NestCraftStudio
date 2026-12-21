@@ -791,11 +791,12 @@ class MainWindowMenusToolbarsMixin:
             icon_lbl.setFixedSize(96, 96)
             row.addWidget(icon_lbl)
 
+        c = current_theme()
         text = QLabel(
             "<h2 style='margin:0'>NestCraft Studio</h2>"
-            "<p style='margin:4px 0 0 0;color:#666'>Проектирование корпусной мебели</p>"
+            f"<p style='margin:4px 0 0 0;color:{c.text_dim}'>Проектирование корпусной мебели</p>"
             f"<p style='margin:12px 0 0 0'>Версия <b>{APP_VERSION}</b></p>"
-            "<p style='color:#888;font-size:11px'>B-Rep · OpenGL · каталог · кромка · крепёж</p>"
+            f"<p style='color:{c.text_dim};font-size:11px'>B-Rep · OpenGL · каталог · кромка · крепёж</p>"
         )
         text.setTextFormat(Qt.TextFormat.RichText)
         text.setWordWrap(True)

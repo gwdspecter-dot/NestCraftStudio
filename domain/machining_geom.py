@@ -285,13 +285,13 @@ def parse_machining_direct_input(text: str, panel_thickness: float = 16.0) -> tu
                     b = float(eval_math_expression(parts[1], variables=env))
                     if math.isfinite(a) and math.isfinite(b):
                         return (a, b)
-                except Exception:  # noqa: BLE001 — некорректный ввод пользователя
+                except (ValueError, TypeError, ArithmeticError):
                     return None
     try:
         val = float(eval_math_expression(raw, variables=env))
         if math.isfinite(val):
             return (val, None)
-    except Exception:  # noqa: BLE001 — некорректный ввод пользователя
+    except (ValueError, TypeError, ArithmeticError):
         return None
     return None
 

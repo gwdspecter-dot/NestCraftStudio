@@ -24,7 +24,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtGui import QColor
+from infra.logging_setup import get_logger
 from ui.texture_picker import TexturePickerWidget
+from ui.theme import current_theme
+
+_log = get_logger("ui.material_dialog")
 
 
 # Тип материала → категория в БД
@@ -192,8 +196,9 @@ class MaterialEditDialog(QDialog):
 
         layout.addLayout(form)
 
+        c = current_theme()
         hint = QLabel("* — обязательные поля. Материал сохранится в локальный каталог.")
-        hint.setStyleSheet("color: #666; font-size: 11px;")
+        hint.setStyleSheet(f"color: {c.text_dim}; font-size: 11px;")
         layout.addWidget(hint)
 
         buttons = QDialogButtonBox(
@@ -211,8 +216,9 @@ class MaterialEditDialog(QDialog):
     def _apply_color_btn(self) -> None:
         r, g, b = self._color_rgb
         qc = QColor(int(r * 255), int(g * 255), int(b * 255))
+        c = current_theme()
         self.color_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {qc.name()}; border: 1px solid #888; }}"
+            f"QPushButton {{ background-color: {qc.name()}; border: 1px solid {c.input_border}; }}"
         )
 
     def _pick_color(self) -> None:
@@ -259,6 +265,7 @@ class MaterialEditDialog(QDialog):
                 if cat.get_material(mid) is not None:
                     mid = f"{base}_{uuid.uuid4().hex[:6]}"
             except Exception:
+                _log.debug("Не удалось проверить уникальность id материала %s", mid, exc_info=True)
                 mid = f"{base}_{uuid.uuid4().hex[:6]}"
             is_builtin = False
             created_at = ts

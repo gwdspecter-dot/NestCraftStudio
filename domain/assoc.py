@@ -32,6 +32,13 @@ from domain.assoc_geom import (
     panel_face_frame,
     tag_assoc_hole,
 )
+from domain.hole_utils import (
+    extract_manual_holes,
+    hole_geometry,
+    hole_joint_uid,
+    holes_equal,
+)
+from domain.ports import register_assoc_reapply_hook
 from models.hooks import register_assoc_hooks
 
 _log = logging.getLogger("nestcraft.assoc")
@@ -602,13 +609,6 @@ def apply_assoc_refs_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list
     if not scene_blocks:
         return []
 
-    from domain.joint import (
-        extract_manual_holes,
-        hole_geometry,
-        hole_joint_uid,
-        holes_equal,
-    )
-
     panels: list = []
     seen_panel_ids: set[int] = set()
     all_refs: list[AssocRef] = []
@@ -697,3 +697,4 @@ def apply_assoc_refs(block, *, rebuild_geometry: bool = True, all_blocks=None) -
 
 
 register_assoc_hooks(coerce_record=lambda r: r if isinstance(r, AssocRef) else AssocRef.from_dict(r), apply_assoc_refs=apply_assoc_refs)
+register_assoc_reapply_hook(apply_assoc_refs_in_blocks)

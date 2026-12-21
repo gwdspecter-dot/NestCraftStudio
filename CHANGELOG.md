@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- В импорте XML БАЗИС-Мебельщика (`infra/catalog/bazis_xml_import.py`) очищаются буквы дисков Windows и двоеточия в путях текстур и добавлена проверка вложенности `is_relative_to`, чтобы файлы не копировались за пределы папки `Текстуры`.
+
+## [0.0.27] - 2026-12-21
+
 ### Added
 - **Импорт базы материалов и текстур из XML БАЗИС-Мебельщика + 3D-текстурирование панелей** (`models/panel_core.py`, `infra/catalog/bazis_xml_import.py`, `infra/catalog/catalog_service.py`, `infra/project_migrations.py`, `infra/version.py`, `app/undo_panel_cmds.py`, `ui/bazis_import_dialog.py`, `ui/texture_picker.py`, `ui/catalog_browser.py`, `ui/catalog_browser_actions.py`, `ui/material_dialog.py`, `ui/edge_dialog.py`, `ui/panels/properties_panel.py`, `ui/viewport_core/gl_textures.py`, `ui/viewport_core/shaders.py`, `ui/viewport_core/gl_resources.py`, `ui/viewport_core/mouse_release_pick.py`, `ui/viewport.py`, `ui/main_window_core/menus_toolbars.py`, `ui/main_window_core/room_view_controls.py`, `ui/main_window_core/selection_props.py`, `tests/test_bazis_xml_and_textures.py`):
   - добавлен парсер и импортёр XML БАЗИС-Мебельщика (в справочнике кнопка **«Импорт XML (Базис)…»**): корректное разделение материалов и кромок с приоритетом `Type_Group_Material` и префикса группы (столешницы в `м.п.` определяются как листовые материалы), размещение импортированных групп в корневом разделе **«Импорт»**, дедупликация по `(артикул, название, толщина [, ширина])`, перенос текстур в `Текстуры/` без учёта регистра;

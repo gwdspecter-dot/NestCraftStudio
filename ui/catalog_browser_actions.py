@@ -365,6 +365,7 @@ class CatalogBrowserActionsMixin:
                 self._catalog.ensure_default_groups()
             groups = self._catalog.list_groups()
         except Exception as e:
+            _log.warning("Не удалось загрузить группы каталога: %s", e, exc_info=True)
             err_item = QTreeWidgetItem([f"Ошибка: {e}"])
             err_ico = render_svg_icon("status_warning.svg", c.warning, 16)
             if err_ico is not None:

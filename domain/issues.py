@@ -6,6 +6,14 @@ import logging
 import math
 from typing import Callable
 
+from domain.assoc import AssocRef, evaluate_assoc_ref
+from domain.issue_utils import (
+    _panel_thickness_axis_name,
+    _panel_thickness_mm,
+    check_fastener_thickness_issue as check_fastener_thickness_issue,
+    record_panel_issue as record_panel_issue,
+)
+from domain.joint import check_hinge_assoc_drift, find_joint_for_record, is_hinge_joint_record
 from domain.machining_geom import check_hole_against_modifier, validate_panel_modifiers_geometry
 from domain.ports import get_catalog
 from models.issue import Issue
@@ -21,31 +29,6 @@ DEFAULT_MAX_SHEET_LENGTH = 2800.0
 DEFAULT_MAX_SHEET_WIDTH = 2070.0
 
 
-def _panel_thickness_mm(panel) -> float:
-    if hasattr(panel, "get_thickness") and callable(panel.get_thickness):
-        return float(panel.get_thickness())
-    if getattr(panel, "thickness_axis", None) is not None:
-        dims = (float(panel.width), float(panel.height), float(panel.depth))
-        ta = panel.thickness_axis
-        if isinstance(ta, str) and ta.upper() in ("X", "Y", "Z"):
-            return dims[("X", "Y", "Z").index(ta.upper())]
-        return dims[int(ta) % 3]
-    return float(min(panel.width, panel.height, panel.depth))
-
-
-def _panel_thickness_axis_name(panel) -> str:
-    dims = {"X": float(panel.width), "Y": float(panel.height), "Z": float(panel.depth)}
-    ta = getattr(panel, "thickness_axis", None)
-    if ta is not None:
-        if isinstance(ta, str) and ta.upper() in ("X", "Y", "Z"):
-            return ta.upper()
-        try:
-            return ("X", "Y", "Z")[int(ta) % 3]
-        except (TypeError, ValueError):
-            _log.debug("Invalid thickness_axis=%r on panel, falling back to min dim", ta)
-    return min(dims, key=lambda k: dims[k])
-
-
 def _active_catalog():
     """Возвращает активный экземпляр каталога, если он уже инициализирован."""
     try:
@@ -53,56 +36,6 @@ def _active_catalog():
     except Exception:  # noqa: BLE001 — граница провайдера каталога
         _log.exception("Failed to acquire active CatalogService in issues check")
         return None
-
-
-def check_fastener_thickness_issue(panel, fastener) -> Issue | None:
-    """Проверяет совместимость толщины панели с min/max_panel_thickness крепежа (п. 1.8)."""
-    if fastener is None or panel is None:
-        return None
-    thickness = _panel_thickness_mm(panel)
-    tmin = float(getattr(fastener, "min_panel_thickness", 0) or 0)
-    tmax = float(getattr(fastener, "max_panel_thickness", 0) or 0)
-    pname = str(getattr(panel, "name", "") or "Панель")
-    puid = str(getattr(panel, "uid", "") or "")
-    fname = str(
-        getattr(fastener, "display_name", "")
-        or getattr(fastener, "name", "")
-        or getattr(fastener, "id", "крепёж")
-    )
-
-    if tmin > 0 and thickness + 1e-6 < tmin:
-        return Issue(
-            severity="warning",
-            panel_uid=puid,
-            code="fastener_thickness_min",
-            message=(
-                f"Несовместимая толщина: деталь «{pname}» ({thickness:g} мм) "
-                f"тоньше допустимого минимума {tmin:g} мм для крепежа «{fname}»"
-            ),
-        )
-    if tmax > 0 and thickness - 1e-6 > tmax:
-        return Issue(
-            severity="warning",
-            panel_uid=puid,
-            code="fastener_thickness_max",
-            message=(
-                f"Несовместимая толщина: деталь «{pname}» ({thickness:g} мм) "
-                f"толще допустимого максимума {tmax:g} мм для крепежа «{fname}»"
-            ),
-        )
-    return None
-
-
-def record_panel_issue(panel, issue: Issue) -> None:
-    """Сохраняет замечание на объекте панели без дубликатов (сбрасывается при очистке отверстий)."""
-    if panel is None or issue is None:
-        return
-    existing: list[Issue] = list(getattr(panel, "fastener_issues", []) or [])
-    for it in existing:
-        if it.code == issue.code and it.message == issue.message:
-            return
-    existing.append(issue)
-    panel.fastener_issues = existing
 
 
 def _iter_panels(blocks):
@@ -552,8 +485,6 @@ def _is_intentional_joint_hole_pair(h1: tuple, h2: tuple, *, align_tol_mm: float
 
 def check_holes_intersection_in_blocks(blocks) -> list[Issue]:
     """Проверяет пересечение отверстий между собой внутри одной детали (п. 2.2, 3.8)."""
-    from domain.joint import is_hinge_joint_record
-
     hinge_uids: set[str] = set()
     for blk in blocks or []:
         if blk is None:
@@ -689,8 +620,6 @@ def check_broken_joints_in_blocks(blocks) -> list[Issue]:
 
     Панели ищутся по всей сцене (включая межблочные стыки и корневой контейнер).
     """
-    from domain.joint import check_hinge_assoc_drift, find_joint_for_record, is_hinge_joint_record
-
     scene_blocks = [b for b in (blocks or []) if b is not None]
     by_uid = {
         str(getattr(p, "uid", "") or ""): p
@@ -761,8 +690,6 @@ def check_broken_joints_in_blocks(blocks) -> list[Issue]:
 
 def check_broken_assocs_in_blocks(blocks) -> list[Issue]:
     """Ассоциативные ссылки с ошибками, дрейфом грани или выходом за габариты (face-attachments.md)."""
-    from domain.assoc import AssocRef, evaluate_assoc_ref
-
     scene_blocks = [b for b in (blocks or []) if b is not None]
     issues: list[Issue] = []
     for b in scene_blocks:
@@ -830,3 +757,31 @@ def check_scene_issues(blocks, *, include_collisions: bool = True) -> list[Issue
 def check(blocks) -> list[Issue]:
     """Единая точка входа проверки блоков сцены (алиас check_scene_issues)."""
     return check_scene_issues(blocks, include_collisions=True)
+
+
+__all__ = [
+    "CHECKS",
+    "DEFAULT_MAX_SHEET_LENGTH",
+    "DEFAULT_MAX_SHEET_WIDTH",
+    "DEFAULT_MIN_HOLE_EDGE_DISTANCE",
+    "ISSUE_CHECKS",
+    "Issue",
+    "check",
+    "check_broken_assocs_in_blocks",
+    "check_broken_joints_in_blocks",
+    "check_collisions_in_blocks",
+    "check_edge_width_in_blocks",
+    "check_fastener_issues_in_blocks",
+    "check_fastener_thickness_issue",
+    "check_hole_edge_distance_in_blocks",
+    "check_holes_in_grooves_in_blocks",
+    "check_holes_intersection_in_blocks",
+    "check_missing_edges_in_blocks",
+    "check_missing_materials_in_blocks",
+    "check_oversized_panels_in_blocks",
+    "check_panel_modifiers_in_blocks",
+    "check_scene_issues",
+    "issues_from_collision_hits",
+    "record_panel_issue",
+    "register_issue_check",
+]

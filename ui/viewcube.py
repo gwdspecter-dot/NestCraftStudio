@@ -591,7 +591,7 @@ def _is_dark_ui_theme() -> bool:
         from ui.theme import current_theme
 
         return current_theme().name == "dark"
-    except Exception:
+    except (ImportError, AttributeError, RuntimeError):
         return False
 
 

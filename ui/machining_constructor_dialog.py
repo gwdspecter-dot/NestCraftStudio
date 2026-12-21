@@ -14,11 +14,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-import re
 from typing import Any
 
 from PyQt6.QtCore import QByteArray, QEvent, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PyQt6.QtGui import QIcon, QKeySequence, QPainter, QShortcut
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -61,11 +60,15 @@ from ui.machining_preview3d import (
     SCHEME_FILES_BY_KIND,
     MachiningPreview3D,
 )
+from ui.icon_utils import (
+    MACHINING_LIGHT_SVG_OVERRIDES,
+    recolor_constructor_svg,
+    render_themed_svg_file_icon,
+)
 from ui.theme import current_theme
 
 _FORMULA_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 _FIELD_ROLE = int(Qt.ItemDataRole.UserRole) + 2
-_SVG_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}(?![0-9a-fA-F])")
 _BASE_TITLE = "Конструктор обработок панели"
 
 _TYPE_BUTTONS: tuple[tuple[str, str, str], ...] = (
@@ -80,52 +83,18 @@ _TYPE_BUTTONS: tuple[tuple[str, str, str], ...] = (
 
 def _recolor_machining_svg(raw: str, *, for_dark: bool) -> str:
     """Перекрашивает монохромные иконки и CAD-схемы под светлую / тёмную тему."""
-    if for_dark:
-        mapping = {
-            "#0c0e12": "#e9edf3",
-            "#4e535c": "#cfd6e0",
-            "#7b828e": "#a8b0bc",
-            "#cfd6e0": "#4e535c",
-            "#e9edf3": "#2a2e36",
-            "#ffffff": "#1a1d22",
-            "#0f141c": "#334155",
-            "#1e293b": "#475569",
-            "#787880": "#94a3b8",
-        }
-    else:
-        mapping = {
-            "#0f141c": "#94a3b8",
-            "#1e293b": "#cbd5e1",
-            "#787880": "#475569",
-            "#e2f1ff": "#1e293b",
-            "#f43f5e": "#e11d48",
-            "#38bdf8": "#0284c7",
-            "#7dd3fc": "#0369a1",
-            "#fbbf24": "#d97706",
-            "#fde68a": "#b45309",
-        }
-    return _SVG_HEX_RE.sub(lambda m: mapping.get(m.group(0).lower(), m.group(0)), raw)
+    extra = None if for_dark else MACHINING_LIGHT_SVG_OVERRIDES
+    return recolor_constructor_svg(raw, for_dark=for_dark, extra_map=extra)
 
 
 def _themed_type_icon(svg_path: Path, size: int = 44) -> QIcon:
-    if not svg_path.is_file():
-        return QIcon()
-    try:
-        raw = svg_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return QIcon(str(svg_path))
-    raw = _recolor_machining_svg(raw, for_dark=(current_theme().name == "dark"))
-    renderer = QSvgRenderer(QByteArray(raw.encode("utf-8")))
-    if not renderer.isValid():
-        return QIcon(str(svg_path))
-    pm = QPixmap(size, size)
-    pm.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    margin = max(2, size // 14)
-    renderer.render(painter, QRectF(margin, margin, size - 2 * margin, size - 2 * margin))
-    painter.end()
-    return QIcon(pm)
+    for_dark = current_theme().name == "dark"
+    return render_themed_svg_file_icon(
+        svg_path,
+        for_dark=for_dark,
+        size=size,
+        extra_map=None if for_dark else MACHINING_LIGHT_SVG_OVERRIDES,
+    )
 
 
 class _MachiningSchemeWidget(QWidget):

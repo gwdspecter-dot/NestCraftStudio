@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 from infra.logging_setup import get_logger
@@ -116,3 +117,91 @@ def render_svg_icon(
     icon = QIcon(pm)
     _ICON_CACHE[key] = icon
     return icon
+
+
+_CONSTRUCTOR_SVG_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}(?![0-9a-fA-F])")
+
+_CONSTRUCTOR_DARK_MAP: dict[str, str] = {
+    # монохромные иконки типов: инверсия серой шкалы под тёмный фон
+    "#0c0e12": "#e9edf3",
+    "#4e535c": "#cfd6e0",
+    "#7b828e": "#a8b0bc",
+    "#a8b0bc": "#7b828e",
+    "#cfd6e0": "#4e535c",
+    "#e9edf3": "#2a2e36",
+    "#ffffff": "#1a1d22",
+    # схемы: почти чёрные тела панелей и вспомогательные линии
+    "#0f141c": "#334155",
+    "#1e293b": "#475569",
+    "#787880": "#94a3b8",
+}
+
+_CONSTRUCTOR_LIGHT_MAP: dict[str, str] = {
+    # схемы: светлая CAD-палитра на белом фоне (монохром остаётся тёмным)
+    "#0f141c": "#94a3b8",
+    "#1e293b": "#cbd5e1",
+    "#787880": "#64748b",
+    "#e2f1ff": "#1e293b",
+    "#f43f5e": "#e11d48",
+    "#38bdf8": "#0284c7",
+    "#7dd3fc": "#0369a1",
+    "#fbbf24": "#d97706",
+    "#fde68a": "#b45309",
+}
+
+MACHINING_LIGHT_SVG_OVERRIDES: dict[str, str] = {"#787880": "#475569"}
+
+
+def recolor_constructor_svg(
+    raw: str,
+    *,
+    for_dark: bool,
+    extra_map: dict[str, str] | None = None,
+) -> str:
+    """Перекрашивает SVG иконок и CAD-схем конструкторов за один проход под тему."""
+    mapping = dict(_CONSTRUCTOR_DARK_MAP if for_dark else _CONSTRUCTOR_LIGHT_MAP)
+    if extra_map:
+        for old_hex, new_hex in extra_map.items():
+            mapping[old_hex.lower()] = new_hex
+    return _CONSTRUCTOR_SVG_HEX_RE.sub(
+        lambda m: mapping.get(m.group(0).lower(), m.group(0)),
+        raw,
+    )
+
+
+def render_themed_svg_file_icon(
+    svg_path: Path,
+    *,
+    for_dark: bool,
+    size: int = 48,
+    extra_map: dict[str, str] | None = None,
+) -> Any:
+    """Читает SVG-файл, перекрашивает под тему и рендерит в ``QIcon`` с внутренним отступом."""
+    try:
+        from PyQt6.QtCore import QByteArray, QRectF, Qt
+        from PyQt6.QtGui import QIcon, QPainter, QPixmap
+        from PyQt6.QtSvg import QSvgRenderer
+    except Exception:
+        _log.debug("PyQt6.QtSvg unavailable; returning None icon for %s", svg_path)
+        return None
+
+    if not svg_path.is_file():
+        return QIcon()
+    try:
+        raw = svg_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return QIcon(str(svg_path))
+
+    recolored = recolor_constructor_svg(raw, for_dark=for_dark, extra_map=extra_map)
+    renderer = QSvgRenderer(QByteArray(recolored.encode("utf-8")))
+    if not renderer.isValid():
+        return QIcon(str(svg_path))
+
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    margin = max(2, size // 14)
+    renderer.render(painter, QRectF(margin, margin, size - 2 * margin, size - 2 * margin))
+    painter.end()
+    return QIcon(pm)

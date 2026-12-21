@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 from app.undo import EditRoomWorkspaceCommand
 from cad.room_geometry import snap_product_to_wall
+from infra.logging_setup import get_logger
 from infra.project_io import (
     FORMAT_VERSION,
     ProjectDataSnapshot,
@@ -28,6 +29,8 @@ from models.panel import Block, bind_scene_blocks
 from models.room_frame import PlacedProduct, RoomWorkspace
 from ui.product_dialogs import CreateModelDialog
 from ui.room_layout_dialog import RoomLayoutDialog, SnapProductToWallDialog, WallGapReportDialog
+
+_log = get_logger("ui.room_view_controls")
 
 
 class MainWindowRoomViewControlsMixin:
@@ -366,6 +369,7 @@ class MainWindowRoomViewControlsMixin:
             else:
                 return
         except Exception as exc:
+            _log.warning("Ошибка изменения параметра помещения (%s=%r): %s", attr_name, new_val, exc, exc_info=True)
             self.statusBar().showMessage(f"Ошибка изменения параметра: {exc}", 5000)
             self.properties_dock.show_room_object_properties(vp.room_workspace, kind, uid)
             return

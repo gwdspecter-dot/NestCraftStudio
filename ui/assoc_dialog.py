@@ -24,9 +24,12 @@ from domain.assoc import (
     evaluate_assoc_ref_panels,
     resolve_assoc_world_point,
 )
+from infra.logging_setup import get_logger
 from ui.dialogs import SmartDoubleSpinBox
 from ui.icon_utils import render_svg_pixmap
 from ui.theme import current_theme
+
+_log = get_logger("ui.assoc_dialog")
 
 
 class AssocRefDialog(QDialog):
@@ -282,6 +285,7 @@ class AssocRefDialog(QDialog):
                     resolve_assoc_world_point(self.block, ref, all_blocks=self._all_blocks)
                 )
         except Exception:
+            _log.debug("Не удалось обновить превью ассоциативного отверстия", exc_info=True)
             self._set_status_icon("status_warning.svg", t.error)
             self.status_label.setStyleSheet(f"color: {t.error}; font-size: 11px;")
             self.status_label.setText("Выберите разные панели target и source")

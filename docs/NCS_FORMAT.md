@@ -1,7 +1,7 @@
 # Формат файлов проекта `.ncs` / `.b3d` и надёжность I/O
 
 Актуальные константы версий задаются в едином файле `infra/version.py`:
-- **`FORMAT_VERSION`**: `0.0.13`
+- **`FORMAT_VERSION`**: `0.0.16`
 - **`MIN_SUPPORTED_VERSION`**: `0.0.1`
 
 ---
@@ -10,18 +10,18 @@
 
 Логика сериализации, миграций и автосохранения сосредоточена в слое `infra/`:
 - `infra/project_serializer.py` — `scene_to_dict`, `scene_from_dict`, `read_project_snapshot`, `materialize_project_snapshot`, `load_project`, `save_project`.
-- `infra/project_migrations.py` — `version_cmp` и пошаговая цепочка миграций `0.0.1 → ... → 0.0.13`.
+- `infra/project_migrations.py` — `version_cmp` и пошаговая цепочка миграций `0.0.1 → ... → 0.0.16`.
 - `infra/project_io.py` — фасад I/O, список недавних файлов и автосохранение с PID-изоляцией.
 
 Файлы `.ncs` (основной формат) и `.b3d` (устаревшее расширение, поддерживается на чтение и миграцию) представляют собой JSON в кодировке UTF-8.
 
 ---
 
-## 2. Ключевые поля схемы `0.0.13`
+## 2. Ключевые поля схемы `0.0.16`
 
-- **Корень проекта:** `format` (`"NestCraft"`), `version`, `name`, `order_number`, `workspace_mode` (`"product"` | `"room"`), `bounding_frame`, `room_workspace`, `blocks`.
+- **Корень проекта:** `format` (`"NestCraft"`), `version`, `name`, `order_number`, `workspace_mode` (`"product"` | `"room"`), `bounding_frame`, `room_workspace`, `guides` (`GuideLine`), `guide_plane_visibility`, `blocks`.
 - **Блок / корпус (`blocks[]`):** `type` (`"block"` | `"cabinet"`), `uid`, `name`, `pos_num`, `code`, `is_assembly`, `is_root`, `params` (для `ParametricCabinet`), `joints` (`JointRecord`), `assoc_refs` (`AssocRef`), `panels`.
-- **Панель (`panels[]`):** `uid`, `name`, `pos_num`, `code`, `role`, `x/y/z`, `rx/ry/rz`, `width/height/depth`, `thickness_axis`, `material_id`, `missing_material_id`, `material`, `color`, `edges`, `missing_edges`, `grooves`, `holes` (6 геометрических полей + опциональный 7-й тег `joint_uid` или `a:<uid>`), `joint_hole_map`, `assoc_hole_map`, `drivers`.
+- **Панель (`panels[]`):** `uid`, `name`, `pos_num`, `code`, `role`, `x/y/z`, `rx/ry/rz`, `width/height/depth`, `thickness_axis`, `material_id`, `missing_material_id`, `material`, `color`, `texture_direction` (`"auto"` | `"along"` | `"across"`), `edges`, `missing_edges`, `grooves`, `modifiers` (`PanelModifier`), `holes` (6 геометрических полей + опциональный 7-й тег `joint_uid` или `a:<uid>`), `joint_hole_map`, `assoc_hole_map`, `drivers`.
 
 Отсутствующие в локальном каталоге материалы и кромки **не подменяются молча при сохранении**: исходные идентификаторы удерживаются в `missing_material_id` и `missing_edges`, а пользователю выводятся предупреждения в панели «Проблемы».
 

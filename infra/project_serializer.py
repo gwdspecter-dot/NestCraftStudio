@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import tempfile
 from pathlib import Path
 from typing import Callable
 
+from domain.assoc import AssocRef, apply_assoc_refs, apply_assoc_refs_in_blocks
+from domain.joint import JointRecord, apply_joints, apply_joints_in_blocks
+from infra.atomic_io import _atomic_write_text
+from infra.catalog import CatalogService
 from infra.logging_setup import get_logger
 from infra.project_migrations import migrate_project_dict, version_cmp
 from infra.version import FORMAT_VERSION, MIN_SUPPORTED_VERSION
 from models.bounding_frame import BoundingFrame
 from models.guide import GuideLine
-from models.panel import Block, Panel, ParametricCabinet
+from models.panel import Block, Panel, ParametricCabinet, bind_scene_blocks
 from models.room_frame import RoomWorkspace
 
 _log = get_logger("project_io")
@@ -171,9 +173,6 @@ def _block_to_dict(b: Block) -> dict:
 
 
 def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
-    from domain.assoc import AssocRef, apply_assoc_refs
-    from domain.joint import JointRecord, apply_joints
-
     btype = d.get("type", "block")
     panels_data = d.get("panels", [])
     is_assembly = bool(d.get("is_assembly", True))
@@ -314,10 +313,6 @@ def scene_to_dict(
 
 
 def scene_from_dict(data: dict) -> tuple[str, list]:
-    from domain.assoc import apply_assoc_refs_in_blocks
-    from domain.joint import apply_joints_in_blocks
-    from models.panel import bind_scene_blocks
-
     if not isinstance(data, dict):
         raise ValueError("Некорректный файл проекта")
     migrated, _steps = migrate_project_dict(data, in_place=False)
@@ -349,17 +344,20 @@ def collect_missing_materials(blocks: list) -> list[str]:
     return missing
 
 
-def collect_missing_edges(blocks: list) -> list[str]:
+def collect_missing_edges(
+    blocks: list,
+    catalog: CatalogService | None = None,
+) -> list[str]:
     """Id кромок из файла, которых нет в каталоге (план §2.8, аналог §1.1)."""
     missing: list[str] = []
     seen: set[str] = set()
-    cat = None
-    try:
-        from infra.catalog import CatalogService
-        cat = CatalogService.instance()
-    except Exception:  # noqa: BLE001 — граница доступа к SQLite-каталогу кромок
-        _log.exception("Failed to acquire CatalogService in collect_missing_edges")
-        cat = None
+    cat = catalog
+    if cat is None:
+        try:
+            cat = CatalogService.instance()
+        except Exception:  # noqa: BLE001 — граница доступа к SQLite-каталогу кромок
+            _log.exception("Failed to acquire CatalogService in collect_missing_edges")
+            cat = None
 
     for b in blocks:
         for p in getattr(b, "panels", []) or []:
@@ -379,39 +377,6 @@ def collect_missing_edges(blocks: list) -> list[str]:
                             seen.add(eid_str)
                             missing.append(eid_str)
     return missing
-
-
-def _atomic_write_text(path: Path, payload: str) -> None:
-    """Атомарная запись текста через временный файл в той же директории с сохранением прав."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        dir=str(path.parent),
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(payload)
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            if path.exists():
-                shutil.copymode(path, tmp_name)
-            else:
-                um = os.umask(0)
-                os.umask(um)
-                os.chmod(tmp_name, 0o666 & ~um)
-        except OSError:
-            _log.debug("Could not apply file permissions on %s", tmp_name, exc_info=True)
-        os.replace(tmp_name, path)
-    except Exception:  # noqa: BLE001 — убираем временный файл при любой ошибке записи и пробрасываем исключение
-        try:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-        except OSError:
-            _log.debug("Could not remove temporary file %s after failure", tmp_name, exc_info=True)
-        raise
 
 
 _SAFE_VER_RE = re.compile(r"[^0-9A-Za-z._-]+")
@@ -653,8 +618,6 @@ def materialize_project_snapshot(
     progress_cb: Callable[[int, int, str], None] | None = None,
 ) -> ProjectLoadResult:
     """Создаёт объекты `Block` и `Panel` из `ProjectDataSnapshot` и собирает предупреждения каталога."""
-    from models.panel import bind_scene_blocks
-
     raw_blocks = snapshot.migrated_dict.get("blocks", []) or []
     total_blocks = len(raw_blocks)
     blocks: list = []
@@ -665,12 +628,8 @@ def materialize_project_snapshot(
 
     bind_scene_blocks(blocks)
     if any(getattr(b, "joints", None) for b in blocks):
-        from domain.joint import apply_joints_in_blocks
-
         apply_joints_in_blocks(blocks)
     elif any(getattr(b, "assoc_refs", None) for b in blocks):
-        from domain.assoc import apply_assoc_refs_in_blocks
-
         apply_assoc_refs_in_blocks(blocks)
 
     warnings = list(snapshot.warnings)

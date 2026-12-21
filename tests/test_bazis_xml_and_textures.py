@@ -11,6 +11,8 @@ from app.undo import EditPropertyCommand, UndoStack
 from infra import project_io
 from infra.catalog.bazis_xml_import import (
     BazisXmlImportOptions,
+    BazisXmlParsedItem,
+    _normalize_texture_rel_path,
     import_bazis_xml,
     parse_bazis_xml_items,
     preview_bazis_xml,
@@ -435,5 +437,131 @@ def test_gui_bazis_import_and_texture_dialogs(qapp, tmp_path: Path, monkeypatch)
         ]
         assert len(combos) == 1
         assert combos[0].currentData() == "auto"
+    finally:
+        svc.close()
+
+
+@pytest.mark.parametrize(
+    ("raw_path", "expected"),
+    [
+        ("C:/Базис/Textures/oak.jpg", "Базис/Textures/oak.jpg"),
+        ("C:\\Базис\\Textures\\oak.jpg", "Базис/Textures/oak.jpg"),
+        ("C:oak.jpg", "oak.jpg"),
+        ("a.png:stream", ""),
+        ("folder/a.png:stream", ""),
+        ("../../evil.png", "evil.png"),
+        ("C:/../../evil.png", "evil.png"),
+        ("\\\\server\\share\\oak.jpg", "server/share/oak.jpg"),
+        ("./egger/./H305.jpg", "egger/H305.jpg"),
+    ],
+)
+def test_normalize_texture_rel_path_strips_drive_and_colons(raw_path: str, expected: str) -> None:
+    """Нормализация пути текстуры удаляет букву диска Windows, '..' и двоеточия."""
+    norm = _normalize_texture_rel_path(raw_path)
+    assert norm == expected
+    assert ":" not in norm
+    assert not norm.startswith(("/", "\\"))
+
+
+def test_import_bazis_xml_windows_drive_path_stays_inside_textures_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Абсолютные пути с буквой диска в XML не выводят копирование за пределы папки текстур."""
+    from pathlib import PureWindowsPath
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "oak.jpg").write_bytes(b"oak-bytes")
+    (src_dir / "beech.jpg").write_bytes(b"beech-bytes")
+
+    xml_path = src_dir / "drive_paths.xml"
+    xml_path.write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<Database>
+  <Materials>
+    <Material>
+      <Article>DRV-1</Article>
+      <Name>Дуб с диском</Name>
+      <Group_Name>ЛДСП</Group_Name>
+      <Unit_Measure>кв.м.</Unit_Measure>
+      <Thickness>16</Thickness>
+      <Texture>C:\\Базис\\Textures\\oak.jpg</Texture>
+      <Type_Group_Material>2</Type_Group_Material>
+    </Material>
+    <Material>
+      <Article>DRV-2</Article>
+      <Name>Бук относительный к диску</Name>
+      <Group_Name>ЛДСП</Group_Name>
+      <Unit_Measure>кв.м.</Unit_Measure>
+      <Thickness>16</Thickness>
+      <Texture>D:beech.jpg</Texture>
+      <Type_Group_Material>2</Type_Group_Material>
+    </Material>
+  </Materials>
+</Database>
+""",
+        encoding="utf-8",
+    )
+
+    dst_tex = tmp_path / "ws_textures"
+    svc = CatalogService(tmp_path / "cat.db")
+    svc.open()
+    try:
+        res = import_bazis_xml(
+            svc,
+            BazisXmlImportOptions(
+                xml_path=xml_path,
+                textures_source_dir=src_dir,
+                textures_dest_dir=dst_tex,
+            ),
+        )
+        assert res.materials_added == 2
+        assert res.textures_copied == 2
+        assert (dst_tex / "Базис" / "Textures" / "oak.jpg").is_file()
+        assert (dst_tex / "beech.jpg").is_file()
+
+        mats = {m.sku: m for m in svc.list_materials(active_only=False)}
+        assert mats["DRV-1"].texture_path == "Базис/Textures/oak.jpg"
+        assert mats["DRV-2"].texture_path == "beech.jpg"
+        # Эмуляция подстановки на Windows: оба пути остаются внутри корня текстур
+        for sku in ("DRV-1", "DRV-2"):
+            joined = PureWindowsPath("D:/Workspace/textures") / mats[sku].texture_path
+            assert joined.is_relative_to(PureWindowsPath("D:/Workspace/textures"))
+
+        # Проверка второго уровня защиты (is_relative_to), если элемент обошёл нормализацию
+        monkeypatch.setattr(
+            "infra.catalog.bazis_xml_import.parse_bazis_xml_items",
+            lambda _p: [
+                BazisXmlParsedItem(
+                    kind="material",
+                    sku="ESC-1",
+                    name="Побег пути",
+                    group_path=("ЛДСП",),
+                    material_type="ldsp",
+                    category_id="cat_ldsp",
+                    thickness_mm=16.0,
+                    width_mm=0.0,
+                    price=0.0,
+                    color_rgb=(0.8, 0.8, 0.8),
+                    texture_rel_path="../outside_oak.jpg",
+                    notes="",
+                )
+            ],
+        )
+        (src_dir / "outside_oak.jpg").write_bytes(b"escape")
+        res_esc = import_bazis_xml(
+            svc,
+            BazisXmlImportOptions(
+                xml_path=xml_path,
+                textures_source_dir=src_dir,
+                textures_dest_dir=dst_tex,
+            ),
+        )
+        assert not (tmp_path / "outside_oak.jpg").exists()
+        assert res_esc.materials_added == 1
+        assert any("вне рабочей папки" in w for w in res_esc.warnings)
+        mats_after = {m.sku: m for m in svc.list_materials(active_only=False)}
+        assert mats_after["ESC-1"].texture_path == ""
     finally:
         svc.close()

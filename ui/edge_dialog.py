@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QColor
 from ui.texture_picker import TexturePickerWidget
+from ui.theme import current_theme
 
 from infra.catalog.models import EdgeBand
 
@@ -169,8 +170,9 @@ class EdgeBandEditDialog(QDialog):
     def _update_color_preview(self) -> None:
         r, g, b = self._color_rgb
         hex_color = QColor(int(r * 255), int(g * 255), int(b * 255)).name()
+        c = current_theme()
         self.color_preview.setStyleSheet(
-            f"border: 1px solid #777; border-radius: 3px; background-color: {hex_color};"
+            f"border: 1px solid {c.input_border}; border-radius: 3px; background-color: {hex_color};"
         )
 
     def _on_accept(self) -> None:

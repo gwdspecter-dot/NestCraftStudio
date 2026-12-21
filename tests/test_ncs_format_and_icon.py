@@ -10,7 +10,7 @@ from pathlib import Path
 
 from infra import file_association as fa
 from infra import project_io
-from infra.version import FORMAT_VERSION
+from infra.version import APP_VERSION, FORMAT_VERSION
 from models.panel import Block, Panel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -377,3 +377,17 @@ def test_main_window_wires_ncs_filters_and_association_action_ast() -> None:
     assert "dropEvent" in methods
     assert "OPEN_FILE_FILTER" in src
     assert "SAVE_FILE_FILTER" in src
+
+
+def test_docs_versions_match_infra_version() -> None:
+    """Версии приложения и формата .ncs в README.md и docs/NCS_FORMAT.md совпадают с infra/version.py."""
+    ncs_doc = (ROOT / "docs" / "NCS_FORMAT.md").read_text(encoding="utf-8")
+    assert f"`FORMAT_VERSION`**: `{FORMAT_VERSION}`" in ncs_doc
+    assert f"Ключевые поля схемы `{FORMAT_VERSION}`" in ncs_doc
+    assert f"→ {FORMAT_VERSION}" in ncs_doc
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"Текущая версия приложения: **`{APP_VERSION}`**" in readme
+    assert f"Версия формата проекта `.ncs` (совместим с `.b3d`): **`{FORMAT_VERSION}`**" in readme
+    assert f"текущая версия формата **`{FORMAT_VERSION}`**" in readme
+    assert f'"version": "{FORMAT_VERSION}"' in readme

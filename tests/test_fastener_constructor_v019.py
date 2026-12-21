@@ -294,7 +294,14 @@ def test_fastener_constructor_dialog_ast_wiring():
     # Обычные числовые ячейки не запекают жёсткий цвет текста (унаследуют цвет текущей темы)
     assert "ForegroundRole, None" in src
     # Светлая тема перекрашивает контуры и подпись H1 (#FDE68A -> #b45309) на SVG-схемах
-    assert '"#FDE68A": "#b45309"' in src
-    assert '"#E2F1FF": "#1e293b"' in src
+    from ui.icon_utils import recolor_constructor_svg
+
+    assert "_recolor_svg" in fn_names
+    recolored_light = recolor_constructor_svg(
+        '<path stroke="#FDE68A" fill="#E2F1FF"/>',
+        for_dark=False,
+    )
+    assert 'stroke="#b45309"' in recolored_light
+    assert 'fill="#1e293b"' in recolored_light
 
 

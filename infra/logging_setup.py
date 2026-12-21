@@ -38,7 +38,7 @@ def user_data_dir() -> Path:
             qt_loc = QStandardPaths.writableLocation(
                 QStandardPaths.StandardLocation.AppDataLocation
             )
-    except Exception:
+    except (ImportError, RuntimeError, AttributeError):
         # Игнорируем отсутствие PyQt6 в консольном/тестовом окружении до старта GUI
         qt_loc = ""
     if qt_loc and "NestCraft" in qt_loc:

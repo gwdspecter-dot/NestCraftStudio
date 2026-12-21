@@ -12,9 +12,8 @@
 """
 
 from __future__ import annotations
-import re
-from PyQt6.QtCore import QByteArray, QRectF
-from PyQt6.QtGui import QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QByteArray
+from PyQt6.QtGui import QIcon, QPainter
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QSizePolicy, QStyledItemDelegate
 from pathlib import Path
@@ -70,7 +69,11 @@ from domain.fastener_constructor import (
     recalculate_hinge_row,
     recalculate_shelf_pin_row,
 )
-from ui.icon_utils import render_svg_icon
+from ui.icon_utils import (
+    recolor_constructor_svg,
+    render_svg_icon,
+    render_themed_svg_file_icon,
+)
 from ui.joint_schemes_tab import JointSchemesTab
 from ui.theme import current_theme
 from ui.fastener_constructor_table import (
@@ -86,97 +89,18 @@ from ui.fastener_preview3d import (
     _SCHEME_FILES_BY_TYPE,
 )
 
-_SVG_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}(?![0-9a-fA-F])")
-
-
 def _recolor_svg(raw: str, *, for_dark: bool) -> str:
-    """Подменяет палитру SVG под светлую / тёмную тему.
-
-    Монохромные иконки типов (серая шкала) на тёмной теме инвертируются.
-    Схемы group/group2 сохраняют прежнюю CAD-палитру.
-    """
-    if for_dark:
-        mapping = {
-            # монохромные иконки типов: инверсия серой шкалы под тёмный фон
-            "#0c0e12": "#e9edf3",
-            "#4e535c": "#cfd6e0",
-            "#7b828e": "#a8b0bc",
-            "#a8b0bc": "#7b828e",
-            "#cfd6e0": "#4e535c",
-            "#e9edf3": "#2a2e36",
-            "#ffffff": "#1a1d22",
-            "#0C0E12": "#e9edf3",
-            "#4E535C": "#cfd6e0",
-            "#7B828E": "#a8b0bc",
-            "#A8B0BC": "#7b828e",
-            "#CFD6E0": "#4e535c",
-            "#E9EDF3": "#2a2e36",
-            "#FFFFFF": "#1a1d22",
-            # схемы (group.svg) — почти чёрные тела панелей
-            "#0F141C": "#334155",
-            "#1E293B": "#475569",
-            "#0f141c": "#334155",
-            "#1e293b": "#475569",
-            # вспомогательные на схемах
-            "#787880": "#94a3b8",
-        }
-    else:
-        mapping = {
-            # светлая тема: монохром оставляем как есть (тёмный на светлом)
-            # схемы: светлая CAD-палитра на белом фоне
-            "#0F141C": "#94a3b8",
-            "#1E293B": "#cbd5e1",
-            "#0f141c": "#94a3b8",
-            "#1e293b": "#cbd5e1",
-            "#787880": "#64748b",
-            # контуры панелей/винта → тёмно-графитовые
-            "#E2F1FF": "#1e293b",
-            "#e2f1ff": "#1e293b",
-            # осевая линия
-            "#F43F5E": "#e11d48",
-            "#f43f5e": "#e11d48",
-            # размерные линии и подписи D1/D2/H
-            "#38BDF8": "#0284c7",
-            "#38bdf8": "#0284c7",
-            "#7DD3FC": "#0369a1",
-            "#7dd3fc": "#0369a1",
-            # размерная линия и подпись H1 (жёлтый → контрастный янтарный)
-            "#FBBF24": "#d97706",
-            "#fbbf24": "#d97706",
-            "#FDE68A": "#b45309",
-            "#fde68a": "#b45309",
-        }
-    # Один проход по регулярному выражению: цепочка str.replace перекрашивала уже
-    # заменённые цвета повторно (например, #0c0e12 → #e9edf3 → #2a2e36).
-    lowered = {old.lower(): new for old, new in mapping.items()}
-    return _SVG_HEX_RE.sub(lambda m: lowered.get(m.group(0).lower(), m.group(0)), raw)
+    """Подменяет палитру SVG под светлую / тёмную тему (единая реализация в ui/icon_utils.py)."""
+    return recolor_constructor_svg(raw, for_dark=for_dark)
 
 
 def _themed_fastener_icon(svg_path: Path, size: int = 48) -> QIcon:
     """Рендерит SVG-иконку с перекраской под текущую тему (без подложки — обводка только у кнопки)."""
-    if not svg_path.is_file():
-        return QIcon()
-    try:
-        raw = svg_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return QIcon(str(svg_path))
-
-    c = current_theme()
-    raw = _recolor_svg(raw, for_dark=(c.name == "dark"))
-
-    renderer = QSvgRenderer(QByteArray(raw.encode("utf-8")))
-    if not renderer.isValid():
-        return QIcon(str(svg_path))
-
-    pm = QPixmap(size, size)
-    pm.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    # Небольшой внутренний отступ, чтобы иконка не касалась синей рамки selected
-    margin = max(2, size // 14)
-    renderer.render(painter, QRectF(margin, margin, size - 2 * margin, size - 2 * margin))
-    painter.end()
-    return QIcon(pm)
+    return render_themed_svg_file_icon(
+        svg_path,
+        for_dark=(current_theme().name == "dark"),
+        size=size,
+    )
 
 
 class _SchemeWidget(QWidget):
@@ -650,7 +574,7 @@ class FastenerConstructorDialog(FastenerTableLogicMixin, QDialog):
 
         # Поля как в общей теме: мягкая рамка, focus — спокойный accent
         input_bg = c.bg_input
-        input_border = "#454545" if is_dark else c.border
+        input_border = c.input_border
         spin_btn_bg = c.bg_panel if is_dark else c.bg_alt
 
         if hasattr(self, "fx_tag"):

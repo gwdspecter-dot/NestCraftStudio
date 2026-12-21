@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from domain.assoc import apply_assoc_refs_in_blocks
+from domain.joint import apply_joints_in_blocks
+
 
 def reapply_blocks_relations(blocks: list[Any], *, force_joints: bool = False) -> None:
     """Пересчитывает стыки и ассоциативные ссылки для указанного списка блоков."""
@@ -16,13 +19,9 @@ def reapply_blocks_relations(blocks: list[Any], *, force_joints: bool = False) -
         return
     has_joints = bool(force_joints) or any(bool(getattr(b, "joints", None)) for b in blocks_scope)
     if has_joints:
-        from domain.joint import apply_joints_in_blocks
-
         apply_joints_in_blocks(blocks_scope)
         return
     if any(bool(getattr(b, "assoc_refs", None)) for b in blocks_scope):
-        from domain.assoc import apply_assoc_refs_in_blocks
-
         apply_assoc_refs_in_blocks(blocks_scope)
 
 

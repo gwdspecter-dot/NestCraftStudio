@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from infra.atomic_io import _atomic_write_text
 from infra.logging_setup import get_logger, user_data_dir
-from infra.project_serializer import _atomic_write_text
 
 _log = get_logger("project_io")
 MAX_RECENT_FILES = 10

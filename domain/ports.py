@@ -24,6 +24,7 @@ WORKSPACE_SUBDIRS: dict[str, str] = {
 _data_dir_provider: Callable[[], Path] | None = None
 _workspace_dir_provider: Callable[[], Path] | None = None
 _catalog_provider: Callable[[bool], Any] | None = None
+_assoc_reapply_hook: Callable[..., Any] | None = None
 
 
 def _default_user_data_dir() -> Path:
@@ -84,3 +85,16 @@ def get_catalog(*, auto_init: bool = False) -> Any:
     if _catalog_provider is not None:
         return _catalog_provider(bool(auto_init))
     return None
+
+
+def register_assoc_reapply_hook(hook: Callable[..., Any] | None) -> None:
+    """Регистрирует обработчик пересчёта ассоциативных ссылок после пересчёта стыков."""
+    global _assoc_reapply_hook
+    _assoc_reapply_hook = hook
+
+
+def reapply_assocs_in_blocks(blocks: list[Any], *, rebuild_geometry: bool = True) -> Any:
+    """Вызывает зарегистрированный пересчёт ассоциативных ссылок для списка блоков."""
+    if _assoc_reapply_hook is not None:
+        return _assoc_reapply_hook(blocks, rebuild_geometry=rebuild_geometry)
+    return []

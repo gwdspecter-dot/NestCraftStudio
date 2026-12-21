@@ -10,6 +10,8 @@ from typing import Any
 from uuid import uuid4
 import numpy as np
 
+from domain.hole_utils import hole_geometry
+
 _log = logging.getLogger(__name__)
 
 # Имена граней в локальных осях панели (нормаль наружу от объёма).
@@ -400,8 +402,6 @@ def hole_assoc_uid(hole) -> str:
 
 def tag_assoc_hole(hole, assoc_uid: str) -> tuple:
     """Помечает отверстие как порождённое AssocRef (префикс a: в 7-м поле)."""
-    from domain.joint import hole_geometry
-
     g = hole_geometry(hole)
     uid = str(assoc_uid or "").strip()
     if not uid:

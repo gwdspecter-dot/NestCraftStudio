@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -125,6 +126,11 @@ def _parse_bazis_color(hex_raw: str | None, rgb_raw: str | None) -> Tuple[float,
 
 def _normalize_texture_rel_path(raw: str | None) -> str:
     text = str(raw or "").strip().replace("\\", "/")
+    # Убираем ведущую букву диска Windows (C:/..., C:oak.jpg), чтобы путь оставался относительным
+    text = re.sub(r"^[A-Za-z]:", "", text)
+    if ":" in text:
+        # Запрещаем двоеточия в пути (альтернативные потоки NTFS вида a.png:stream и т.п.)
+        return ""
     while text.startswith("./"):
         text = text[2:]
     text = text.lstrip("/")
@@ -399,7 +405,9 @@ def import_bazis_xml(
     }
     used_edge_ids = {e.id for e in existing_edges}
 
+    root_tex_dir = dst_tex_dir.resolve()
     handled_textures: dict[str, bool] = {}
+    unsafe_textures: set[str] = set()
     ts = _utc_now()
 
     for it in items:
@@ -407,17 +415,26 @@ def import_bazis_xml(
             if it.texture_rel_path not in handled_textures:
                 src_file = _find_source_texture(it.texture_rel_path, tex_index)
                 if src_file is not None:
-                    dst_file = dst_tex_dir / it.texture_rel_path
                     try:
-                        if _copy_texture_file(src_file, dst_file):
-                            result.textures_copied += 1
-                        handled_textures[it.texture_rel_path] = True
+                        dst_file = (dst_tex_dir / it.texture_rel_path).resolve()
+                        if not dst_file.is_relative_to(root_tex_dir) or dst_file == root_tex_dir:
+                            result.warnings.append(
+                                f"Текстура {it.texture_rel_path}: путь вне рабочей папки"
+                            )
+                            handled_textures[it.texture_rel_path] = False
+                            unsafe_textures.add(it.texture_rel_path)
+                        else:
+                            if _copy_texture_file(src_file, dst_file):
+                                result.textures_copied += 1
+                            handled_textures[it.texture_rel_path] = True
                     except OSError as exc:
                         handled_textures[it.texture_rel_path] = False
                         result.warnings.append(f"Текстура {it.texture_rel_path}: {exc}")
                 else:
                     handled_textures[it.texture_rel_path] = False
                     result.textures_missing += 1
+
+        tex_rel_for_db = "" if it.texture_rel_path in unsafe_textures else it.texture_rel_path
 
         if it.kind == "material":
             mat_key = (it.sku.strip().lower(), it.name.strip().lower(), round(it.thickness_mm, 2))
@@ -441,7 +458,7 @@ def import_bazis_xml(
                     density=existing_mat.density or (680.0 if it.material_type == "ldsp" else 0.0),
                     color_name=existing_mat.color_name or it.name,
                     color_rgb=it.color_rgb if not existing_mat.texture_path else existing_mat.color_rgb,
-                    texture_path=it.texture_rel_path or existing_mat.texture_path,
+                    texture_path=tex_rel_for_db or existing_mat.texture_path,
                     grain_direction=existing_mat.grain_direction if existing_mat.grain_direction != "none" else "length",
                     price_per_m2=it.price if it.price > 0 else existing_mat.price_per_m2,
                     currency=existing_mat.currency or "RUB",
@@ -479,8 +496,8 @@ def import_bazis_xml(
                     density=680.0 if it.material_type == "ldsp" else 0.0,
                     color_name=it.name,
                     color_rgb=it.color_rgb,
-                    texture_path=it.texture_rel_path,
-                    grain_direction="length" if it.texture_rel_path else "none",
+                    texture_path=tex_rel_for_db,
+                    grain_direction="length" if tex_rel_for_db else "none",
                     price_per_m2=it.price,
                     currency="RUB",
                     is_builtin=False,
@@ -517,7 +534,7 @@ def import_bazis_xml(
                     width_mm=it.width_mm,
                     color_name=existing_edge.color_name or it.name,
                     color_rgb=it.color_rgb if not existing_edge.texture_path else existing_edge.color_rgb,
-                    texture_path=it.texture_rel_path or existing_edge.texture_path,
+                    texture_path=tex_rel_for_db or existing_edge.texture_path,
                     price_per_m=it.price if it.price > 0 else existing_edge.price_per_m,
                     currency=existing_edge.currency or "RUB",
                     is_builtin=existing_edge.is_builtin,
@@ -551,7 +568,7 @@ def import_bazis_xml(
                     width_mm=it.width_mm,
                     color_name=it.name,
                     color_rgb=it.color_rgb,
-                    texture_path=it.texture_rel_path,
+                    texture_path=tex_rel_for_db,
                     price_per_m=it.price,
                     currency="RUB",
                     is_builtin=False,

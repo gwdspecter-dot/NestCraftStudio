@@ -205,7 +205,7 @@ def recalculate_machining_row(
                 if not math.isfinite(val):
                     raise ValueError("нечисловой результат")
                 row.values[key] = round(val, 3)
-            except Exception as exc:  # noqa: BLE001 — пользовательский ввод формулы
+            except (ValueError, TypeError, ArithmeticError) as exc:
                 pass_errors.append(f"Поле «{spec[1]}»: ошибка формулы «{expr}» ({exc})")
         errors = pass_errors
     return row, errors

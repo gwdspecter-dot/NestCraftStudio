@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from domain.ports import WORKSPACE_SUBDIRS, register_workspace_dir_provider
+from infra.atomic_io import _atomic_write_text
 from infra.logging_setup import get_logger, user_data_dir
-from infra.project_serializer import _atomic_write_text
 
 _log = get_logger("workspace")
 

@@ -182,7 +182,8 @@ def process_start_time(pid: int) -> float | None:
     if _PROCESS_START_CHECKER is not None:
         try:
             return _PROCESS_START_CHECKER(int(pid))
-        except Exception:
+        except Exception:  # noqa: BLE001 — тестовый или платформенный колбэк может бросить любое исключение
+            _log.debug("Ошибка в _PROCESS_START_CHECKER для pid=%s", pid, exc_info=True)
             return None
     try:
         pid = int(pid)
@@ -236,7 +237,8 @@ def process_start_time(pid: int) -> float | None:
             ticks = float(os.sysconf("SC_CLK_TCK") or 100)
             if btime is not None:
                 return btime + start_ticks / ticks
-        except Exception:
+        except (OSError, ValueError, IndexError):
+            _log.debug("Не удалось прочитать время старта процесса %s из /proc", pid, exc_info=True)
             return None
     return None
 

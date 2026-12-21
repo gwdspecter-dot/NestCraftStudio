@@ -7,6 +7,7 @@ import math
 from typing import Any
 import numpy as np
 
+from domain.assoc_geom import capture_face_hint, panel_face_frame
 from domain.joint_geom import (
     HingeFrame,
     Joint,
@@ -543,7 +544,6 @@ def capture_hinge_assoc(joint: Joint) -> dict[str, Any]:
     hf: HingeFrame | None = getattr(joint, "hinge_frame", None)
     if hf is None:
         return {}
-    from domain.assoc import capture_face_hint
 
     fac_panel = joint.panel_b if hf.facade_side == "b" else joint.panel_a
     body_panel = joint.panel_a if hf.facade_side == "b" else joint.panel_b
@@ -574,8 +574,6 @@ def check_hinge_assoc_drift(
     hf: HingeFrame | None = getattr(joint, "hinge_frame", None)
     if not isinstance(assoc, dict) or hf is None:
         return None
-
-    from domain.assoc import panel_face_frame
 
     fac_panel = joint.panel_b if hf.facade_side == "b" else joint.panel_a
     body_panel = joint.panel_a if hf.facade_side == "b" else joint.panel_b

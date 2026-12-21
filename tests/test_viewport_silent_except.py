@@ -1,4 +1,4 @@
-"""Широкие except во вьюпорте и панели стыков не должны глотать ошибку молча (AGENTS.md §5)."""
+"""Широкие except во всех слоях проекта не должны глотать ошибку молча (AGENTS.md §5)."""
 
 import ast
 from pathlib import Path
@@ -6,13 +6,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = (
-    "ui/viewport.py",
-    *(
-        p.relative_to(ROOT).as_posix()
-        for p in sorted((ROOT / "ui" / "viewport_core").glob("*.py"))
-    ),
-    "ui/panels/joints_panel.py",
+_KNOWN_LAYERS = ("models", "cad", "domain", "infra", "app", "ui")
+FILES = tuple(
+    p.relative_to(ROOT).as_posix()
+    for layer in _KNOWN_LAYERS
+    for p in sorted((ROOT / layer).rglob("*.py"))
 )
 _BROAD = {"Exception", "BaseException"}
 

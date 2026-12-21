@@ -105,7 +105,7 @@ class WhatsNewDialog(QDialog):
                 color: {c.text_dim}; font-size: 12px;
             }}
             QPushButton {{
-                background-color: {c.accent}; color: #ffffff; border: none;
+                background-color: {c.accent}; color: {c.select_fg}; border: none;
                 border-radius: 4px; padding: 6px 18px; font-size: 13px;
             }}
             QPushButton:hover {{ background-color: {c.accent_hover}; }}

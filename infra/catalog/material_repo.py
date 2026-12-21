@@ -10,12 +10,16 @@ from typing import List, Optional
 from infra.catalog.models import (
     Material, EdgeBand, MaterialCategory, Supplier, CatalogGroup,
 )
+from infra.logging_setup import get_logger
+
+_log = get_logger("catalog.material_repo")
 
 
 def _row_keys(row: sqlite3.Row) -> set:
     try:
         return set(row.keys())
-    except Exception:
+    except (AttributeError, TypeError):
+        _log.debug("Некорректная строка sqlite3.Row при чтении ключей", exc_info=True)
         return set()
 
 

@@ -106,3 +106,22 @@ jobs:
         run: pytest tests/test_pid_alive_1_1.py tests/test_pid_start_1_3.py -v
         env:
           PYTHONPATH: .
+
+  # Быстрый набор тестов на нативной Windows (пути с буквой диска, WinAPI, кодировки)
+  windows-fast:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install fast test deps (without build123d)
+        shell: pwsh
+        run: |
+          python -m pip install -U pip
+          Get-Content requirements.txt | Where-Object { $_ -notmatch '^\s*build123d' } | Set-Content req-no-b123d.txt
+          pip install -r req-no-b123d.txt pytest
+      - name: Run fast tests on Windows
+        run: pytest -m "not slow and not gui"
+        env:
+          QT_QPA_PLATFORM: offscreen

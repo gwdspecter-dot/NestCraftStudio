@@ -67,27 +67,30 @@ from domain.joint_hinge import (
     find_hinge_joint,
     make_hinge_holes,
 )
-from domain.joint_records import (
-    JointRecord,
+from domain.hole_utils import (
     _contains_hole,
-    _fastener_display_name,
-    compute_joint_record_placements,
-    compute_joint_record_points,
     extract_manual_holes,
-    find_joint_for_record,
-    get_joint_slot_overrides,
     hole_geometry,
     hole_joint_uid,
     holes_equal,
+    tag_joint_hole,
+)
+from domain.joint_records import (
+    JointRecord,
+    _fastener_display_name,
+    compute_joint_record_placements,
+    compute_joint_record_points,
+    find_joint_for_record,
+    get_joint_slot_overrides,
     is_corner_bracket_joint_record,
     is_double_minifix_joint_record,
     is_hinge_joint_record,
     is_scheme_joint_record,
     is_single_joint_record,
     resolve_joint_scheme,
-    tag_joint_hole,
     update_single_joint_position_state,
 )
+from domain.ports import reapply_assocs_in_blocks
 from models.hooks import register_joint_hooks
 
 _log = logging.getLogger("nestcraft.joint")
@@ -608,9 +611,7 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
     # Ассоциативные отверстия пересчитываются после стыков (общая точка входа после rebuild).
     if has_assocs:
         try:
-            from domain.assoc import apply_assoc_refs_in_blocks
-
-            apply_assoc_refs_in_blocks(scene_blocks, rebuild_geometry=rebuild_geometry)
+            reapply_assocs_in_blocks(scene_blocks, rebuild_geometry=rebuild_geometry)
         except Exception as exc:  # noqa: BLE001 — не ломаем стыки из-за assoc
             _log.exception("apply_assoc_refs_in_blocks after joints failed: %s", exc)
 

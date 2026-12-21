@@ -11,7 +11,20 @@ ROOT = Path(__file__).resolve().parent.parent
 _HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 
 
-@pytest.mark.parametrize("rel", ["ui/dialogs.py", "ui/catalog_browser.py", "ui/catalog_browser_actions.py"])
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "ui/dialogs.py",
+        "ui/catalog_browser.py",
+        "ui/catalog_browser_actions.py",
+        "ui/material_dialog.py",
+        "ui/edge_dialog.py",
+        "ui/whats_new_dialog.py",
+        "ui/main_window_core/menus_toolbars.py",
+        "ui/fastener_constructor_dialog.py",
+        "ui/machining_constructor_dialog.py",
+    ],
+)
 def test_no_hardcoded_hex_colors(rel):
     src = (ROOT / rel).read_text(encoding="utf-8")
     assert not _HEX_RE.findall(src), f"{rel}: захардкоженные цвета {_HEX_RE.findall(src)}"
