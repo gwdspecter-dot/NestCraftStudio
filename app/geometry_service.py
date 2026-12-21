@@ -49,6 +49,22 @@ def _detach_mesh(mesh):
     return verts, tris
 
 
+def _detach_edge_data(edge_data):
+    """Копия массива B-Rep сегментов рёбер без ссылок на OCC (безопасно между потоками)."""
+    if edge_data is None:
+        return None
+    np: Any
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if len(edge_data) < 2:
+        return None
+    if np is not None:
+        return np.array(edge_data, dtype=np.float32, copy=True)
+    return [tuple(map(float, p)) for p in edge_data]
+
+
 
 
 
@@ -86,6 +102,7 @@ class RebuildRunnable(QRunnable):
         try:
             # Весь OCC (solid + tessellate) только в этом потоке; в UI уходит копия mesh.
             mod_errors: list[str] = []
+            has_features = bool(s.grooves or s.holes or s.modifiers)
             with _OCC_LOCK:
                 solid = CADKernel.build_panel_solid_data(
                     s.x, s.y, s.z, s.width, s.height, s.depth, s.grooves, s.holes,
@@ -96,8 +113,15 @@ class RebuildRunnable(QRunnable):
                 )
                 mesh = CADKernel.get_render_mesh(solid)
                 mesh = _detach_mesh(mesh)
+                edge_data = (
+                    _detach_edge_data(CADKernel.get_edge_segments(solid))
+                    if has_features
+                    else None
+                )
                 # solid не передаём между потоками — OCC thread-affine
-            self._service.store_rebuild_result(s.panel_id, s.generation, mesh, None, mod_errors)
+            self._service.store_rebuild_result(
+                s.panel_id, s.generation, mesh, None, mod_errors, edge_data=edge_data
+            )
             if _qt_obj_alive(self._service):
                 try:
                     self._service.worker_finished.emit(s.panel_id, s.generation)
@@ -153,7 +177,7 @@ class GeometryService(QObject):
         else:
             self._pool = None
         self._panel_refs: dict[int, weakref.ref] = {}
-        self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str]]] = {}
+        self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str], Any]] = {}
         self._result_lock = threading.Lock()
 
         self.worker_finished.connect(self._on_finished)
@@ -166,12 +190,15 @@ class GeometryService(QObject):
         mesh,
         solid,
         modifier_errors: list[str] | None = None,
+        *,
+        edge_data=None,
     ) -> None:
         with self._result_lock:
             self._result_store[(int(panel_id), int(generation))] = (
                 mesh,
                 solid,
                 list(modifier_errors or ()),
+                edge_data,
             )
 
     def take_rebuild_result(self, panel_id: int, generation: int):
@@ -276,6 +303,7 @@ class GeometryService(QObject):
                 float(getattr(panel, "ry", 0.0)),
                 float(getattr(panel, "rz", 0.0)),
             )
+            panel.edge_data = None
             panel._mesh_pose_key = new_pose
             panel.solid = None
             panel._gl_arrays = None
@@ -327,7 +355,12 @@ class GeometryService(QObject):
                     )
                     mesh = CADKernel.get_render_mesh(solid)
                     mesh = _detach_mesh(mesh)
-                self._apply(snap.panel_id, gen, mesh, solid, mod_errors)
+                    edge_data = (
+                        _detach_edge_data(CADKernel.get_edge_segments(solid))
+                        if has_features
+                        else None
+                    )
+                self._apply(snap.panel_id, gen, mesh, solid, mod_errors, edge_data=edge_data)
             except Exception as e:
                 _log.exception("Sync B-Rep rebuild failed panel_id=%s", snap.panel_id)
                 if hasattr(panel, "modifier_brep_errors"):
@@ -352,12 +385,16 @@ class GeometryService(QObject):
                     generation,
                 )
             return
-        if len(data) == 3:
+        if len(data) == 4:
+            mesh, solid, mod_errors, edge_data = data
+        elif len(data) == 3:
             mesh, solid, mod_errors = data
+            edge_data = None
         else:
             mesh, solid = data
             mod_errors = []
-        self._apply(panel_id, generation, mesh, solid, mod_errors)
+            edge_data = None
+        self._apply(panel_id, generation, mesh, solid, mod_errors, edge_data=edge_data)
 
     @pyqtSlot(int, int, str)
     def _on_failed(self, panel_id: int, generation: int, message: str):
@@ -389,6 +426,8 @@ class GeometryService(QObject):
         mesh,
         solid,
         modifier_errors: list[str] | None = None,
+        *,
+        edge_data=None,
     ) -> None:
         panel = self._resolve(panel_id)
         if panel is None:
@@ -401,6 +440,7 @@ class GeometryService(QObject):
 
         if self._is_non_empty_mesh(mesh):
             panel.mesh_data = mesh
+            panel.edge_data = edge_data
             panel._mesh_pose_key = self._panel_pose_key(panel)
         else:
             # При пустом B-Rep с обработками не оставляем вводящую в заблуждение старую сетку:
@@ -413,6 +453,7 @@ class GeometryService(QObject):
                     float(getattr(panel, "ry", 0.0)),
                     float(getattr(panel, "rz", 0.0)),
                 )
+                panel.edge_data = None
                 panel._mesh_pose_key = self._panel_pose_key(panel)
             if has_mods and hasattr(panel, "modifier_brep_errors") and not panel.modifier_brep_errors:
                 panel.modifier_brep_errors = ["B-Rep вернул пустую сетку при применении обработок"]

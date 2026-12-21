@@ -652,6 +652,10 @@ class ViewportPanelPlacementMixin:
         if bool(getattr(self, "face_snap_enabled", True)) or is_ctrl:
             hit_pt, hit_panel, _norm = self._raycast_first_panel_hit(mx, my, origin, ray_dir)
             if hit_pt is not None and hit_panel is not None:
+                if is_ortho and bool(getattr(self, "grid_enabled", False)) and not is_ctrl:
+                    pt = self._snap_point_to_grid(hit_pt)
+                    step = max(0.1, float(getattr(self, "grid_step", 50.0)))
+                    return pt, f"Сетка ({step:g} мм) • [{hit_panel.name}]"
                 prefix = "Магнит [Ctrl]: " if is_ctrl else "Магнит: "
                 return hit_pt, f"{prefix}Поверхность [{hit_panel.name}]"
 

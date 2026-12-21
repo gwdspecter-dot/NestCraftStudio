@@ -80,6 +80,7 @@ class Panel:
     _block: Any = field(default=None, repr=False)
     solid: object = field(default=None, repr=False)
     mesh_data: object = field(default=None, repr=False)
+    edge_data: object = field(default=None, repr=False)
     _gl_arrays: object = field(default=None, repr=False)
     geometry_generation: int = field(default=0, repr=False)
     geometry_pending: bool = field(default=False, repr=False)

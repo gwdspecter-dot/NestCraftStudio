@@ -321,6 +321,91 @@ class CADKernel:
         return V_list, T_list, N_list
 
     @staticmethod
+    def get_edge_segments(solid, *, circle_segs: int = 24, curve_segs: int = 16):
+        """Извлекает точные сегменты B-Rep рёбер ``(2*K, 3)`` для ``GL_LINES``.
+
+        Шовные рёбра цилиндрических граней (seam edges) отфильтровываются через
+        ``BRep_Tool.IsClosed_s``, чтобы отверстия отображались чистыми окружностями
+        без продольной линии шва.
+        """
+        if solid is None:
+            return None
+        target = solid
+        if not hasattr(target, "edges") and isinstance(target, (list, tuple)) and len(target) > 0:
+            target = target[0]
+        if not hasattr(target, "edges"):
+            return None
+
+        try:
+            edges = target.edges()
+        except Exception:
+            logging.getLogger("nestcraft.cad_kernel").exception("edge extraction failed")
+            return None
+        if not edges:
+            return None
+
+        seam_tshapes: set[Any] = set()
+        try:
+            from OCP.BRep import BRep_Tool
+
+            for face in target.faces():
+                for fe in face.edges():
+                    if BRep_Tool.IsClosed_s(fe.wrapped, face.wrapped):
+                        seam_tshapes.add(fe.wrapped.TShape())
+        except ImportError:
+            # Без OCP (тестовые заглушки) фильтрация seam-рёбер недоступна
+            seam_tshapes = set()
+        except Exception:
+            logging.getLogger("nestcraft.cad_kernel").debug("seam edge detection failed", exc_info=True)
+            seam_tshapes = set()
+
+        def _pt_xyz(v: Any) -> tuple[float, float, float]:
+            if hasattr(v, "X") and hasattr(v, "Y") and hasattr(v, "Z"):
+                vx, vy, vz = v.X, v.Y, v.Z
+                return (
+                    float(vx() if callable(vx) else vx),
+                    float(vy() if callable(vy) else vy),
+                    float(vz() if callable(vz) else vz),
+                )
+            if hasattr(v, "toTuple"):
+                t = v.toTuple()
+                return (float(t[0]), float(t[1]), float(t[2]))
+            return (float(v[0]), float(v[1]), float(v[2]))
+
+        pts: list[tuple[float, float, float]] = []
+        seen_wrapped: set[Any] = set()
+        for edge in edges:
+            try:
+                wrapped = getattr(edge, "wrapped", None)
+                if wrapped is not None:
+                    if seam_tshapes and wrapped.TShape() in seam_tshapes:
+                        continue
+                    if wrapped in seen_wrapped:
+                        continue
+                    seen_wrapped.add(wrapped)
+
+                gtype = getattr(edge, "geom_type", None)
+                gname = str(getattr(gtype, "name", gtype) or "").upper()
+                if gname == "LINE" or not gname:
+                    pts.append(_pt_xyz(edge.position_at(0.0)))
+                    pts.append(_pt_xyz(edge.position_at(1.0)))
+                else:
+                    n_segs = int(circle_segs) if gname == "CIRCLE" else int(curve_segs)
+                    n_segs = max(4, n_segs)
+                    samples = [_pt_xyz(edge.position_at(i / float(n_segs))) for i in range(n_segs + 1)]
+                    for i in range(n_segs):
+                        pts.append(samples[i])
+                        pts.append(samples[i + 1])
+            except Exception:
+                logging.getLogger("nestcraft.cad_kernel").debug("edge segment sampling failed", exc_info=True)
+
+        if len(pts) < 2:
+            return None
+        if np is not None:
+            return np.asarray(pts, dtype=np.float32)
+        return pts
+
+    @staticmethod
     def _panel_aabb(p) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
         if hasattr(p, "world_aabb"):
             return p.world_aabb()

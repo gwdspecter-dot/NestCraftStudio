@@ -661,6 +661,7 @@ class ViewportSnappingMixin:
         if snap_active:
             min_t = float("inf")
             hit_pt = None
+            hit_panel_name = ""
             hit_desc = ""
             for block in self.blocks:
                 for p in block.panels:
@@ -677,8 +678,9 @@ class ViewportSnappingMixin:
                             continue
                         min_t = t_hit
                         hit_pt = cand_pt
+                        hit_panel_name = str(p.name)
                         prefix = "Магнит [Ctrl]: " if is_ctrl else "Магнит: "
-                        hit_desc = f"{prefix}Поверхность [{p.name}]"
+                        hit_desc = f"{prefix}Поверхность [{hit_panel_name}]"
 
             if hit_pt is not None:
                 out_hit = np.asarray(hit_pt, dtype=float).copy()
@@ -687,6 +689,12 @@ class ViewportSnappingMixin:
                         out_hit[int(n_ax)] = float(ref_pt[int(n_ax)])
                     else:
                         out_hit = out_hit - float(np.dot(out_hit - ref_pt, cam_fwd)) * cam_fwd
+                if is_ortho and bool(getattr(self, "grid_enabled", False)) and not is_ctrl:
+                    step = max(0.1, float(getattr(self, "grid_step", 50.0)))
+                    return (
+                        self._snap_point_to_grid(out_hit),
+                        f"Сетка ({step:g} мм) • [{hit_panel_name}]",
+                    )
                 return out_hit, hit_desc
 
         return math3d.project_ray_to_drag_plane(

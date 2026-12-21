@@ -413,7 +413,12 @@ class ViewportSceneRenderMixin:
         )
 
     def _draw_panel_edges(self, p: Panel, color, include_features: bool = True):
-        """Контур панели (с учётом поворота) + опционально пазы и отверстия."""
+        """Контур панели (точные B-Rep рёбра или AABB/OBB с пазами и отверстиями)."""
+        edge_data = getattr(p, "edge_data", None)
+        has_brep_edges = edge_data is not None and len(edge_data) >= 2
+        if has_brep_edges:
+            self._draw_lines(edge_data, color, 1.0)
+            return
         if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "world_corners"):
             corners = p.world_corners()
             self._draw_oriented_box_wireframe(corners, color, 1.0)
