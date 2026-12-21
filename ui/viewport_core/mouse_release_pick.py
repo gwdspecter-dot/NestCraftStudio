@@ -19,6 +19,15 @@ from ui.viewport_core.gl_textures import (
 
 _log = get_logger("viewport")
 
+# Параметры выбора панели по рёбрам на прозрачных видах (X-Ray / Каркас)
+_EDGE_PICK_RADIUS_PX: float = 9.0
+_EDGE_PICK_TIE_PX: float = 2.0
+_BOX_EDGE_PAIRS: tuple[tuple[int, int], ...] = (
+    (0, 1), (1, 2), (2, 3), (3, 0),
+    (4, 5), (5, 6), (6, 7), (7, 4),
+    (0, 4), (1, 5), (2, 6), (3, 7),
+)
+
 
 class ViewportMouseReleasePickMixin:
     """Завершение операций по отпусканию мыши, двойной клик, рамка и raycast-выбор."""
@@ -557,12 +566,113 @@ class ViewportMouseReleasePickMixin:
             if new_code != cur_dir:
                 self.panel_texture_direction_requested.emit(panel, new_code)
 
+    def _is_transparent_pick_mode(self) -> bool:
+        """True в режимах X-Ray / Каркас, где нужно выбирать детали внутри корпуса по рёбрам."""
+        return getattr(self, "display_mode", "solid") in ("xray", "wireframe") or bool(
+            getattr(self, "wireframe_only", False)
+        )
+
+    @staticmethod
+    def _panel_pick_edge_segments(p: Panel) -> np.ndarray | None:
+        """Возвращает 3D-сегменты рёбер панели ``(2*K, 3)``: B-Rep ``edge_data`` или 12 рёбер OBB."""
+        edge_data = getattr(p, "edge_data", None)
+        if edge_data is not None and len(edge_data) >= 2:
+            return np.asarray(edge_data, dtype=np.float64)
+        if hasattr(p, "world_corners"):
+            corners = p.world_corners()
+        else:
+            x2, y2, z2 = p.x + p.width, p.y + p.height, p.z + p.depth
+            corners = [
+                (p.x, p.y, p.z), (x2, p.y, p.z), (x2, y2, p.z), (p.x, y2, p.z),
+                (p.x, p.y, z2), (x2, p.y, z2), (x2, y2, z2), (p.x, y2, z2),
+            ]
+        pts = []
+        for a, b in _BOX_EDGE_PAIRS:
+            pts.append(corners[a])
+            pts.append(corners[b])
+        return np.asarray(pts, dtype=np.float64)
+
+    def _pick_panel_by_edge_screen(
+        self,
+        mouse_x: int,
+        mouse_y: int,
+        *,
+        plane=None,
+        focus_set: set | None = None,
+        has_ghosts: bool = False,
+        max_dist_px: float = _EDGE_PICK_RADIUS_PX,
+    ):
+        """Выбирает панель по ближайшему к курсору ребру в экранных координатах (как в БАЗИСе)."""
+        mvp = getattr(self, "_mvp", None)
+        vp = getattr(self, "_vp_size", None)
+        if mvp is None or vp is None:
+            return None
+        dpr = float(self.devicePixelRatioF())
+        allow_ghost_direct = bool(
+            getattr(self, "fastener_pick_stage", 0) != 0
+            or getattr(self, "fastener_pick_second", False)
+        )
+
+        best_opaque = None
+        best_opaque_key: tuple[float, float] = (float("inf"), float("inf"))
+        best_ghost = None
+        best_ghost_key: tuple[float, float] = (float("inf"), float("inf"))
+
+        def _is_better(cand: tuple[float, float], cur: tuple[float, float]) -> bool:
+            if cur[0] == float("inf"):
+                return True
+            if abs(cand[0] - cur[0]) <= _EDGE_PICK_TIE_PX:
+                return cand[1] < cur[1]
+            return cand[0] < cur[0]
+
+        for block in self.blocks:
+            for p in block.panels:
+                if not getattr(p, "visible", True):
+                    continue
+                segs = self._panel_pick_edge_segments(p)
+                if segs is None:
+                    continue
+                hit = math3d.nearest_screen_segment_hit(
+                    (float(mouse_x), float(mouse_y)),
+                    segs,
+                    mvp,
+                    vp,
+                    dpr,
+                    section_plane=plane,
+                    max_dist_px=max_dist_px,
+                )
+                if hit is None:
+                    continue
+                if has_ghosts and focus_set is not None and p not in focus_set and not allow_ghost_direct:
+                    if _is_better(hit, best_ghost_key):
+                        best_ghost_key = hit
+                        best_ghost = p
+                else:
+                    if _is_better(hit, best_opaque_key):
+                        best_opaque_key = hit
+                        best_opaque = p
+
+        return best_opaque if best_opaque is not None else best_ghost
+
     def _pick_panel_raycast(self, mouse_x: int, mouse_y: int):
-        origin, ray_dir = self._mouse_ray(mouse_x, mouse_y)
         plane = self.current_section_plane()
         focus_set = self._get_focus_panels_set() if self.ghost_others_mode else set()
         has_ghosts = bool(self.ghost_others_mode and focus_set)
 
+        # На прозрачных видах (X-Ray / Каркас) приоритет — выбор по ближайшему ребру,
+        # чтобы легко выделять полки и внутренние детали сквозь фасад или боковину.
+        if self._is_transparent_pick_mode():
+            edge_hit = self._pick_panel_by_edge_screen(
+                mouse_x,
+                mouse_y,
+                plane=plane,
+                focus_set=focus_set,
+                has_ghosts=has_ghosts,
+            )
+            if edge_hit is not None:
+                return edge_hit
+
+        origin, ray_dir = self._mouse_ray(mouse_x, mouse_y)
         closest_opaque = None
         min_t_opaque = float("inf")
         closest_ghost = None
@@ -570,6 +680,8 @@ class ViewportMouseReleasePickMixin:
 
         for block in self.blocks:
             for p in block.panels:
+                if not getattr(p, "visible", True):
+                    continue
                 t_hit = self._intersect_ray_panel(origin, ray_dir, p)
                 if t_hit is None:
                     continue
@@ -591,7 +703,7 @@ class ViewportMouseReleasePickMixin:
 
     @classmethod
     def _intersect_ray_panel(cls, ray_origin, ray_dir, p: Panel):
-        """Точное пересечение луча с OBB панели (перевод луча в локальные координаты детали)."""
+        """Точное пересечение луча с панелью: OBB broad-phase + B-Rep mesh при наличии вырезов."""
         if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "world_to_local") and hasattr(p, "unrotate_vector"):
             lox, loy, loz = p.world_to_local(float(ray_origin[0]), float(ray_origin[1]), float(ray_origin[2]))
             ldx, ldy, ldz = p.unrotate_vector(float(ray_dir[0]), float(ray_dir[1]), float(ray_dir[2]))
@@ -599,10 +711,32 @@ class ViewportMouseReleasePickMixin:
             l_dir = np.array([ldx, ldy, ldz], dtype=float)
             box_min = np.array([0.0, 0.0, 0.0], dtype=float)
             box_max = np.array([float(p.width), float(p.height), float(p.depth)], dtype=float)
-            return cls._intersect_ray_aabb(l_orig, l_dir, box_min, box_max)
-        box_min = np.array([float(p.x), float(p.y), float(p.z)], dtype=float)
-        box_max = np.array([float(p.x + p.width), float(p.y + p.height), float(p.z + p.depth)], dtype=float)
-        return cls._intersect_ray_aabb(ray_origin, ray_dir, box_min, box_max)
+            t_box = cls._intersect_ray_aabb(l_orig, l_dir, box_min, box_max)
+        else:
+            box_min = np.array([float(p.x), float(p.y), float(p.z)], dtype=float)
+            box_max = np.array([float(p.x + p.width), float(p.y + p.height), float(p.z + p.depth)], dtype=float)
+            t_box = cls._intersect_ray_aabb(ray_origin, ray_dir, box_min, box_max)
+
+        if t_box is None:
+            return None
+
+        # Если у детали есть пазы, отверстия или модификаторы — уточняем попадание по B-Rep сетке,
+        # чтобы луч свободно проходил сквозь вырезы и сквозные отверстия.
+        has_features = bool(
+            getattr(p, "grooves", None)
+            or getattr(p, "modifiers", None)
+            or getattr(p, "holes", None)
+        )
+        mesh = getattr(p, "mesh_data", None)
+        if has_features and isinstance(mesh, (tuple, list)) and len(mesh) >= 2:
+            verts, tris = mesh[0], mesh[1]
+            if verts is not None and tris is not None and len(tris) > 12:
+                pose_ok = True
+                if getattr(p, "geometry_pending", False) and hasattr(p, "pose_key"):
+                    pose_ok = getattr(p, "_mesh_pose_key", None) == p.pose_key()
+                if pose_ok:
+                    return math3d.ray_intersect_mesh(ray_origin, ray_dir, verts, tris, min_t=0.0)
+        return t_box
 
     @staticmethod
     def _intersect_ray_aabb(ray_origin, ray_dir, box_min, box_max):

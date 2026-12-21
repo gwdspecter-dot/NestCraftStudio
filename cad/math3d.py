@@ -687,3 +687,181 @@ def project_ray_to_drag_plane(
         if t > 0.0:
             return o + t * v, "Пространство"
     return o + max(0.0, float(np.dot(anchor - o, v))) * v, "Пространство"
+
+
+def ray_intersect_mesh(
+    ray_origin: Any,
+    ray_dir: Any,
+    verts: Any,
+    tris: Any,
+    *,
+    min_t: float = 0.0,
+    eps: float = 1e-8,
+    bary_eps: float = 1e-6,
+) -> float | None:
+    """Векторизованное двустороннее пересечение луча с треугольной сеткой (Мёллер–Трумбор).
+
+    Возвращает минимальное расстояние ``t >= min_t`` до ближайшего пересечения
+    или ``None``, если луч проходит мимо сетки (например, сквозь вырез или отверстие).
+    """
+    if np is None or verts is None or tris is None:
+        return None
+    v_arr = np.asarray(verts, dtype=np.float64)
+    t_arr = np.asarray(tris, dtype=np.int64)
+    if v_arr.ndim != 2 or v_arr.shape[1] != 3 or t_arr.ndim != 2 or t_arr.shape[1] != 3:
+        return None
+    if len(v_arr) < 3 or len(t_arr) == 0:
+        return None
+
+    o = np.asarray(ray_origin, dtype=np.float64)
+    d = np.asarray(ray_dir, dtype=np.float64)
+
+    v0 = v_arr[t_arr[:, 0]]
+    v1 = v_arr[t_arr[:, 1]]
+    v2 = v_arr[t_arr[:, 2]]
+
+    e1 = v1 - v0
+    e2 = v2 - v0
+    pvec = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, pvec)
+
+    non_parallel = np.abs(det) > eps
+    if not np.any(non_parallel):
+        return None
+
+    inv_det = np.zeros_like(det)
+    inv_det[non_parallel] = 1.0 / det[non_parallel]
+
+    tvec = o - v0
+    u = np.einsum("ij,ij->i", tvec, pvec) * inv_det
+    mask = non_parallel & (u >= -bary_eps) & (u <= 1.0 + bary_eps)
+    if not np.any(mask):
+        return None
+
+    qvec = np.cross(tvec, e1)
+    v = np.einsum("j,ij->i", d, qvec) * inv_det
+    mask &= (v >= -bary_eps) & ((u + v) <= 1.0 + bary_eps)
+    if not np.any(mask):
+        return None
+
+    t = np.einsum("ij,ij->i", e2, qvec) * inv_det
+    mask &= t >= float(min_t)
+    if not np.any(mask):
+        return None
+
+    return float(np.min(t[mask]))
+
+
+def _clip_segment_to_plane(
+    p0: np.ndarray,
+    p1: np.ndarray,
+    plane: tuple[float, float, float, float] | None,
+    eps: float = -1e-4,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Обрезает 3D-отрезок ``(p0, p1)`` по полупространству плоскости сечения."""
+    if plane is None:
+        return p0, p1
+    nx, ny, nz, d = float(plane[0]), float(plane[1]), float(plane[2]), float(plane[3])
+    if nx * nx + ny * ny + nz * nz < 1e-8:
+        return p0, p1
+    s0 = float(p0[0]) * nx + float(p0[1]) * ny + float(p0[2]) * nz + d
+    s1 = float(p1[0]) * nx + float(p1[1]) * ny + float(p1[2]) * nz + d
+    ok0 = s0 >= eps
+    ok1 = s1 >= eps
+    if ok0 and ok1:
+        return p0, p1
+    if not ok0 and not ok1:
+        return None
+    denom = s1 - s0
+    if abs(denom) < 1e-12:
+        return None
+    t = max(0.0, min(1.0, (eps - s0) / denom))
+    mid = p0 + t * (p1 - p0)
+    return (p0, mid) if ok0 else (mid, p1)
+
+
+def nearest_screen_segment_hit(
+    cursor_xy: tuple[float, float],
+    segs: Any,
+    mvp: Any,
+    viewport: tuple[int, int, int, int],
+    dpr: float,
+    *,
+    section_plane: tuple[float, float, float, float] | None = None,
+    max_dist_px: float = 9.0,
+) -> tuple[float, float] | None:
+    """Находит ближайший к курсору ``(mx, my)`` 3D-отрезок из ``segs`` (``(2*K, 3)``).
+
+    Возвращает ``(dist_px, depth_wz)`` лучшего попадания в радиусе ``max_dist_px``
+    или ``None``, если ни один отрезок не попал в радиус.
+    """
+    if np is None or segs is None or mvp is None or viewport is None:
+        return None
+    arr = np.asarray(segs, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[1] != 3 or len(arr) < 2:
+        return None
+    count = (len(arr) // 2) * 2
+    if count < 2:
+        return None
+    pairs = arr[:count].reshape(-1, 2, 3)
+
+    if section_plane is not None:
+        clipped: list[tuple[np.ndarray, np.ndarray]] = []
+        for p0, p1 in pairs:
+            res = _clip_segment_to_plane(p0, p1, section_plane)
+            if res is not None:
+                clipped.append(res)
+        if not clipped:
+            return None
+        pairs = np.asarray(clipped, dtype=np.float64)
+
+    flat = pairs.reshape(-1, 3)
+    ones = np.ones((len(flat), 1), dtype=np.float64)
+    hom = np.concatenate([flat, ones], axis=1)
+    clip = hom @ np.asarray(mvp, dtype=np.float64).T
+    w = clip[:, 3]
+
+    w_pairs = w.reshape(-1, 2)
+    valid = (np.abs(w_pairs[:, 0]) > 1e-9) & (np.abs(w_pairs[:, 1]) > 1e-9)
+    if not np.any(valid):
+        return None
+
+    # Оставляем только сегменты с ненулевым clip.w
+    flat_valid = clip.reshape(-1, 2, 4)[valid]
+    ndc = flat_valid[:, :, :3] / flat_valid[:, :, 3:4]
+    wz = (ndc[:, :, 2] + 1.0) * 0.5
+    in_depth = (wz[:, 0] >= 0.0) & (wz[:, 0] <= 1.0) & (wz[:, 1] >= 0.0) & (wz[:, 1] <= 1.0)
+    if not np.any(in_depth):
+        return None
+
+    ndc = ndc[in_depth]
+    wz = wz[in_depth]
+
+    vx, vy, vw, vh = viewport
+    dpr_f = max(1e-6, float(dpr))
+    sx = (vx + (ndc[:, :, 0] + 1.0) * 0.5 * vw) / dpr_f
+    sy = (vh - (vy + (ndc[:, :, 1] + 1.0) * 0.5 * vh)) / dpr_f
+
+    ax, ay = sx[:, 0], sy[:, 0]
+    bx, by = sx[:, 1], sy[:, 1]
+    abx, aby = bx - ax, by - ay
+    len2 = abx * abx + aby * aby
+    cx, cy = float(cursor_xy[0]), float(cursor_xy[1])
+
+    safe_len2 = np.where(len2 > 1e-12, len2, 1.0)
+    t = np.where(len2 > 1e-12, ((cx - ax) * abx + (cy - ay) * aby) / safe_len2, 0.0)
+    t = np.clip(t, 0.0, 1.0)
+
+    px = ax + t * abx
+    py = ay + t * aby
+    dists = np.hypot(cx - px, cy - py)
+    depths = wz[:, 0] + t * (wz[:, 1] - wz[:, 0])
+
+    within = dists <= float(max_dist_px)
+    if not np.any(within):
+        return None
+
+    d_sub = dists[within]
+    z_sub = depths[within]
+    best_idx = int(np.argmin(d_sub))
+    return (float(d_sub[best_idx]), float(z_sub[best_idx]))
