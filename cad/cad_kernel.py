@@ -344,20 +344,41 @@ class CADKernel:
         if not edges:
             return None
 
-        seam_tshapes: set[Any] = set()
+        seam_edges: list[Any] = []
+        is_closed_fn = None
         try:
             from OCP.BRep import BRep_Tool
 
-            for face in target.faces():
-                for fe in face.edges():
-                    if BRep_Tool.IsClosed_s(fe.wrapped, face.wrapped):
-                        seam_tshapes.add(fe.wrapped.TShape())
+            is_closed_fn = getattr(BRep_Tool, "IsClosed_s", None) or getattr(BRep_Tool, "IsClosed", None)
         except ImportError:
-            # Без OCP (тестовые заглушки) фильтрация seam-рёбер недоступна
-            seam_tshapes = set()
+            # Без OCP (тестовые заглушки) проверка BRep_Tool.IsClosed_s недоступна
+            is_closed_fn = None
+
+        try:
+            for face in target.faces():
+                face_edges: list[Any] = []
+                for fe in face.edges():
+                    fw = getattr(fe, "wrapped", None)
+                    if fw is None:
+                        continue
+                    is_seam = False
+                    if is_closed_fn is not None:
+                        try:
+                            is_seam = bool(is_closed_fn(fw, face.wrapped))
+                        except Exception:
+                            logging.getLogger("nestcraft.cad_kernel").debug(
+                                "BRep_Tool.IsClosed check failed", exc_info=True
+                            )
+                    if not is_seam and hasattr(fw, "IsSame"):
+                        # Шовное ребро замкнутой поверхности (цилиндр, конус) входит в ту же грань дважды
+                        is_seam = any(fw.IsSame(prev) for prev in face_edges)
+                    face_edges.append(fw)
+                    if is_seam and hasattr(fw, "IsSame"):
+                        if not any(fw.IsSame(prev_seam) for prev_seam in seam_edges):
+                            seam_edges.append(fw)
         except Exception:
             logging.getLogger("nestcraft.cad_kernel").debug("seam edge detection failed", exc_info=True)
-            seam_tshapes = set()
+            seam_edges = []
 
         def _pt_xyz(v: Any) -> tuple[float, float, float]:
             if hasattr(v, "X") and hasattr(v, "Y") and hasattr(v, "Z"):
@@ -373,16 +394,16 @@ class CADKernel:
             return (float(v[0]), float(v[1]), float(v[2]))
 
         pts: list[tuple[float, float, float]] = []
-        seen_wrapped: set[Any] = set()
+        seen_wrapped: list[Any] = []
         for edge in edges:
             try:
                 wrapped = getattr(edge, "wrapped", None)
-                if wrapped is not None:
-                    if seam_tshapes and wrapped.TShape() in seam_tshapes:
+                if wrapped is not None and hasattr(wrapped, "IsSame"):
+                    if seam_edges and any(wrapped.IsSame(se) for se in seam_edges):
                         continue
-                    if wrapped in seen_wrapped:
+                    if any(wrapped.IsSame(prev) for prev in seen_wrapped):
                         continue
-                    seen_wrapped.add(wrapped)
+                    seen_wrapped.append(wrapped)
 
                 gtype = getattr(edge, "geom_type", None)
                 gname = str(getattr(gtype, "name", gtype) or "").upper()
