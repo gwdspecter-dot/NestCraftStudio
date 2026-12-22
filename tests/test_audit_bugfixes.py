@@ -284,7 +284,7 @@ def test_enter_room_product_edit_and_delete_room_product(qapp, monkeypatch, tmp_
     from ui.main_window import MainWindow
 
     monkeypatch.setattr(MainWindow, "_check_autosave_recovery", lambda self: False)
-    monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True: None)
+    monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True, vp=None: None)
     with AppContext.create_isolated(tmp_path / "catalog.db") as ctx:
         win = MainWindow(context=ctx)
         try:
@@ -340,7 +340,7 @@ def test_duplicate_selected_panel_and_live_resize_release(qapp, monkeypatch, tmp
     from ui.main_window import MainWindow
 
     monkeypatch.setattr(MainWindow, "_check_autosave_recovery", lambda self: False)
-    monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True: None)
+    monkeypatch.setattr(MainWindow, "_perform_autosave", lambda self, *, async_run=True, vp=None: None)
     with AppContext.create_isolated(tmp_path / "catalog.db") as ctx:
         win = MainWindow(context=ctx)
         try:
