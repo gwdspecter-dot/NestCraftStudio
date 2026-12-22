@@ -112,6 +112,7 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
             if hasattr(self._catalog, "ensure_default_groups"):
                 self._catalog.ensure_default_groups()
         except Exception as e:
+            _log.exception("Не удалось открыть каталог")
             QMessageBox.warning(self, "Каталог", f"Не удалось открыть каталог:\n{e}")
 
         root = QVBoxLayout(self)

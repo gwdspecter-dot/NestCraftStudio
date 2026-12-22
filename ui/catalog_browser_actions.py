@@ -148,6 +148,7 @@ class CatalogBrowserActionsMixin:
             self._catalog.commit()
             return True
         except Exception as e:
+            _log.exception("Не удалось сохранить кромку %s", edge.id)
             QMessageBox.critical(self, "Кромка", f"Не удалось сохранить:\n{e}")
             return False
 
@@ -241,6 +242,7 @@ class CatalogBrowserActionsMixin:
                 QMessageBox.warning(self, "Кромка", "Запись не найдена.")
                 return
         except Exception as ex:
+            _log.exception("Не удалось удалить кромку")
             QMessageBox.critical(self, "Кромка", f"Не удалось удалить:\n{ex}")
             return
 
@@ -299,6 +301,7 @@ class CatalogBrowserActionsMixin:
             # cache updated by service
             return True
         except Exception as e:
+            _log.exception("Не удалось сохранить материал %s", mat.id)
             QMessageBox.critical(self, "Материал", f"Не удалось сохранить:\n{e}")
             return False
 
@@ -535,6 +538,7 @@ class CatalogBrowserActionsMixin:
         try:
             self._catalog.insert_group(g)
         except Exception as e:
+            _log.exception("Не удалось создать группу каталога")
             QMessageBox.critical(self, "Группа", f"Не удалось создать:\n{e}")
             return
         self._reload_group_tree()
@@ -558,6 +562,7 @@ class CatalogBrowserActionsMixin:
         try:
             self._catalog.update_group(g)
         except Exception as e:
+            _log.exception("Не удалось переименовать группу каталога")
             QMessageBox.critical(self, "Группа", f"Не удалось переименовать:\n{e}")
             return
         self._reload_group_tree()
@@ -583,6 +588,7 @@ class CatalogBrowserActionsMixin:
         try:
             self._catalog.delete_group(gid)
         except Exception as e:
+            _log.exception("Не удалось удалить группу каталога %s", gid)
             QMessageBox.critical(self, "Группа", f"Не удалось удалить:\n{e}")
             return
         self._filter_group_ids = None
@@ -830,6 +836,7 @@ class CatalogBrowserActionsMixin:
                 QMessageBox.warning(self, "Материал", "Запись не найдена.")
                 return
         except Exception as e:
+            _log.exception("Не удалось удалить материал")
             QMessageBox.critical(self, "Материал", f"Не удалось удалить:\n{e}")
             return
 

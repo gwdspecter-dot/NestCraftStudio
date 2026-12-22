@@ -213,8 +213,8 @@ def test_app_context_wired_in_entry_and_ui_ast() -> None:
                 f"{rel}: в {cls_name}.__init__ отсутствует параметр '{expected_arg}'"
             )
 
-    menus_src = (ROOT_DIR / "ui/main_window_core/menus_toolbars.py").read_text(encoding="utf-8")
-    assert 'PropertiesDock(self, context=getattr(self, "app_context", None))' in menus_src
+    docks_src = (ROOT_DIR / "ui/main_window_core/status_docks.py").read_text(encoding="utf-8")
+    assert 'PropertiesDock(self, context=getattr(self, "app_context", None))' in docks_src
 
     tools_src = (ROOT_DIR / "ui/main_window_core/tools_catalog.py").read_text(encoding="utf-8")
     assert "CatalogBrowserDialog(self, target_panel_name=target_name, catalog=catalog)" in tools_src

@@ -68,7 +68,7 @@ def corner_bracket_is_asymmetric(bracket_params: dict[str, Any] | None) -> bool:
         return False
     w1 = _wing_tuple(bracket_params, 1)
     w2 = _wing_tuple(bracket_params, 2)
-    return any(abs(float(a) - float(b)) > 1e-6 for a, b in zip(w1, w2))
+    return any(abs(float(a) - float(b)) > 1e-6 for a, b in zip(w1, w2, strict=True))
 
 
 def next_corner_bracket_orientation(

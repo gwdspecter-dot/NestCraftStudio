@@ -118,10 +118,11 @@ def theme_for_mode(mode: str | None) -> ThemeColors:
 def is_system_dark() -> bool:
     """True, если ОС / Qt сообщает тёмную схему."""
     app = QApplication.instance()
-    if app is None:
+    if not isinstance(app, QApplication):
         return False
     try:
-        scheme = app.styleHints().colorScheme()
+        hints = app.styleHints()
+        scheme = hints.colorScheme() if hints is not None else None
         # Qt 6.5+
         if scheme == Qt.ColorScheme.Dark:
             return True
@@ -512,15 +513,15 @@ QTabBar::close-button:hover {{
 def apply_theme(app: QApplication | None = None, theme: ThemeColors | None = None) -> ThemeColors:
     """Применить палитру + stylesheet. По умолчанию — схема ОС."""
     global _current
-    app = app or QApplication.instance()
-    if app is None:
+    target_app = app if app is not None else QApplication.instance()
+    if not isinstance(target_app, QApplication):
         return _current
     c = theme or theme_for_system()
     _current = c
     icons_dir = Path(__file__).resolve().parent / "icons"
-    app.setPalette(build_palette(c))
-    app.setStyleSheet(build_stylesheet(c, icons_dir=icons_dir))
-    for w in app.topLevelWidgets():
+    target_app.setPalette(build_palette(c))
+    target_app.setStyleSheet(build_stylesheet(c, icons_dir=icons_dir))
+    for w in target_app.topLevelWidgets():
         refresh = getattr(w, "refresh_theme", None)
         if callable(refresh):
             try:
@@ -543,21 +544,23 @@ def apply_theme_mode(mode: str | None = None, app: QApplication | None = None) -
 
 def install_system_theme_watcher(app: QApplication | None = None) -> None:
     """Переключать тему при смене светлой/тёмной схемы ОС (Qt 6.5+), если выбран режим `system`."""
-    app = app or QApplication.instance()
-    if app is None:
+    target_app = app if app is not None else QApplication.instance()
+    if not isinstance(target_app, QApplication):
         return
     try:
-        hints = app.styleHints()
+        hints = target_app.styleHints()
+        if hints is None:
+            return
 
         def _on_scheme_changed(scheme=None) -> None:
             if _current_mode != "system":
                 return
             if scheme == Qt.ColorScheme.Dark:
-                apply_theme(app, DARK)
+                apply_theme(target_app, DARK)
             elif scheme == Qt.ColorScheme.Light:
-                apply_theme(app, LIGHT)
+                apply_theme(target_app, LIGHT)
             else:
-                apply_theme(app)
+                apply_theme(target_app)
 
         hints.colorSchemeChanged.connect(_on_scheme_changed)
         _log.debug("System colorScheme watcher installed")

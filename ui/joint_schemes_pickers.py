@@ -144,19 +144,19 @@ def _collect_available_fasteners(
             elif ftype == "corner_bracket" or fid.startswith("ctor_corner_bracket_") or ref.is_corner_bracket:
                 cb = ref.corner_bracket_params or {}
 
-                def _w_lbl(idx: int) -> str:
+                def _w_lbl(idx: int, params_map: dict) -> str:
                     s = "1" if idx == 1 else "2"
-                    wd = float(cb.get(f"d{s}", 0.0) or 0.0)
-                    wh = float(cb.get(f"h{s}", 0.0) or 0.0)
-                    wn = int(round(float(cb.get(f"n{s}", 0.0) or 0.0)))
-                    wb = float(cb.get(f"b{s}", 0.0) or 0.0)
+                    wd = float(params_map.get(f"d{s}", 0.0) or 0.0)
+                    wh = float(params_map.get(f"h{s}", 0.0) or 0.0)
+                    wn = int(round(float(params_map.get(f"n{s}", 0.0) or 0.0)))
+                    wb = float(params_map.get(f"b{s}", 0.0) or 0.0)
                     if wd <= 0 or wh <= 0 or wn <= 0:
                         return f"К{idx}: выкл"
                     rows_cnt = 2 if wb > 0.05 else 1
                     cnt_s = f"{wn}×2" if rows_cnt == 2 else f"{wn}"
                     return f"К{idx}: Ø{wd:g}×{wh:g} ({cnt_s})"
 
-                params = f"{_w_lbl(1)} | {_w_lbl(2)} мм"
+                params = f"{_w_lbl(1, cb)} | {_w_lbl(2, cb)} мм"
             elif ftype == "double_minifix" or fid.startswith("ctor_double_minifix_") or ref.is_double_minifix:
                 dm = ref.double_minifix_params or {}
                 dm_d = float(dm.get("d", d_edge) or 0.0)
@@ -228,10 +228,13 @@ class FastenerPickerDialog(QDialog):
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(["Источник", "Наименование", "Параметры сверления"])
         hdr = self._table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self._table.verticalHeader().setVisible(False)
+        if hdr is not None:
+            hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        vhdr = self._table.verticalHeader()
+        if vhdr is not None:
+            vhdr.setVisible(False)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

@@ -22,7 +22,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check models cad domain infra app ui tests main.py
       - name: mypy
-        run: mypy models cad domain infra app
+        run: mypy
       # build123d в requirements, но тяжёлые B-Rep тесты помечены slow — здесь их пропускаем
       - run: pytest -m "not slow and not gui"
         env:

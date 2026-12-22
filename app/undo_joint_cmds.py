@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 
 from app.undo_base import Command
+from domain.assoc import AssocRef, apply_assoc_refs
+from domain.joint import JointRecord, apply_joints
 
 
 class PlaceJointFastenerCommand(Command):
@@ -52,7 +54,6 @@ class PlaceJointFastenerCommand(Command):
 
     def redo(self) -> None:
         if self.joint_record is not None and self.block is not None:
-            from domain.joint import apply_joints
 
             if not hasattr(self.block, "joints") or self.block.joints is None:
                 self.block.joints = []
@@ -114,7 +115,6 @@ class AddJointCommand(Command):
         self.joint_record = joint_record
 
     def redo(self) -> None:
-        from domain.joint import apply_joints
 
         if not hasattr(self.block, "joints") or self.block.joints is None:
             self.block.joints = []
@@ -128,7 +128,6 @@ class AddJointCommand(Command):
         apply_joints(self.block)
 
     def undo(self) -> None:
-        from domain.joint import apply_joints
 
         if hasattr(self.block, "joints") and self.block.joints is not None:
             rec_uid = str(getattr(self.joint_record, "uid", ""))
@@ -167,7 +166,6 @@ class EditJointCommand(Command):
             self.new_state = copy.deepcopy(next_cmd.new_state)
 
     def _apply_state(self, state: dict) -> None:
-        from domain.joint import JointRecord, apply_joints
 
         joints = getattr(self.block, "joints", None) or []
         for idx, jr in enumerate(joints):
@@ -201,7 +199,6 @@ class DeleteJointCommand(Command):
                 break
 
     def redo(self) -> None:
-        from domain.joint import apply_joints
 
         if hasattr(self.block, "joints") and self.block.joints is not None:
             for idx, jr in enumerate(self.block.joints):
@@ -215,7 +212,6 @@ class DeleteJointCommand(Command):
         apply_joints(self.block)
 
     def undo(self) -> None:
-        from domain.joint import apply_joints
 
         if self._removed_record is None:
             return
@@ -241,7 +237,6 @@ class AddAssocRefCommand(Command):
         self.assoc_ref = assoc_ref
 
     def redo(self) -> None:
-        from domain.assoc import apply_assoc_refs
 
         if not hasattr(self.block, "assoc_refs") or self.block.assoc_refs is None:
             self.block.assoc_refs = []
@@ -255,7 +250,6 @@ class AddAssocRefCommand(Command):
         apply_assoc_refs(self.block)
 
     def undo(self) -> None:
-        from domain.assoc import apply_assoc_refs
 
         if hasattr(self.block, "assoc_refs") and self.block.assoc_refs is not None:
             rec_uid = str(getattr(self.assoc_ref, "uid", ""))
@@ -294,7 +288,6 @@ class EditAssocRefCommand(Command):
             self.new_state = copy.deepcopy(next_cmd.new_state)
 
     def _apply_state(self, state: dict) -> None:
-        from domain.assoc import AssocRef, apply_assoc_refs
 
         refs = getattr(self.block, "assoc_refs", None) or []
         for idx, ref in enumerate(refs):
@@ -325,7 +318,6 @@ class DeleteAssocRefCommand(Command):
             if str(getattr(ref, "uid", "")) == self.assoc_uid:
                 self._removed_index = idx
                 # Снимок через to_dict, чтобы не делить мутабельный params
-                from domain.assoc import AssocRef
 
                 if isinstance(ref, AssocRef):
                     self._removed_record = AssocRef.from_dict(ref.to_dict())
@@ -336,7 +328,6 @@ class DeleteAssocRefCommand(Command):
                 break
 
     def redo(self) -> None:
-        from domain.assoc import AssocRef, apply_assoc_refs
 
         if hasattr(self.block, "assoc_refs") and self.block.assoc_refs is not None:
             for idx, ref in enumerate(self.block.assoc_refs):
@@ -355,7 +346,6 @@ class DeleteAssocRefCommand(Command):
         apply_assoc_refs(self.block)
 
     def undo(self) -> None:
-        from domain.assoc import AssocRef, apply_assoc_refs
 
         if self._removed_record is None:
             return

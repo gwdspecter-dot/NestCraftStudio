@@ -4,12 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.scene_controller import SceneController
 from app.undo_base import Command
+from domain.drivers import (
+    DRIVABLE_ATTRS,
+    apply_block_drivers,
+    apply_panel_drivers,
+    clear_driver,
+    set_driver,
+)
+from domain.joint import apply_joints
 from domain.relations import (
     reapply_blocks_relations,
     reapply_panel_block_features as _reapply_panel_block_joints,
 )
+from domain.validation import (
+    ValidationError,
+    cabinet_params_from_obj,
+    validate_cabinet_params,
+)
 from infra.logging_setup import get_logger
+from infra.project_io import _panel_to_dict
+from models.panel import assign_block_positions, bind_scene_blocks
 from models.panel_modifiers import normalize_modifiers_list
 
 _log = get_logger("undo")
@@ -24,7 +40,6 @@ class AddPanelCommand(Command):
         self._block_was_missing = False
 
     def redo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         if self.block not in self.blocks:
             self.blocks.append(self.block)
@@ -36,7 +51,6 @@ class AddPanelCommand(Command):
         reapply_blocks_relations(self.blocks)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         if self.panel in self.block.panels:
             self.block.panels.remove(self.panel)
@@ -94,7 +108,6 @@ class DeleteItemsCommand(Command):
         return bool(self.removed_blocks or self.removed_panels)
 
     def redo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         had_joints = bool(self.removed_joints) or any(
             getattr(b, "joints", None) for b in self.blocks
@@ -112,7 +125,6 @@ class DeleteItemsCommand(Command):
         reapply_blocks_relations(self.blocks, force_joints=had_joints)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         for i, b in sorted(self.removed_blocks, key=lambda t: t[0]):
             if b not in self.blocks:
@@ -302,7 +314,6 @@ class EditPropertyCommand(Command):
     def _resolve_material_side_effects(self, name_or_id: str) -> None:
         """Подбирает material_id и color по введённому имени / id через SceneController."""
         try:
-            from app.scene_controller import SceneController
 
             ctrl = SceneController.instance()
             mid, mname, mcolor, _mat_t, found = ctrl.resolve_material(
@@ -339,7 +350,6 @@ class EditPropertyCommand(Command):
 
     def _snapshot_cabinet_panels_by_role(self) -> dict[str, dict]:
         """Снимает словари текущих панелей корпуса по ролям перед структурным rebuild()."""
-        from infra.project_io import _panel_to_dict
 
         snap: dict[str, dict] = {}
         for p in getattr(self.obj, "panels", None) or []:
@@ -409,11 +419,6 @@ class EditPropertyCommand(Command):
                         self.obj.set_edge(s, value)
         else:
             if self._is_cabinet() and self.attr_name in self.CABINET_VALIDATED_ATTRS:
-                from domain.validation import (
-                    ValidationError,
-                    cabinet_params_from_obj,
-                    validate_cabinet_params,
-                )
 
                 errs = validate_cabinet_params(
                     **cabinet_params_from_obj(self.obj, {self.attr_name: value})
@@ -475,7 +480,6 @@ class EditPropertyCommand(Command):
         # 1.5. Флаг «Сборочная единица» блока — управляет расстановкой позиций
         if attr == "is_assembly":
             if is_redo:
-                from models.panel import assign_block_positions
 
                 assign_block_positions(self.obj, getattr(self.obj, "_scene_blocks", None))
             else:
@@ -509,7 +513,6 @@ class EditPropertyCommand(Command):
                     dz = new - old
                 self._shift_cabinet_panels(dx, dy, dz)
                 if getattr(self.obj, "joints", None):
-                    from domain.joint import apply_joints
 
                     apply_joints(self.obj)
                 return
@@ -532,7 +535,6 @@ class EditPropertyCommand(Command):
                         self._removed_panels_by_role[role] = pdict
                 # Пересчёт персистентных формул на панелях (cw/ch/cd)
                 try:
-                    from domain.drivers import apply_block_drivers
 
                     apply_block_drivers(self.obj)
                 except Exception:  # noqa: BLE001 — граница вычисления пользовательских формул драйверов
@@ -567,7 +569,6 @@ class EditPropertyCommand(Command):
             return
         if not hasattr(self.obj, "drivers"):
             return
-        from domain.drivers import DRIVABLE_ATTRS, clear_driver, set_driver
 
         if self.attr_name not in DRIVABLE_ATTRS:
             return
@@ -577,7 +578,6 @@ class EditPropertyCommand(Command):
             else:
                 set_driver(self.obj, self.attr_name, self.formula_expr)
                 try:
-                    from domain.drivers import apply_panel_drivers
 
                     apply_panel_drivers(self.obj, attrs={self.attr_name})
                 except Exception:  # noqa: BLE001 — граница вычисления формулы драйвера панели
@@ -586,7 +586,6 @@ class EditPropertyCommand(Command):
             if self._old_driver:
                 set_driver(self.obj, self.attr_name, self._old_driver)
                 try:
-                    from domain.drivers import apply_panel_drivers
 
                     apply_panel_drivers(self.obj, attrs={self.attr_name})
                 except Exception:  # noqa: BLE001 — граница восстановления формулы драйвера панели
@@ -618,13 +617,11 @@ class ReplaceBlocksCommand(Command):
         self.new_blocks = list(new_blocks)
 
     def redo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         self.blocks_ref[:] = list(self.new_blocks)
         bind_scene_blocks(self.blocks_ref)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         self.blocks_ref[:] = list(self.old_blocks)
         bind_scene_blocks(self.blocks_ref)

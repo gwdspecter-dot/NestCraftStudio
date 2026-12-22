@@ -46,7 +46,7 @@ except ImportError:  # Headless
                 setattr(instance, self._attr_name, sig)
             return sig
 
-    def pyqtSignal(*_types: Any) -> Any:  # type: ignore[misc]
+    def pyqtSignal(*_types: Any) -> Any:  # type: ignore[no-redef]
         return _HeadlessSignalDescriptor()
 
     class Qt:  # type: ignore[no-redef]
@@ -78,8 +78,8 @@ except ImportError:  # Headless
         def setWidget(self, _w: Any) -> None:
             pass
 
-        def setWindowTitle(self, title: str) -> None:
-            self._title = title
+        def setWindowTitle(self, title: str | None) -> None:
+            self._title = str(title or "")
 
     class QVBoxLayout:  # type: ignore[no-redef]
         def __init__(self, *_a: Any) -> None:
@@ -118,7 +118,7 @@ except ImportError:  # Headless
         def setWordWrap(self, _v: bool) -> None:
             pass
 
-        def setStyleSheet(self, _s: str) -> None:
+        def setStyleSheet(self, _s: str | None) -> None:
             pass
 
     class QPushButton(QWidget):  # type: ignore[no-redef]
@@ -225,8 +225,8 @@ except ImportError:  # Headless
         def currentData(self) -> Any:
             return self.itemData(self._index)
 
-        def blockSignals(self, _b: bool) -> None:
-            pass
+        def blockSignals(self, _b: bool) -> bool:
+            return False
 
     class QDoubleSpinBox(QWidget):  # type: ignore[no-redef]
         editingFinished = pyqtSignal()

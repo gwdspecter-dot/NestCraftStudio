@@ -389,7 +389,7 @@ class MainWindowRoomViewControlsMixin:
         if prod is None:
             return
 
-        self._editing_room_context = {
+        self._editing_room_context: dict | None = {
             "room_workspace": vp.room_workspace.clone(),
             "room_blocks": list(vp.blocks),
             "product_uid": prod.uid,
@@ -491,7 +491,7 @@ class MainWindowRoomViewControlsMixin:
         self.order_number = str(ctx.get("room_order_number") or "")
         restored_path = ctx.get("room_project_path")
         if restored_path != self.project_path:
-            self._loaded_from_newer_version = None
+            self._loaded_from_newer_version: str | None = None
         self.project_path = restored_path
         self.mark_modified(True)
         self._sync_bounding_frame_action(vp)

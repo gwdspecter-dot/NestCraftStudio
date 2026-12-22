@@ -215,7 +215,7 @@ def _build_modifier_wire_segments(panel, mod: PanelModifier) -> list[tuple[float
         bot_pts = [_face_world_pt(panel, face, u, v, depth_mm) for u, v in loop_uv]
         segs.extend(_loop_to_segments(top_pts, closed=True))
         segs.extend(_loop_to_segments(bot_pts, closed=True))
-        for a, b in zip(top_pts, bot_pts):
+        for a, b in zip(top_pts, bot_pts, strict=True):
             segs.extend([a, b])
         return segs
 
@@ -277,7 +277,7 @@ def _build_modifier_wire_segments(panel, mod: PanelModifier) -> list[tuple[float
         bot_pts = [_face_world_pt(panel, face, u, v, dep) for u, v in loop_uv]
         segs.extend(_loop_to_segments(top_pts, closed=True))
         segs.extend(_loop_to_segments(bot_pts, closed=True))
-        for a, b in zip(top_pts, bot_pts):
+        for a, b in zip(top_pts, bot_pts, strict=True):
             segs.extend([a, b])
         return segs
 

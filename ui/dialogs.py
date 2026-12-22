@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, ClassVar
+
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -33,25 +35,26 @@ class SmartDoubleSpinBox(QDoubleSpinBox):
         self._context_obj = context_obj
         self.setToolTip("Поддерживаются числа и формулы: например, 600 - 32, 720 / 3, (800 - 48) / 2")
 
-    def validate(self, text: str, pos: int):
-        s = (text or "").strip()
+    def validate(self, text: str | None, pos: int):
+        raw = text or ""
+        s = raw.strip()
         if not s:
-            return (QValidator.State.Intermediate, text, pos)
+            return (QValidator.State.Intermediate, raw, pos)
         if any(ch not in self._ALLOWED_CHARS for ch in s):
-            return (QValidator.State.Invalid, text, pos)
+            return (QValidator.State.Invalid, raw, pos)
         try:
             env = context_vars_from_object(self._context_obj, current_value=float(self.value()))
             val = eval_math_expression(s, current_value=float(self.value()), variables=env)
             if self.minimum() <= val <= self.maximum():
-                return (QValidator.State.Acceptable, text, pos)
-            return (QValidator.State.Intermediate, text, pos)
+                return (QValidator.State.Acceptable, raw, pos)
+            return (QValidator.State.Intermediate, raw, pos)
         except ValueError:
-            return (QValidator.State.Intermediate, text, pos)
+            return (QValidator.State.Intermediate, raw, pos)
 
-    def valueFromText(self, text: str) -> float:
+    def valueFromText(self, text: str | None) -> float:
         try:
             env = context_vars_from_object(self._context_obj, current_value=float(self.value()))
-            val = eval_math_expression(text, current_value=float(self.value()), variables=env)
+            val = eval_math_expression(text or "", current_value=float(self.value()), variables=env)
             return min(max(val, float(self.minimum())), float(self.maximum()))
         except ValueError:
             return float(self.value())
@@ -203,7 +206,7 @@ class HoleDialog(QDialog):
     """
 
     # Fallback, если каталог недоступен
-    _FALLBACK = [
+    _FALLBACK: ClassVar[list[dict[str, Any]]] = [
         {"id": "", "label": "Евровинт Ø7 × 50", "dia": 7.0, "depth": 50.0, "axis": "X",
          "face_dia": 7.0, "face_depth": 0.0, "edge_dia": 5.0, "edge_depth": 38.0},
         {"id": "", "label": "Шкант Ø8 × 30", "dia": 8.0, "depth": 30.0, "axis": "X",
@@ -232,9 +235,9 @@ class HoleDialog(QDialog):
 
         # ── Параметры отверстия ───────────────────────────────
         self.diameter = self._make_spin(7.0, min_val=1.0, max_val=50.0)
-        self.depth = self._make_spin(50.0, min_val=1.0, max_val=200.0)
+        self.depth_spin = self._make_spin(50.0, min_val=1.0, max_val=200.0)
         form.addRow("Диаметр, мм:", self.diameter)
-        form.addRow("Глубина, мм:", self.depth)
+        form.addRow("Глубина, мм:", self.depth_spin)
 
         self.axis = QComboBox()
         self.axis.addItems(["X", "Y", "Z"])
@@ -337,7 +340,7 @@ class HoleDialog(QDialog):
             return
         p = self._presets[index]
         self.diameter.setValue(float(p["dia"]))
-        self.depth.setValue(float(p["depth"]))
+        self.depth_spin.setValue(float(p["depth"]))
         self.axis.setCurrentText(p.get("axis", "X"))
 
         face_d = p.get("face_dia", p["dia"])
@@ -369,7 +372,7 @@ class HoleDialog(QDialog):
             self.hy.value(),
             self.hz.value(),
             self.diameter.value() / 2.0,
-            self.depth.value(),
+            self.depth_spin.value(),
             self.axis.currentText(),
         )
 

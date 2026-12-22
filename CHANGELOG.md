@@ -22,12 +22,23 @@
 - Пункты **«Открыть рабочую папку…»** и **«Настройки рабочей папки…»** перенесены из меню **«Файл»** в новое меню **«Параметры»**.
 - Из меню **«Файл»** удалён пункт **«Новый пустой проект»** — вместо него используется **«Создать модель…»** (`Ctrl+N`), открывающий диалог создания изделия или помещения в новой вкладке.
 - Обновлён экран загрузки приложения (`ui/splash.py`): однотонный тёмный фон, трёхцветный заголовок **NestCraft Studio**, описание, бейджи стека и лицензии, векторная эмблема `logo.svg` и скруглённый оранжево-синий прогресс-бар с кэшированием статичного фона.
+- **Потокобезопасный LRU-кэш коллизий** (`cad/cad_kernel.py`, `tests/test_collision_cache_lru.py`): `CADKernel._COLLISION_CACHE` переведён на `OrderedDict` под `threading.Lock`; при переполнении вытесняются только самые старые записи (`popitem(last=False)`) вместо сброса всего кэша целиком.
+- **Декомпозиция крупных модулей и сокращение ленивых импортов** (`ui/viewcube.py`, `ui/viewcube_geometry.py`, `ui/main_window_core/menus_toolbars.py`, `ui/main_window_core/status_docks.py`, `app/undo.py`, `app/undo_panel_cmds.py`, `app/undo_joint_cmds.py`, `tests/test_architecture.py`):
+  - `ui/viewcube.py` разделён на чистую 3D-геометрию и hit-test (`ui/viewcube_geometry.py`) и QPainter-рендер с фасадом (`ui/viewcube.py`);
+  - из `ui/main_window_core/menus_toolbars.py` вынесен миксин `MainWindowStatusDocksMixin` (`ui/main_window_core/status_docks.py`) для док-панелей, строки состояния и окон справки;
+  - из `app/undo.py`, `app/undo_panel_cmds.py`, `app/undo_joint_cmds.py`, `ui/viewcube.py` и `ui/main_window_core/menus_toolbars.py` устранены 40 ленивых внутренних импортов, обновлён `LEGACY_LAZY_IMPORT_BASELINE`.
+- **Расширены статический анализ и тестовое покрытие** (`pyproject.toml`, `.github/workflows/tests.yml`, `tests/test_brep_extended_slow.py`, `tests/test_large_scene_benchmark.py`):
+  - в `ruff` включены правила `B` (bugbear), `T20` (запрет `print()` в рабочем коде) и `RUF012`, исправлены все замечания в кодовой базе;
+  - в `[tool.mypy]` и CI добавлены 39 проверенных модулей `ui/` (всего 132 файла под контролем `mypy`);
+  - добавлены 9 интеграционных `@pytest.mark.slow` B-Rep тестов (глухие/сквозные отверстия по `X`/`Y`/`Z`, пазы и отверстия при повороте `Extrinsic.XYZ`, касающиеся и повёрнутые панели, модификатор `rect_cutout`) и нагрузочный тест на 30 шкафов (180+ панелей).
 
 ### Fixed
 - Луч выбора и пересечения с панелью (`_intersect_ray_panel` в `ui/viewport_core/mouse_release_pick.py`, `ray_intersect_mesh` в `cad/math3d.py`) теперь уточняет попадание по B-Rep треугольникам (`mesh_data`) для деталей с вырезами, пазами или отверстиями, благодаря чему клик сквозь вырез или L-вырез выбирает деталь позади.
 - Привязка к сетке в 2D ортографическом виде (`ui/viewport_core/panel_placement.py`, `ui/viewport_core/snapping.py`) больше не отключается, когда курсор попадает на плоскую поверхность панели при включённом «Магните»: по экранным осям точка привязывается к узлам сетки (координата по оси глубины поверхности сохраняется). Для свободного попадания в поверхность без сетки в 2D-виде можно удерживать `Ctrl` или отключить сетку.
 - Контур (рёбра) панелей с пазами, отверстиями и параметрическими обработками (`cad/cad_kernel.py`, `app/geometry_service.py`, `models/panel_core.py`, `ui/viewport_core/scene_render.py`) теперь строится по точным B-Rep рёбрам из `build123d` (`CADKernel.get_edge_segments`) вместо нетронутого габаритного параллелепипеда и отдельной коробки паза; шовные рёбра цилиндров (`seam edges`) отфильтровываются.
 - В импорте XML БАЗИС-Мебельщика (`infra/catalog/bazis_xml_import.py`) очищаются буквы дисков Windows и двоеточия в путях текстур и добавлена проверка вложенности `is_relative_to`, чтобы файлы не копировались за пределы папки `Текстуры`.
+- Исправлена отрисовка маркера магнитной привязки в 2D-оверлее постановки панелей (`ui/viewport_core/panel_placement_draw.py`): в `QPainter.drawPolygon` передаётся `QPolygon(poly)` вместо `list[QPoint]`.
+- В `HoleDialog` (`ui/dialogs.py`) поле глубины переименовано в `depth_spin`, чтобы не перекрывать унаследованный метод `QPaintDevice.depth()`; в `ui/catalog_browser.py` и `ui/catalog_browser_actions.py` добавлено логирование стектрейсов (`_log.exception`) при ошибках операций каталога; в `infra/project_io.py` устранено дублирование инициализации WinAPI `kernel32` (единая точка `_ensure_win_k32`).
 
 ## [0.0.27] - 2026-12-21
 

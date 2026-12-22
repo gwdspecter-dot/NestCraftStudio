@@ -413,11 +413,21 @@ class ViewportSceneRenderMixin:
         )
 
     def _draw_panel_edges(self, p: Panel, color, include_features: bool = True):
-        """Контур панели (точные B-Rep рёбра или AABB/OBB с пазами и отверстиями)."""
+        """Контур панели (точные B-Rep рёбра или AABB/OBB с пазами) + внутренний каркас отверстий."""
         edge_data = getattr(p, "edge_data", None)
         has_brep_edges = edge_data is not None and len(edge_data) >= 2
         if has_brep_edges:
             self._draw_lines(edge_data, color, 1.0)
+            if not include_features:
+                return
+            # Окружности отверстий уже есть в B-Rep edge_data — дорисовываем только образующие и ось,
+            # чтобы отверстия и крепёж внутри детали оставались читаемыми в X-Ray и каркасном виде.
+            for hole in getattr(p, "holes", []):
+                hx, hy, hz, radius, length, axis = hole[:6]
+                self._draw_panel_hole_wire(
+                    p, hx, hy, hz, radius, length, axis,
+                    segs=24, color=color, width=1.0, draw_circles=False,
+                )
             return
         if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "world_corners"):
             corners = p.world_corners()
@@ -567,7 +577,8 @@ class ViewportSceneRenderMixin:
         self._draw_lines(np.asarray(pts, dtype=np.float32), color, width)
 
     def _draw_cylinder_wire(self, cx, cy, cz, radius, length, axis, segs=20,
-                            color=(0.95, 0.55, 0.05), axis_vec=None, u_vec=None, v_vec=None, width=2.0):
+                            color=(0.95, 0.55, 0.05), axis_vec=None, u_vec=None, v_vec=None, width=2.0,
+                            draw_circles: bool = True):
         r = max(float(radius), 0.5)
         L = float(length)
         if L < 1e-6:
@@ -596,12 +607,13 @@ class ViewportSceneRenderMixin:
             c0 = circle(0.0)
             c1 = circle(L)
             pts = []
-            for i in range(segs):
-                j = (i + 1) % segs
-                pts.append(c0[i])
-                pts.append(c0[j])
-                pts.append(c1[i])
-                pts.append(c1[j])
+            if draw_circles:
+                for i in range(segs):
+                    j = (i + 1) % segs
+                    pts.append(c0[i])
+                    pts.append(c0[j])
+                    pts.append(c1[i])
+                    pts.append(c1[j])
             step = max(1, segs // 8)
             for i in range(0, segs, step):
                 pts.append(c0[i])
@@ -627,13 +639,14 @@ class ViewportSceneRenderMixin:
         c0 = circle(0.0)
         c1 = circle(L)
         pts = []
-        # торцы как LINE_LOOP → пары сегментов
-        for i in range(segs):
-            j = (i + 1) % segs
-            pts.append(c0[i])
-            pts.append(c0[j])
-            pts.append(c1[i])
-            pts.append(c1[j])
+        if draw_circles:
+            # торцы как LINE_LOOP → пары сегментов
+            for i in range(segs):
+                j = (i + 1) % segs
+                pts.append(c0[i])
+                pts.append(c0[j])
+                pts.append(c1[i])
+                pts.append(c1[j])
         step = max(1, segs // 8)
         for i in range(0, segs, step):
             pts.append(c0[i])
@@ -653,7 +666,8 @@ class ViewportSceneRenderMixin:
     def _draw_panel_hole_wire(self, p: Panel, hx: float, hy: float, hz: float, radius: float,
                               length: float, axis: str, segs: int = 20,
                               color=(0.95, 0.55, 0.05), width: float = 2.0,
-                              dx: float = 0.0, dy: float = 0.0, dz: float = 0.0):
+                              dx: float = 0.0, dy: float = 0.0, dz: float = 0.0,
+                              draw_circles: bool = True):
         """Отрисовка каркаса отверстия с учётом поворота панели (OBB)."""
         if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "local_to_world") and hasattr(p, "rotate_vector"):
             cx, cy, cz = p.local_to_world(hx, hy, hz)
@@ -675,10 +689,14 @@ class ViewportSceneRenderMixin:
             self._draw_cylinder_wire(
                 cx, cy, cz, radius, length, axis, segs=segs, color=color,
                 axis_vec=axis_vec, u_vec=u_vec, v_vec=v_vec, width=width,
+                draw_circles=draw_circles,
             )
         else:
             cx, cy, cz = p.x + dx + hx, p.y + dy + hy, p.z + dz + hz
-            self._draw_cylinder_wire(cx, cy, cz, radius, length, axis, segs=segs, color=color, width=width)
+            self._draw_cylinder_wire(
+                cx, cy, cz, radius, length, axis, segs=segs, color=color, width=width,
+                draw_circles=draw_circles,
+            )
 
     def _draw_hole_marker(self, p: Panel, hole: tuple):
         hx, hy, hz, radius, length, axis = hole[:6]

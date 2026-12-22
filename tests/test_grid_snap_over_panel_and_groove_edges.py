@@ -157,7 +157,7 @@ def test_draw_panel_edges_uses_brep_edge_data_when_present() -> None:
             self.lines_calls: list[np.ndarray] = []
             self.box_calls: int = 0
             self.oriented_calls: int = 0
-            self.hole_calls: int = 0
+            self.hole_calls: list[bool] = []
 
         def _draw_lines(self, pts, color, width=1.0) -> None:
             self.lines_calls.append(np.asarray(pts, dtype=np.float32))
@@ -169,7 +169,7 @@ def test_draw_panel_edges_uses_brep_edge_data_when_present() -> None:
             self.oriented_calls += 1
 
         def _draw_panel_hole_wire(self, *args, **kwargs) -> None:
-            self.hole_calls += 1
+            self.hole_calls.append(bool(kwargs.get("draw_circles", True)))
 
     p = Panel("Боковина", 0.0, 0.0, 0.0, 16.0, 720.0, 500.0, rebuild=False)
     p.grooves = [(10.0, 0.0, 16.0, 6.0, 720.0, 4.0)]
@@ -183,14 +183,32 @@ def test_draw_panel_edges_uses_brep_edge_data_when_present() -> None:
     assert np.allclose(rec.lines_calls[0], sample_edges)
     assert rec.box_calls == 0
     assert rec.oriented_calls == 0
-    assert rec.hole_calls == 0
+    # Внутренний каркас отверстий (образующие и ось) рисуется, но без дублирования окружностей B-Rep
+    assert rec.hole_calls == [False]
+
+    # Проверяем реальную генерацию сегментов _draw_cylinder_wire с draw_circles=False vs True
+    lines_only: list[np.ndarray] = []
+
+    class _CylRecorder(ViewportSceneRenderMixin):
+        def _draw_lines(self, pts, color, width=1.0) -> None:
+            lines_only.append(np.asarray(pts, dtype=np.float32))
+
+    cyl_rec = _CylRecorder()
+    cyl_rec._draw_cylinder_wire(0.0, 0.0, 0.0, 4.0, 13.0, "X", segs=24, draw_circles=False)
+    assert len(lines_only) == 1
+    assert len(lines_only[0]) == 18  # 8 образующих + 1 ось = 9 отрезков × 2 вершины
+
+    # При include_features=False внутренний каркас отверстий не рисуется
+    rec_nof = _EdgeRecorder()
+    rec_nof._draw_panel_edges(p, (0.15, 0.15, 0.15), include_features=False)
+    assert rec_nof.hole_calls == []
 
     # При отсутствии edge_data сохраняется fallback на каркас бокса и фич
     p.edge_data = None
     rec2 = _EdgeRecorder()
     rec2._draw_panel_edges(p, (0.15, 0.15, 0.15), include_features=True)
     assert rec2.box_calls == 2  # бокс панели + бокс паза
-    assert rec2.hole_calls == 1
+    assert rec2.hole_calls == [True]
 
 
 @pytest.mark.slow

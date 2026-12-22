@@ -654,7 +654,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "hinge_params": getattr(pl, "hinge_params", None),
                 "corner_bracket_params": (
                     {
-                        **dict(getattr(pl, "corner_bracket_params")),
+                        **dict(pl.corner_bracket_params),
                         **(
                             {"bracket_side": int(record.params["bracket_side"])}
                             if isinstance(record.params, dict) and record.params.get("bracket_side") is not None
@@ -666,21 +666,19 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                             else {}
                         ),
                     }
-                    if isinstance(getattr(pl, "corner_bracket_params", None), dict)
-                    and getattr(pl, "corner_bracket_params", None)
+                    if isinstance(pl.corner_bracket_params, dict) and pl.corner_bracket_params
                     else None
                 ),
                 "double_minifix_params": (
                     {
-                        **dict(getattr(pl, "double_minifix_params")),
+                        **dict(pl.double_minifix_params),
                         **(
                             {"cam_side": int(record.params["cam_side"])}
                             if isinstance(record.params, dict) and record.params.get("cam_side") is not None
                             else {}
                         ),
                     }
-                    if isinstance(getattr(pl, "double_minifix_params", None), dict)
-                    and getattr(pl, "double_minifix_params", None)
+                    if isinstance(pl.double_minifix_params, dict) and pl.double_minifix_params
                     else None
                 ),
             }

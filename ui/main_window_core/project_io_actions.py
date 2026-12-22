@@ -156,7 +156,7 @@ class MainWindowProjectIOMixin:
             return False
         if hasattr(vp, "_free_all_panel_gpu"):
             vp._free_all_panel_gpu()
-        self._editing_room_context = None
+        self._editing_room_context: dict | None = None
         if res.workspace_mode == "room" and res.room_workspace is not None:
             vp.blocks[:] = list(res.blocks)
             bind_scene_blocks(vp.blocks)
@@ -176,7 +176,7 @@ class MainWindowProjectIOMixin:
             )
         vp.undo_stack.clear()
         self.project_path = orig_path if orig_path else None
-        self._loaded_from_newer_version = None
+        self._loaded_from_newer_version: str | None = None
         self.project_name = proj_label
         self.order_number = order_num
         self.is_modified = True

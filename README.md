@@ -180,7 +180,7 @@ nestcraft_studio/
 │   ├── home_page.py             # Домашняя страница («Запуск» и «Последние файлы»)
 │   ├── viewport.py              # Фасад Viewport3D и CentralWorkspace (OpenGL 3.3 Core)
 │   ├── viewport_core/           # Подмодули 3D-вьюпорта (шейдеры, камера, привязки, GPU, рендер, инструменты, ввод)
-│   ├── viewcube.py              # Интерактивный 3D ViewCube и анимация камеры
+│   ├── viewcube.py              # Интерактивный 3D ViewCube (рендер QPainter + фасад над viewcube_geometry.py)
 │   ├── theme.py                 # Светлая и тёмная тема (VS Code-style)
 │   ├── splash.py                # Экран загрузки
 │   ├── dialogs.py               # SmartDoubleSpinBox, диалоги панели, сверления, массива, зеркала
@@ -256,9 +256,9 @@ QT_QPA_PLATFORM=offscreen pytest -m "not slow and not gui"
 # Тесты на реальном ядре build123d / OpenCASCADE
 QT_QPA_PLATFORM=offscreen pytest -m slow
 
-# Статический анализ и проверка типов
-ruff check models cad domain infra app ui tests
-mypy models cad domain infra app
+# Статический анализ и проверка типов (5 слоёв + проверенные модули ui/ из pyproject.toml)
+ruff check models cad domain infra app ui tests main.py
+mypy
 ```
 
 Сборка чистого архива исходников (без `__pycache__`, кэшей и БД):

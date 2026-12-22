@@ -602,7 +602,7 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
             cur_holes = [hole_geometry(h) for h in (getattr(p, "holes", []) or []) if len(h) >= 6]
             old_holes = old_holes_by_id.get(id(p), [])
             if len(cur_holes) != len(old_holes) or any(
-                not holes_equal(a, b) for a, b in zip(cur_holes, old_holes)
+                not holes_equal(a, b) for a, b in zip(cur_holes, old_holes, strict=True)
             ):
                 p._gl_arrays = None
                 if hasattr(p, "rebuild_geometry"):

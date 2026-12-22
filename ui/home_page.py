@@ -139,8 +139,8 @@ class _RecentFilesList(QListWidget):
 
     enter_pressed = pyqtSignal(QListWidgetItem)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:  # noqa: N802
+        if event is not None and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             item = self.currentItem()
             if item is not None:
                 self.enter_pressed.emit(item)
@@ -517,7 +517,10 @@ class HomePage(QWidget):
         menu = QMenu(self)
         act_open = menu.addAction("Открыть")
         act_remove = menu.addAction("Убрать из списка")
-        chosen = menu.exec(self.recent_list.viewport().mapToGlobal(pos))
+        vp = self.recent_list.viewport()
+        if vp is None:
+            return
+        chosen = menu.exec(vp.mapToGlobal(pos))
         if chosen is act_open:
             self.recent_file_requested.emit(path)
         elif chosen is act_remove:

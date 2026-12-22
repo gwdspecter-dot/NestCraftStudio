@@ -636,8 +636,12 @@ class WallGapReportDialog(QDialog):
 
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Точка замера", "Отклонение стены, мм", "Зазор, мм", "Статус"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        vhdr = self.table.verticalHeader()
+        if vhdr is not None:
+            vhdr.setVisible(False)
+        hhdr = self.table.horizontalHeader()
+        if hhdr is not None:
+            hhdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table, 1)
 
         self._note_lbl = QLabel(

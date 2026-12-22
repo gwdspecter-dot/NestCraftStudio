@@ -123,25 +123,6 @@ _PROCESS_START_TOLERANCE_SEC = 2.0
 
 # WinAPI: сигнатуры один раз (HANDLE на x64 — 64 бита)
 _WIN_K32 = None
-if sys.platform == "win32":
-    import ctypes
-    from ctypes import wintypes
-
-    _WIN_K32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _WIN_K32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    _WIN_K32.OpenProcess.restype = wintypes.HANDLE
-    _WIN_K32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    _WIN_K32.GetExitCodeProcess.restype = wintypes.BOOL
-    _WIN_K32.CloseHandle.argtypes = [wintypes.HANDLE]
-    _WIN_K32.CloseHandle.restype = wintypes.BOOL
-    _WIN_K32.GetProcessTimes.argtypes = [
-        wintypes.HANDLE,
-        ctypes.POINTER(wintypes.FILETIME),
-        ctypes.POINTER(wintypes.FILETIME),
-        ctypes.POINTER(wintypes.FILETIME),
-        ctypes.POINTER(wintypes.FILETIME),
-    ]
-    _WIN_K32.GetProcessTimes.restype = wintypes.BOOL
 
 
 def _ensure_win_k32():
@@ -169,6 +150,10 @@ def _ensure_win_k32():
     k32.GetProcessTimes.restype = wintypes.BOOL
     _WIN_K32 = k32
     return k32
+
+
+if sys.platform == "win32":
+    _ensure_win_k32()
 
 
 def _filetime_to_unix(ft) -> float:
@@ -251,6 +236,7 @@ def _pid_alive_native(pid: int) -> bool:
     с объявленными argtypes/restype (ревизия 4 §1.3).
     """
     if sys.platform == "win32":
+        import ctypes
         from ctypes import wintypes
 
         k32 = _ensure_win_k32()

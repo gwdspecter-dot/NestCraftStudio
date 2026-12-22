@@ -10,7 +10,8 @@ target-version = "py311"
 
 [tool.ruff.lint]
 # S110: запрет except ...: pass; BLE001: слепой except Exception (ревизия 3 §1.6)
-select = ["E", "F", "S110", "BLE001"]
+# B: bugbear; T20: запрет print() в рабочем коде; RUF012: изменяемые class-атрибуты
+select = ["E", "F", "S110", "BLE001", "B", "T20", "RUF012"]
 ignore = ["E501", "E402"]  # E402: late imports (Qt/OpenGL/bootstrap)
 
 [tool.ruff.lint.per-file-ignores]
@@ -29,12 +30,89 @@ ignore = ["E501", "E402"]  # E402: late imports (Qt/OpenGL/bootstrap)
 "infra/_qt_compat.py" = ["BLE001"]
 "ui/*.py" = ["BLE001"]  # OpenGL/Qt границы; F403/F405/E702/F841 включены (ревизия 4 §1.5)
 "ui/**/*.py" = ["BLE001"]
-"tests/*.py" = ["S110", "BLE001"]
-"tests/**/*.py" = ["S110", "BLE001"]
+"tests/*.py" = ["S110", "BLE001", "T201", "B905", "B023"]
+"tests/**/*.py" = ["S110", "BLE001", "T201", "B905", "B023"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["models", "cad", "domain", "infra", "app"]
+files = [
+    "models",
+    "cad",
+    "domain",
+    "infra",
+    "app",
+    # Проверенные модули ui/ (поэтапное расширение типизации)
+    "ui/assoc_dialog.py",
+    "ui/dialogs.py",
+    "ui/document_state.py",
+    "ui/edge_dialog.py",
+    "ui/fastener_preview3d.py",
+    "ui/fastener_preview3d_double.py",
+    "ui/gl_diagnostics.py",
+    "ui/gl_render_params.py",
+    "ui/home_page.py",
+    "ui/icon_utils.py",
+    "ui/joint_schemes_pickers.py",
+    "ui/joint_schemes_tab.py",
+    "ui/machining_preview3d.py",
+    "ui/main_window.py",
+    "ui/material_dialog.py",
+    "ui/panels/_assoc_qt_compat.py",
+    "ui/panels/assoc_panel.py",
+    "ui/panels/browser_panel.py",
+    "ui/panels/history_panel.py",
+    "ui/panels/joints_panel.py",
+    "ui/panels/panel_modifiers_widget.py",
+    "ui/panels/panel_placement_panel.py",
+    "ui/preferences_dialog.py",
+    "ui/product_dialogs.py",
+    "ui/room_layout_dialog.py",
+    "ui/room_plan_canvas.py",
+    "ui/settings_dialog.py",
+    "ui/shortcuts.py",
+    "ui/splash.py",
+    "ui/texture_picker.py",
+    "ui/theme.py",
+    "ui/viewcube.py",
+    "ui/viewcube_geometry.py",
+    "ui/viewport_core/gl_textures.py",
+    "ui/viewport_core/guide_draw.py",
+    "ui/viewport_core/machining_draw.py",
+    "ui/viewport_core/panel_placement_draw.py",
+    "ui/viewport_core/shaders.py",
+    "ui/whats_new_dialog.py",
+]
 ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true
+
+# Временно исключаем транзитивно импортируемые миксины и крупные UI-модули,
+# ещё не переведённые на Protocol-контракты.
+[[tool.mypy.overrides]]
+module = [
+    "ui.main_window_core.*",
+    "ui.viewport_core.*",
+    "ui.viewport",
+    "ui.joint_schemes_editor",
+    "ui.room_layout_tabs",
+    "ui.catalog_browser",
+    "ui.catalog_browser_actions",
+    "ui.bazis_import_dialog",
+    "ui.fastener_constructor_dialog",
+    "ui.fastener_constructor_table",
+    "ui.machining_constructor_dialog",
+    "ui.panels.properties_panel",
+    "ui.panels.properties_joint_views",
+    "ui.panels.structure_panel",
+]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = [
+    "ui.viewport_core.gl_textures",
+    "ui.viewport_core.guide_draw",
+    "ui.viewport_core.machining_draw",
+    "ui.viewport_core.panel_placement_draw",
+    "ui.viewport_core.shaders",
+]
+ignore_errors = false

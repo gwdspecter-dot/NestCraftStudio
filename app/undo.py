@@ -32,10 +32,15 @@ from app.undo_panel_cmds import (
     SetHolesCommand,
     SetPanelModifiersCommand,
 )
+from domain.assoc import apply_assoc_refs_in_blocks
+from domain.joint import apply_joints_in_blocks
 from domain.relations import (
     reapply_blocks_relations,
     reapply_panel_block_features as _reapply_panel_block_joints,
 )
+from models.bounding_frame import BoundingFrame
+from models.panel import Block, assign_block_positions, bind_scene_blocks, ensure_root_block
+from models.room_frame import RoomWorkspace
 
 __all__ = [
     "AddAssocRefCommand", "AddGuideCommand", "AddGuidesBatchCommand",
@@ -72,7 +77,6 @@ class PasteBlocksCommand(Command):
         self._merged_assocs: list = []
 
     def redo(self) -> None:
-        from models.panel import bind_scene_blocks, ensure_root_block
 
         self._appended_blocks.clear()
         self._merged_panels.clear()
@@ -120,16 +124,13 @@ class PasteBlocksCommand(Command):
 
         bind_scene_blocks(self.blocks)
         if any(getattr(b, "joints", None) for b in self.blocks):
-            from domain.joint import apply_joints_in_blocks
 
             apply_joints_in_blocks(self.blocks)
         elif any(getattr(b, "assoc_refs", None) for b in self.blocks):
-            from domain.assoc import apply_assoc_refs_in_blocks
 
             apply_assoc_refs_in_blocks(self.blocks)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         for b in self._appended_blocks:
             if b in self.blocks:
@@ -200,7 +201,6 @@ class CreateBlockCommand(Command):
                 self._records.append((owner, idx, p, str(getattr(p, "pos_num", "") or "")))
 
     def redo(self) -> None:
-        from models.panel import Block, assign_block_positions, bind_scene_blocks
 
         if not self._records:
             return
@@ -236,7 +236,6 @@ class CreateBlockCommand(Command):
         bind_scene_blocks(self.blocks)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         if self.new_block is None or not self._records:
             return
@@ -274,7 +273,6 @@ class AddMultiplePanelsCommand(Command):
         self._block_was_missing = False
 
     def redo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         if self.block not in self.blocks:
             self.blocks.append(self.block)
@@ -292,7 +290,6 @@ class AddMultiplePanelsCommand(Command):
         reapply_blocks_relations(self.blocks)
 
     def undo(self) -> None:
-        from models.panel import bind_scene_blocks
 
         for p in self.panels:
             p.selected = False
@@ -306,7 +303,6 @@ class AddMultiplePanelsCommand(Command):
 
 def _clone_product_state(state: dict) -> dict:
     """Глубокая копия параметров изделия (наименование, номер заказа, габаритная рамка)."""
-    from models.bounding_frame import BoundingFrame
 
     out: dict[str, Any] = {
         "name": str(state.get("name", "") or ""),
@@ -350,7 +346,6 @@ class EditProductParamsCommand(Command):
 
 def _clone_room_workspace_state(ws):
     """Глубокая копия состояния рабочего пространства помещения."""
-    from models.room_frame import RoomWorkspace
 
     if isinstance(ws, RoomWorkspace):
         return ws.clone()

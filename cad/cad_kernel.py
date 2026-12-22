@@ -1,7 +1,8 @@
+from collections import OrderedDict
 import math
 import threading
 
-from typing import Any
+from typing import Any, ClassVar
 
 np: Any
 try:
@@ -228,13 +229,16 @@ class CADKernel:
             np.asarray(normals, dtype=float),
         )
 
-    # Кэш результатов проверки пересечений пар панелей по (uid, geometry_generation, world_aabb) (план §2.5)
-    _COLLISION_CACHE: dict[tuple, float] = {}
-    _COLLISION_CACHE_MAX = 4096
+    # Потокобезопасный LRU-кэш результатов проверки пересечений пар панелей
+    # по (uid, geometry_generation, world_aabb) (план §2.5)
+    _COLLISION_CACHE_LOCK: ClassVar[threading.Lock] = threading.Lock()
+    _COLLISION_CACHE: ClassVar[OrderedDict[tuple, float]] = OrderedDict()
+    _COLLISION_CACHE_MAX: ClassVar[int] = 4096
 
     @staticmethod
     def clear_collision_cache() -> None:
-        CADKernel._COLLISION_CACHE.clear()
+        with CADKernel._COLLISION_CACHE_LOCK:
+            CADKernel._COLLISION_CACHE.clear()
 
     @staticmethod
     def get_render_mesh(solid):
@@ -528,9 +532,11 @@ class CADKernel:
         tok_a = CADKernel._panel_collision_token(panel_a, (a0, a1))
         tok_b = CADKernel._panel_collision_token(panel_b, (b0, b1))
         cache_key = (tok_a, tok_b) if tok_a <= tok_b else (tok_b, tok_a)
-        cached = CADKernel._COLLISION_CACHE.get(cache_key)
-        if cached is not None:
-            return cached
+        with CADKernel._COLLISION_CACHE_LOCK:
+            cached = CADKernel._COLLISION_CACHE.get(cache_key)
+            if cached is not None:
+                CADKernel._COLLISION_CACHE.move_to_end(cache_key)
+                return cached
 
         vol = 0.0
         try:
@@ -548,9 +554,11 @@ class CADKernel:
                 _errors.append((panel_a, panel_b))
             return 0.0  # не кэшируем
 
-        if len(CADKernel._COLLISION_CACHE) >= CADKernel._COLLISION_CACHE_MAX:
-            CADKernel._COLLISION_CACHE.clear()
-        CADKernel._COLLISION_CACHE[cache_key] = vol
+        with CADKernel._COLLISION_CACHE_LOCK:
+            CADKernel._COLLISION_CACHE[cache_key] = vol
+            CADKernel._COLLISION_CACHE.move_to_end(cache_key)
+            while len(CADKernel._COLLISION_CACHE) > CADKernel._COLLISION_CACHE_MAX:
+                CADKernel._COLLISION_CACHE.popitem(last=False)
         return vol
 
     @staticmethod

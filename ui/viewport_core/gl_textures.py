@@ -176,8 +176,11 @@ class GLTextureCache:
             return None
 
         ptr = rgba.constBits()
+        if ptr is None:
+            self._missing.add(key)
+            return None
         ptr.setsize(rgba.sizeInBytes())
-        raw_bytes = bytes(ptr)
+        raw_bytes = ptr.asstring(rgba.sizeInBytes())
 
         from OpenGL.GL import (
             GL_LINEAR,

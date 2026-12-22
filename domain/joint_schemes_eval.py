@@ -385,9 +385,9 @@ def evaluate_scheme_fasteners(
     t_mid = 0.5 * (t_min + t_max)
     eff_thickness = joint_width if joint_width >= 4.0 else 16.0
 
-    origin = getattr(joint, "origin")
-    slide_dir = getattr(joint, "slide_dir")
-    slide_dir2 = getattr(joint, "slide_dir2")
+    origin = joint.origin
+    slide_dir = joint.slide_dir
+    slide_dir2 = joint.slide_dir2
     ox, oy, oz = float(origin[0]), float(origin[1]), float(origin[2])
     dx, dy, dz = float(slide_dir[0]), float(slide_dir[1]), float(slide_dir[2])
     sx, sy, sz = float(slide_dir2[0]), float(slide_dir2[1]), float(slide_dir2[2])

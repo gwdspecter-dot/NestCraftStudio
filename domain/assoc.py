@@ -680,7 +680,7 @@ def apply_assoc_refs_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list
         for p in panels:
             cur = [hole_geometry(h) for h in (getattr(p, "holes", []) or []) if len(h) >= 6]
             old = old_holes_by_id.get(id(p), [])
-            if len(cur) != len(old) or any(not holes_equal(a, b) for a, b in zip(cur, old)):
+            if len(cur) != len(old) or any(not holes_equal(a, b) for a, b in zip(cur, old, strict=True)):
                 p._gl_arrays = None
                 if hasattr(p, "rebuild_geometry"):
                     p.rebuild_geometry()

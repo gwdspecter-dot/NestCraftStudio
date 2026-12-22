@@ -13,7 +13,7 @@ from OpenGL.GL import (
     glEnable,
 )
 from PyQt6.QtCore import QPoint, QRect, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QPolygon
 from cad import math3d
 from cad.room_geometry import SimpleMesh
 from domain.panel_niche import ClearanceCallout, NichePlacementResult
@@ -266,7 +266,7 @@ def draw_panel_place_overlay(vp, painter: QPainter) -> None:
                     QPoint(cx, cy + 8),
                     QPoint(cx - 8, cy),
                 ]
-                painter.drawPolygon(poly)
+                painter.drawPolygon(QPolygon(poly))
             else:
                 painter.drawEllipse(QPoint(cx, cy), 6, 6)
                 painter.drawLine(cx - 10, cy, cx + 10, cy)

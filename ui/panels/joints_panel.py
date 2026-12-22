@@ -56,7 +56,7 @@ except ImportError:  # Headless / тестовый режим без PyQt6
                 setattr(instance, self._attr_name, sig)
             return sig
 
-    def pyqtSignal(*types: Any) -> Any:  # type: ignore[misc]
+    def pyqtSignal(*types: Any) -> Any:  # type: ignore[no-redef]
         return _HeadlessSignalDescriptor(*types)
 
     class Qt:  # type: ignore[no-redef]
@@ -94,8 +94,8 @@ except ImportError:  # Headless / тестовый режим без PyQt6
         def setWidget(self, w: Any) -> None:
             self._widget = w
 
-        def setWindowTitle(self, title: str) -> None:
-            self._title = str(title)
+        def setWindowTitle(self, title: str | None) -> None:
+            self._title = str(title or "")
 
         def windowTitle(self) -> str:
             return self._title

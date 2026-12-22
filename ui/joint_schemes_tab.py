@@ -393,9 +393,12 @@ class JointSchemesTab(JointSchemesEditorMixin, QWidget):
         self.rules_table = QTableWidget(DEFAULT_LENGTH_TABLE_ROWS, 2)
         self.rules_table.setHorizontalHeaderLabels(["Длина", "Кол-во"])
         rhdr = self.rules_table.horizontalHeader()
-        rhdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        rhdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.rules_table.verticalHeader().setVisible(False)
+        if rhdr is not None:
+            rhdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            rhdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        vhdr = self.rules_table.verticalHeader()
+        if vhdr is not None:
+            vhdr.setVisible(False)
         self.rules_table.setAlternatingRowColors(True)
         self.rules_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.rules_table.itemChanged.connect(self._on_rules_table_changed)
@@ -568,7 +571,9 @@ class JointSchemesTab(JointSchemesEditorMixin, QWidget):
             elif kind == _KIND_SCHEME:
                 item.setIcon(0, scheme_ic)
             for idx in range(item.childCount()):
-                _visit(item.child(idx))
+                child = item.child(idx)
+                if child is not None:
+                    _visit(child)
 
         for i in range(self._tree.topLevelItemCount()):
             top = self._tree.topLevelItem(i)

@@ -31,7 +31,7 @@ class MainWindowHomeProductMixin:
         """Переключает главное окно на домашнюю страницу, скрывая панели редактора."""
         was_workspace = not getattr(self, "_is_home_mode", True)
         if was_workspace and self.workspace.count() > 0:
-            self._saved_chrome_visibility = {
+            self._saved_chrome_visibility: dict[object, bool] | None = {
                 w: w.isVisible() for w in (*self._editor_toolbars, *self._editor_docks)
             }
         for w in (*self._editor_toolbars, *self._editor_docks):

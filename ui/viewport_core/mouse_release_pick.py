@@ -205,7 +205,7 @@ class ViewportMouseReleasePickMixin:
                 self.resize_face = None
                 self.resize_face_snap_desc = ""
                 self.resize_orig_box = None
-                if old_box is not None and any(abs(a - b) > 1e-6 for a, b in zip(old_box, new_box)):
+                if old_box is not None and any(abs(a - b) > 1e-6 for a, b in zip(old_box, new_box, strict=True)):
                     # уже применено live — только записать в undo
                     cmd = ResizePanelCommand(p, old_box, new_box)
                     self.undo_stack.push(cmd, execute=False)
