@@ -355,7 +355,13 @@ class CADKernel:
             is_closed_fn = None
 
         try:
-            for face in target.faces():
+            faces = list(target.faces())
+            # Индексируем количество уникальных граней для каждого ребра (через IsSame):
+            # шовное ребро замкнутой поверхности (цилиндр, конус, сфера, тор) принадлежит
+            # ровно одной грани, тогда как обычные рёбра замкнутого твёрдого тела — двум.
+            edge_adj: list[tuple[Any, list[Any]]] = []
+            for face in faces:
+                face_geom = str(getattr(getattr(face, "geom_type", None), "name", getattr(face, "geom_type", "")) or "").upper()
                 face_edges: list[Any] = []
                 for fe in face.edges():
                     fw = getattr(fe, "wrapped", None)
@@ -370,12 +376,27 @@ class CADKernel:
                                 "BRep_Tool.IsClosed check failed", exc_info=True
                             )
                     if not is_seam and hasattr(fw, "IsSame"):
-                        # Шовное ребро замкнутой поверхности (цилиндр, конус) входит в ту же грань дважды
                         is_seam = any(fw.IsSame(prev) for prev in face_edges)
                     face_edges.append(fw)
                     if is_seam and hasattr(fw, "IsSame"):
                         if not any(fw.IsSame(prev_seam) for prev_seam in seam_edges):
                             seam_edges.append(fw)
+                    if hasattr(fw, "IsSame"):
+                        matched = False
+                        for stored_edge, adj_geoms in edge_adj:
+                            if fw.IsSame(stored_edge):
+                                adj_geoms.append(face_geom)
+                                matched = True
+                                break
+                        if not matched:
+                            edge_adj.append((fw, [face_geom]))
+
+            if len(faces) >= 2:
+                _periodic_faces = {"CYLINDER", "CONE", "SPHERE", "TORUS"}
+                for stored_edge, adj_geoms in edge_adj:
+                    if len(adj_geoms) == 1 and adj_geoms[0] in _periodic_faces:
+                        if not any(stored_edge.IsSame(prev_seam) for prev_seam in seam_edges):
+                            seam_edges.append(stored_edge)
         except Exception:
             logging.getLogger("nestcraft.cad_kernel").debug("seam edge detection failed", exc_info=True)
             seam_edges = []
