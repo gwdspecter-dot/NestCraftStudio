@@ -207,3 +207,47 @@ def test_viewport_uses_orbital_camera_instead_of_origin_rotation() -> None:
     assert "self._pan_camera_by_screen_delta(dx, dy)" in mouse_src
     assert "self.rot_x += dy * 0.5" not in mouse_src
     assert "self._end_orbit()" in release_src
+
+
+def test_choose_product_or_frame_pivot_rules() -> None:
+    """Орбита как в Базисе: вокруг габаритной рамки, пока изделие внутри; при выходе — вокруг изделия."""
+    frame = ((0.0, 0.0, 0.0), (1000.0, 2000.0, 600.0))
+    frame_center = (500.0, 1000.0, 300.0)
+
+    # Изделие внутри рамки — вращаем вокруг центра рамки
+    prod_inside = ((100.0, 0.0, 50.0), (700.0, 1200.0, 500.0))
+    assert camera_math.choose_product_or_frame_pivot(prod_inside, frame) == frame_center
+
+    # Изделие слегка касается рамки в пределах допуска — всё ещё центр рамки
+    prod_touch = ((-0.3, 0.0, 0.0), (1000.2, 2000.0, 600.0))
+    assert camera_math.choose_product_or_frame_pivot(prod_touch, frame) == frame_center
+
+    # Изделие вышло за рамку — вращаем вокруг центра изделия
+    prod_outside = ((200.0, 0.0, 0.0), (1300.0, 1600.0, 600.0))
+    assert camera_math.choose_product_or_frame_pivot(prod_outside, frame) == (750.0, 800.0, 300.0)
+
+    # Рамки нет — центр изделия; изделий нет — центр рамки; ничего нет — None
+    assert camera_math.choose_product_or_frame_pivot(prod_outside, None) == (750.0, 800.0, 300.0)
+    assert camera_math.choose_product_or_frame_pivot(None, frame) == frame_center
+    assert camera_math.choose_product_or_frame_pivot(None, None) is None
+
+
+def test_begin_orbit_uses_product_or_frame_and_mouse_skips_hover_while_dragging() -> None:
+    """_begin_orbit не делает рейкаст под курсором и использует _orbit_pivot_point;
+    mouseMoveEvent не вызывает _pick_closest_resize_or_face_handle при зажатых кнопках мыши.
+    """
+    root = Path(__file__).resolve().parent.parent
+    cam_src = (root / "ui" / "viewport_core" / "camera.py").read_text(encoding="utf-8")
+    mouse_src = (root / "ui" / "viewport_core" / "mouse_press_move.py").read_text(encoding="utf-8")
+
+    assert "def _orbit_pivot_point" in cam_src
+    assert "choose_product_or_frame_pivot" in cam_src
+    begin_idx = cam_src.index("def _begin_orbit(")
+    end_idx = cam_src.index("def _orbit_step(", begin_idx)
+    begin_body = cam_src[begin_idx:end_idx]
+    assert "self._orbit_pivot_point()" in begin_body
+    assert "_raycast_visible_scene_point" not in begin_body
+
+    hover_idx = mouse_src.index("# Hover ручек торцов")
+    pick_idx = mouse_src.index("_pick_closest_resize_or_face_handle", hover_idx)
+    assert "not event.buttons()" in mouse_src[hover_idx:pick_idx]

@@ -354,9 +354,10 @@ class ViewportMousePressMoveMixin:
             self.last_mouse_pos = event.pos()
             return
 
-        # Hover ручек торцов (Push-Pull) и углов размера
+        # Hover ручек торцов (Push-Pull) и углов размера (не тратим CPU во время вращения/панорамы камеры)
         if (
-            not self.drag_mode
+            not event.buttons()
+            and not self.drag_mode
             and not self.fastener_mode
             and self.fastener_pick_stage == 0
             and not self.measure_mode

@@ -225,6 +225,44 @@ def _dist3(a: Vec3, b: Vec3) -> float:
     return math.hypot(math.hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2])
 
 
+def _aabb_center(bounds: tuple[Vec3, Vec3]) -> Vec3:
+    mn, mx = bounds
+    return (
+        0.5 * (float(mn[0]) + float(mx[0])),
+        0.5 * (float(mn[1]) + float(mx[1])),
+        0.5 * (float(mn[2]) + float(mx[2])),
+    )
+
+
+def choose_product_or_frame_pivot(
+    product_bounds: tuple[Vec3, Vec3] | None,
+    frame_bounds: tuple[Vec3, Vec3] | None,
+    *,
+    tolerance_mm: float = 0.5,
+) -> Vec3 | None:
+    """Опорная точка вращения (как в Базисе): габаритная рамка или изделие.
+
+    Если видимая габаритная рамка задана и все видимые панели помещаются внутри неё
+    (с допуском `tolerance_mm`), вращаем вокруг центра габаритной рамки.
+    Если изделие вышло за габаритную рамку или рамка отсутствует — вокруг центра изделия.
+    """
+    if product_bounds is not None and frame_bounds is not None:
+        p_mn, p_mx = product_bounds
+        f_mn, f_mx = frame_bounds
+        tol = max(0.0, float(tolerance_mm))
+        fits_inside = all(
+            float(p_mn[i]) >= float(f_mn[i]) - tol
+            and float(p_mx[i]) <= float(f_mx[i]) + tol
+            for i in range(3)
+        )
+        return _aabb_center(frame_bounds if fits_inside else product_bounds)
+    if frame_bounds is not None:
+        return _aabb_center(frame_bounds)
+    if product_bounds is not None:
+        return _aabb_center(product_bounds)
+    return None
+
+
 def choose_orbit_pivot(
     current_target: Vec3,
     distance: float,
@@ -300,6 +338,7 @@ def zoom_camera_to_cursor(
     is_ortho: bool = False,
     min_distance: float = MIN_CAMERA_DISTANCE,
     max_distance: float = MAX_CAMERA_DISTANCE,
+    front_depth_min: float | None = None,
 ) -> tuple[Vec3, float]:
     """Аналитический зум к мировой точке `anchor_world` под курсором без повторного рейкаста.
 
@@ -308,6 +347,9 @@ def zoom_camera_to_cursor(
     - В перспективе двигает глаз камеры вдоль луча `eye -> anchor_world` пропорционально
       реальной глубине `z0` до `anchor_world` (при приближении) или `max(z0, distance0)` (при отдалении),
       удерживая `anchor_world` под курсором с машинной точностью и подстраивая `distance1 = z1`.
+    - Если в перспективе передан `front_depth_min` (минимальная глубина изделия перед камерой),
+      при приближении глаз останавливается на расстоянии `min_distance` перед ближайшей гранью,
+      чтобы не проходить сквозь изделие.
     """
     t0 = as_vec3(target0)
     d0 = clamp_distance(distance0, min_distance, max_distance)
@@ -336,9 +378,15 @@ def zoom_camera_to_cursor(
     hi = max(lo, float(max_distance))
     if f < 1.0:
         if z0 <= lo:
-            z1 = z0
-        else:
-            z1 = max(z0 * f, lo)
+            return t0, d0
+        z1 = max(z0 * f, lo)
+        if front_depth_min is not None and math.isfinite(float(front_depth_min)):
+            d_front = float(front_depth_min)
+            if d_front <= lo:
+                return t0, d0
+            max_advance = d_front - lo
+            if (z0 - z1) > max_advance:
+                z1 = z0 - max_advance
     else:
         step_ref = max(z0, d0)
         z1 = min(z0 + (f - 1.0) * step_ref, hi)

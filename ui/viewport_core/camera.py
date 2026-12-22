@@ -119,29 +119,31 @@ class ViewportCameraMixin:
         mn, mx = bounds
         return (0.5 * (mn[0] + mx[0]), 0.5 * (mn[1] + mx[1]), 0.5 * (mn[2] + mx[2]))
 
+    def _orbit_pivot_point(self) -> tuple[float, float, float]:
+        """Опорная 3D-точка орбиты (как в Базисе): габаритная рамка или изделие.
+
+        В режиме изделия: если есть видимая габаритная рамка и все видимые панели
+        помещаются внутри неё — вращаем вокруг центра рамки; если изделие вышло за
+        габарит или рамки нет — вокруг центра изделия.
+        """
+        if getattr(self, "workspace_mode", "product") == "room" and getattr(self, "room_workspace", None) is not None:
+            scx, scy, scz, _srad = self._scene_center_and_radius()
+            return (scx, scy, scz)
+
+        product_bounds = self._panels_bounds(self.panels, only_visible=True)
+        bf = getattr(self, "bounding_frame", None)
+        frame_bounds = bf.world_aabb() if (bf is not None and getattr(bf, "visible", True)) else None
+        pivot = camera_math.choose_product_or_frame_pivot(product_bounds, frame_bounds)
+        if pivot is not None:
+            return pivot
+        scx, scy, scz, _srad = self._scene_center_and_radius()
+        return (scx, scy, scz)
+
     def _begin_orbit(self, mx: int, my: int) -> None:
-        """Фиксирует 3D-точку вращения (pivot) и относительный вектор цели до старта орбиты ЛКМ."""
-        self._sync_viewport_matrices()
+        """Фиксирует 3D-точку вращения (изделие или габаритная рамка) до старта орбиты ЛКМ."""
+        del mx, my  # координаты клика не используются: вращение всегда вокруг изделия/рамки
         cur_target = self._get_camera_target()
-        dist = self._get_camera_distance()
-        sel_center = self._selected_panels_center()
-        hit_arr = None if sel_center is not None else self._raycast_visible_scene_point(mx, my)
-        cursor_hit = (
-            (float(hit_arr[0]), float(hit_arr[1]), float(hit_arr[2]))
-            if hit_arr is not None
-            else None
-        )
-        scx, scy, scz, srad = self._scene_center_and_radius()
-        pivot = camera_math.choose_orbit_pivot(
-            cur_target,
-            dist,
-            float(self.rot_x),
-            float(self.rot_y),
-            selection_center=sel_center,
-            cursor_hit=cursor_hit,
-            scene_center=(scx, scy, scz),
-            scene_radius=srad,
-        )
+        pivot = self._orbit_pivot_point()
         self._orbit_pivot = pivot
         self._orbit_delta_view = camera_math.orbit_delta_view(
             cur_target, pivot, float(self.rot_x), float(self.rot_y)
@@ -758,6 +760,22 @@ class ViewportCameraMixin:
             t = max(dist, 100.0)
         return origin + direction * t
 
+    def _product_front_depth_min(self) -> float | None:
+        """Минимальная положительная глубина видимых панелей изделия перед камерой (мм)."""
+        panels = [
+            p
+            for b in (getattr(self, "blocks", ()) or ())
+            for p in (getattr(b, "panels", ()) or ())
+            if getattr(p, "visible", True)
+        ]
+        if not panels:
+            return None
+        bounds = gl_render_params.compute_scene_view_depth_bounds(panels, self._view)
+        if bounds is None:
+            return None
+        d_min = float(bounds[0])
+        return d_min if d_min > 0.0 else None
+
     def _zoom_camera_at_cursor(
         self,
         mx: int,
@@ -778,6 +796,7 @@ class ViewportCameraMixin:
 
         self._sync_viewport_matrices()
         anchor = self._cursor_focus_point(mx, my)
+        front_depth_min = None if self.is_ortho else self._product_front_depth_min()
         new_target, new_dist = camera_math.zoom_camera_to_cursor(
             self._get_camera_target(),
             self._get_camera_distance(),
@@ -786,6 +805,7 @@ class ViewportCameraMixin:
             (float(anchor[0]), float(anchor[1]), float(anchor[2])),
             factor,
             is_ortho=bool(self.is_ortho),
+            front_depth_min=front_depth_min,
         )
         self._set_camera_state(target=new_target, distance=new_dist)
 

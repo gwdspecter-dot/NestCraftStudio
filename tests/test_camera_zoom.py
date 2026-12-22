@@ -213,3 +213,67 @@ def test_wheel_event_uses_single_raycast_and_room_surface_support() -> None:
     assert "_raycast_room_surface_point" in cam_src
     assert "def _raycast_room_surface_point" in room_src
     assert "point_in_polygon_xz" in room_src
+
+
+def test_perspective_zoom_respects_product_front_depth_without_passing_through() -> None:
+    """При зуме к задней стенке камера останавливается перед передней гранью изделия на MIN_CAMERA_DISTANCE."""
+    rx, ry = 0.0, 0.0  # forward = (0, 0, -1)
+    target0 = (0.0, 0.0, 0.0)
+    dist0 = 1000.0
+    # Глаз на z = +1000; задняя стенка на z = 0 (z0 = 1000), передняя грань на z = +900 (front_depth_min = 100)
+    anchor_back = (120.0, -80.0, 0.0)
+    front_depth_min = 100.0
+    factor_in = camera_math.zoom_factor_from_wheel_delta(240.0, fast=True)
+
+    px0, py0, pz0 = camera_math.world_to_view_point(anchor_back, target0, dist0, rx, ry)
+    ndc_x0, ndc_y0 = px0 / (-pz0), py0 / (-pz0)
+
+    t1, d1 = camera_math.zoom_camera_to_cursor(
+        target0,
+        dist0,
+        rx,
+        ry,
+        anchor_back,
+        factor_in,
+        is_ortho=False,
+        front_depth_min=front_depth_min,
+    )
+    eye0 = camera_math.camera_eye_position(target0, dist0, rx, ry)
+    eye1 = camera_math.camera_eye_position(t1, d1, rx, ry)
+    # Продвижение по forward равно ровно front_depth_min - MIN_CAMERA_DISTANCE = 80 мм
+    advance = eye0[2] - eye1[2]
+    assert abs(advance - (front_depth_min - camera_math.MIN_CAMERA_DISTANCE)) < 1e-9
+
+    # Точка под курсором остаётся на том же пикселе экрана
+    px1, py1, pz1 = camera_math.world_to_view_point(anchor_back, t1, d1, rx, ry)
+    assert abs(px1 / (-pz1) - ndc_x0) < 1e-9
+    assert abs(py1 / (-pz1) - ndc_y0) < 1e-9
+
+    # Повторное приближение на упоре не двигает камеру сквозь изделие
+    t2, d2 = camera_math.zoom_camera_to_cursor(
+        t1,
+        d1,
+        rx,
+        ry,
+        anchor_back,
+        factor_in,
+        is_ortho=False,
+        front_depth_min=camera_math.MIN_CAMERA_DISTANCE,
+    )
+    eye2 = camera_math.camera_eye_position(t2, d2, rx, ry)
+    assert _dist3(eye1, eye2) < 1e-9
+
+    # Отдаление от упора работает свободно
+    factor_out = camera_math.zoom_factor_from_wheel_delta(-120.0)
+    t3, d3 = camera_math.zoom_camera_to_cursor(
+        t1,
+        d1,
+        rx,
+        ry,
+        anchor_back,
+        factor_out,
+        is_ortho=False,
+        front_depth_min=camera_math.MIN_CAMERA_DISTANCE,
+    )
+    eye3 = camera_math.camera_eye_position(t3, d3, rx, ry)
+    assert eye3[2] > eye1[2] + 50.0
