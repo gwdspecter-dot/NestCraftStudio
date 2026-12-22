@@ -9,6 +9,7 @@ from app.context import AppContext
 from infra.project_io import DEFAULT_PROJECT_NAME
 from models.panel import Panel
 from pathlib import Path
+from ui.document_state import DocumentState
 from ui.home_page import HomePage
 from ui.icon_utils import clear_icon_cache
 from ui.viewport import CentralWorkspace
@@ -39,11 +40,7 @@ class MainWindow(
     def __init__(self, context: AppContext | None = None):
         super().__init__()
         self.app_context: AppContext = context if context is not None else AppContext.current()
-        self.project_path: str | None = None
-        self._loaded_from_newer_version: str | None = None
-        self.project_name = DEFAULT_PROJECT_NAME
-        self.order_number: str = ""
-        self.is_modified = False
+        self._fallback_doc_state = DocumentState(project_name=DEFAULT_PROJECT_NAME)
         self.setWindowTitle(f"NestCraft Studio - [{self.project_name}]")
         self.resize(1450, 860)
         self.setAcceptDrops(True)
@@ -55,11 +52,12 @@ class MainWindow(
         self._saved_chrome_visibility: dict[object, bool] | None = None
         self._editor_toolbars: list[QToolBar] = []
         self._editor_docks: list = []
-        self._editing_room_context: dict | None = None
 
         self._central_stack = QStackedWidget(self)
         self.home_page = HomePage(self)
         self.workspace = CentralWorkspace(create_initial_tab=False, context=self.app_context)
+        self.workspace.before_close_tab = self._before_close_tab
+        self.workspace.after_close_tab = self._after_close_tab
         self._central_stack.addWidget(self.home_page)
         self._central_stack.addWidget(self.workspace)
         self.setCentralWidget(self._central_stack)
@@ -70,8 +68,6 @@ class MainWindow(
         self._create_status_bar()
 
         self._collision_run_seq: int = 0
-        self._collision_cache_sig: tuple | None = None
-        self._collision_cache_hits: list[tuple[Panel, Panel, float | None]] | None = None
 
         # Единый менеджер фоновых задач из AppContext (Этап 6)
         self.bg_tasks = self.app_context.bg_tasks
@@ -152,11 +148,90 @@ class MainWindow(
 
         # Сигналы вкладок: при смене/создании переподключаем viewport
         self.workspace.currentChanged.connect(self._on_tab_changed)
+        self.workspace.new_model_requested.connect(self._on_home_create_model)
+        self.workspace.last_tab_closed.connect(self.show_home_page)
+        self.workspace.open_folder_requested.connect(self._open_project_file_folder)
         self._bind_viewport_signals(self.workspace.current_viewport())
+
+    def _active_doc_state(self, vp=None) -> DocumentState:
+        if vp is not None:
+            target = vp
+        else:
+            ws = getattr(self, "workspace", None)
+            target = ws.current_viewport() if ws is not None else None
+        if target is not None and hasattr(target, "doc_state"):
+            return target.doc_state
+        return self._fallback_doc_state
+
+    @property
+    def project_path(self) -> str | None:
+        return self._active_doc_state().project_path
+
+    @project_path.setter
+    def project_path(self, value: str | None) -> None:
+        self._active_doc_state().project_path = value
+
+    @property
+    def project_name(self) -> str:
+        return self._active_doc_state().project_name
+
+    @project_name.setter
+    def project_name(self, value: str) -> None:
+        self._active_doc_state().project_name = value
+
+    @property
+    def order_number(self) -> str:
+        return self._active_doc_state().order_number
+
+    @order_number.setter
+    def order_number(self, value: str) -> None:
+        self._active_doc_state().order_number = value
+
+    @property
+    def is_modified(self) -> bool:
+        return self._active_doc_state().is_modified
+
+    @is_modified.setter
+    def is_modified(self, value: bool) -> None:
+        self._active_doc_state().is_modified = bool(value)
+
+    @property
+    def _loaded_from_newer_version(self) -> str | None:
+        return self._active_doc_state().loaded_from_newer_version
+
+    @_loaded_from_newer_version.setter
+    def _loaded_from_newer_version(self, value: str | None) -> None:
+        self._active_doc_state().loaded_from_newer_version = value
+
+    @property
+    def _editing_room_context(self) -> dict | None:
+        return self._active_doc_state().editing_room_context
+
+    @_editing_room_context.setter
+    def _editing_room_context(self, value: dict | None) -> None:
+        self._active_doc_state().editing_room_context = value
+
+    @property
+    def _collision_cache_sig(self) -> tuple | None:
+        return self._active_doc_state().collision_cache_sig
+
+    @_collision_cache_sig.setter
+    def _collision_cache_sig(self, value: tuple | None) -> None:
+        self._active_doc_state().collision_cache_sig = value
+
+    @property
+    def _collision_cache_hits(self) -> list[tuple[Panel, Panel, float | None]] | None:
+        return self._active_doc_state().collision_cache_hits
+
+    @_collision_cache_hits.setter
+    def _collision_cache_hits(self, value: list[tuple[Panel, Panel, float | None]] | None) -> None:
+        self._active_doc_state().collision_cache_hits = value
 
     def refresh_theme(self) -> None:
         """Обновляет оформление зависимых от темы виджетов (вызывается из ui.theme.apply_theme)."""
         clear_icon_cache()
+        if hasattr(self, "workspace") and self.workspace is not None:
+            self.workspace.refresh_theme()
         if hasattr(self, "home_page") and self.home_page is not None:
             self.home_page.refresh_theme()
         if hasattr(self, "structure_dock") and self.structure_dock is not None:

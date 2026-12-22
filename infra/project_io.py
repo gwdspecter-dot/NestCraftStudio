@@ -313,7 +313,7 @@ def is_same_process(pid: int | None, expected_start: float | None) -> bool:
 
 
 def extract_autosave_pid(path: Path, raw_data: dict | None = None) -> int | None:
-    """Извлекает PID владельца из `autosave_meta.pid` или из имени `autosave_recovery_<pid>.ncs` / `.b3d`."""
+    """Извлекает PID владельца из `autosave_meta.pid` или из имени `autosave_recovery_<pid>[_<tab_id>].ncs` / `.b3d`."""
     if isinstance(raw_data, dict):
         meta = raw_data.get("autosave_meta")
         if isinstance(meta, dict) and meta.get("pid") is not None:
@@ -321,13 +321,21 @@ def extract_autosave_pid(path: Path, raw_data: dict | None = None) -> int | None
                 return int(meta["pid"])
             except (TypeError, ValueError):
                 _log.debug("Invalid pid in autosave_meta of %s", path)
-    stem = path.stem  # например, autosave_recovery_12345
+    stem = path.stem  # например, autosave_recovery_12345 или autosave_recovery_12345_abc123
     prefix = "autosave_recovery_"
     if stem.startswith(prefix):
         tail = stem[len(prefix):]
-        if tail.isdigit():
-            return int(tail)
+        pid_part = tail.split("_", 1)[0]
+        if pid_part.isdigit():
+            return int(pid_part)
     return None
+
+
+def _sanitize_tab_id(tab_id: str | None) -> str:
+    """Оставляет в идентификаторе вкладки только безопасные для имени файла символы."""
+    if not tab_id:
+        return ""
+    return "".join(ch for ch in str(tab_id) if ch.isalnum() or ch in ("-", "_"))[:32]
 
 
 def extract_autosave_process_start(raw_data: dict | None) -> float | None:
@@ -347,11 +355,14 @@ def autosave_file_path(
     base_dir: str | Path | None = None,
     *,
     pid: int | None = None,
+    tab_id: str | None = None,
 ) -> Path:
-    """Путь к временному файлу автосохранения текущего процесса (с PID в имени, п. 1.11)."""
+    """Путь к временному файлу автосохранения текущего процесса (с PID и опциональным tab_id)."""
     root = Path(base_dir) if base_dir is not None else (user_data_dir() / "autosave")
     actual_pid = int(pid) if pid is not None else os.getpid()
-    return root / f"autosave_recovery_{actual_pid}{PROJECT_EXTENSION}"
+    safe_tab = _sanitize_tab_id(tab_id)
+    suffix = f"_{safe_tab}" if safe_tab else ""
+    return root / f"autosave_recovery_{actual_pid}{suffix}{PROJECT_EXTENSION}"
 
 
 def _iter_autosave_candidates(root: Path) -> list[Path]:
@@ -380,13 +391,14 @@ def create_autosave_snapshot(
     autosave_path: str | Path | None = None,
     base_dir: str | Path | None = None,
     pid: int | None = None,
+    tab_id: str | None = None,
 ) -> dict:
     """Формирует в памяти чистый словарь-снимок сцены для последующей записи в `QRunnable` (п. 2.4)."""
     actual_pid = int(pid) if pid is not None else os.getpid()
     target = (
         Path(autosave_path)
         if autosave_path is not None
-        else autosave_file_path(base_dir, pid=actual_pid)
+        else autosave_file_path(base_dir, pid=actual_pid, tab_id=tab_id)
     )
     data = scene_to_dict(
         blocks,
@@ -409,6 +421,7 @@ def create_autosave_snapshot(
         "timestamp": time.time(),
         "pid": actual_pid,
         "process_start": float(start),
+        "tab_id": _sanitize_tab_id(tab_id),
         "target_path": str(target),
     }
     return data
@@ -443,6 +456,7 @@ def write_autosave(
     autosave_path: str | Path | None = None,
     base_dir: str | Path | None = None,
     pid: int | None = None,
+    tab_id: str | None = None,
 ) -> Path:
     """Атомарно записывает снимок текущего несохранённого проекта во временный файл."""
     snapshot = create_autosave_snapshot(
@@ -458,6 +472,7 @@ def write_autosave(
         autosave_path=autosave_path,
         base_dir=base_dir,
         pid=pid,
+        tab_id=tab_id,
     )
     return write_autosave_snapshot(snapshot, autosave_path=autosave_path)
 
@@ -572,9 +587,10 @@ def clear_autosave(
     autosave_path: str | Path | None = None,
     base_dir: str | Path | None = None,
     pid: int | None = None,
+    tab_id: str | None = None,
     clear_orphaned: bool = True,
 ) -> None:
-    """Удаляет временный файл автосохранения текущего процесса (и осиротевшие файлы упавших процессов)."""
+    """Удаляет временный файл автосохранения вкладки или всего текущего процесса."""
     if autosave_path is not None:
         target = Path(autosave_path)
         try:
@@ -586,10 +602,23 @@ def clear_autosave(
 
     cur_pid = int(pid) if pid is not None else os.getpid()
     root = Path(base_dir) if base_dir is not None else (user_data_dir() / "autosave")
+    safe_tab = _sanitize_tab_id(tab_id)
+    if safe_tab:
+        tab_target = autosave_file_path(base_dir, pid=cur_pid, tab_id=safe_tab)
+        try:
+            if tab_target.exists():
+                tab_target.unlink()
+        except OSError:
+            _log.exception("Failed to remove tab autosave file %s", tab_target)
+        return
+
     own_targets = [
         autosave_file_path(base_dir, pid=cur_pid),
         *(root / f"autosave_recovery_{cur_pid}{ext}" for ext in LEGACY_PROJECT_EXTENSIONS),
     ]
+    if root.is_dir():
+        for ext in (PROJECT_EXTENSION, *LEGACY_PROJECT_EXTENSIONS):
+            own_targets.extend(root.glob(f"autosave_recovery_{cur_pid}_*{ext}"))
     for own_target in own_targets:
         try:
             if own_target.exists():

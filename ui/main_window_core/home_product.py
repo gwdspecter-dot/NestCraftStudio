@@ -68,21 +68,25 @@ class MainWindowHomeProductMixin:
         else:
             self.show_workspace()
 
+    def _create_workspace_viewport(self, title: str = DEFAULT_PROJECT_NAME):
+        """Создаёт новую вкладку 3D-вьюпорта и переключает окно в рабочую область."""
+        vp = self.workspace.add_new_model(title)
+        self._bind_viewport_signals(vp)
+        self.show_workspace()
+        return vp
+
     def _ensure_workspace_viewport(self, title: str = DEFAULT_PROJECT_NAME):
         """Гарантирует наличие открытого 3D-вьюпорта и переключает окно в рабочую область."""
         vp = self.workspace.current_viewport()
         if vp is None:
-            vp = self.workspace.add_new_model(title)
-            self._bind_viewport_signals(vp)
+            return self._create_workspace_viewport(title)
         self.show_workspace()
         return vp
 
     def _on_home_create_model(self) -> None:
-        """Создать модель: открывает окно настроек изделия или габаритной рамки помещения."""
+        """Создать модель: открывает диалог настроек и создаёт новую вкладку."""
         dlg = CreateModelDialog(self)
         if not dlg.exec():
-            return
-        if self.workspace.count() > 0 and not self._confirm_discard_changes("создать новую модель"):
             return
         settings = dlg.get_model_settings()
         if settings.get("mode") == CreateModelDialog.MODE_ROOM_LAYOUT:
@@ -111,7 +115,7 @@ class MainWindowHomeProductMixin:
         rf = room_frame.clone() if room_frame is not None else RoomFrame.create_rectangular()
         ws = RoomWorkspace(room_frame=rf)
 
-        vp = self._ensure_workspace_viewport(model_name)
+        vp = self._create_workspace_viewport(model_name)
         if not vp:
             return
         if hasattr(vp, "_free_all_panel_gpu"):
@@ -125,13 +129,13 @@ class MainWindowHomeProductMixin:
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
 
-        self._editing_room_context = None
-        self.project_path = None
-        self._loaded_from_newer_version = None
-        self.project_name = model_name
-        self.order_number = order_num
-        self.mark_modified(False)
-        clear_autosave()
+        vp.doc_state.editing_room_context = None
+        vp.doc_state.project_path = None
+        vp.doc_state.loaded_from_newer_version = None
+        vp.doc_state.project_name = model_name
+        vp.doc_state.order_number = order_num
+        self.mark_modified(False, vp=vp)
+        clear_autosave(tab_id=vp.doc_state.tab_id)
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()
         self._update_window_title()
@@ -160,7 +164,7 @@ class MainWindowHomeProductMixin:
         order_num = str(order_number or "").strip()
         frame = bounding_frame.clone() if bounding_frame is not None else None
 
-        vp = self._ensure_workspace_viewport(model_name)
+        vp = self._create_workspace_viewport(model_name)
         if not vp:
             return
         if hasattr(vp, "_free_all_panel_gpu"):
@@ -176,13 +180,13 @@ class MainWindowHomeProductMixin:
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
 
-        self._editing_room_context = None
-        self.project_path = None
-        self._loaded_from_newer_version = None
-        self.project_name = model_name
-        self.order_number = order_num
-        self.mark_modified(False)
-        clear_autosave()
+        vp.doc_state.editing_room_context = None
+        vp.doc_state.project_path = None
+        vp.doc_state.loaded_from_newer_version = None
+        vp.doc_state.project_name = model_name
+        vp.doc_state.order_number = order_num
+        self.mark_modified(False, vp=vp)
+        clear_autosave(tab_id=vp.doc_state.tab_id)
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()
         self._update_window_title()
@@ -390,10 +394,9 @@ class MainWindowHomeProductMixin:
 
     def _on_tab_changed(self, index: int):
         vp = self.workspace.current_viewport()
-        if vp is not None:
-            self.order_number = str(getattr(vp, "order_number", "") or "").strip()
         self._bind_viewport_signals(vp)
         self._sync_room_mode_ui()
+        self._update_window_title()
         self._refresh_structure()
         self._refresh_history_dock()
         if vp:
@@ -438,14 +441,15 @@ class MainWindowHomeProductMixin:
                 self.act_face_snap.setChecked(bool(getattr(vp, "face_snap_enabled", True)))
                 self.act_face_snap.blockSignals(False)
 
-    def _on_undo_stack_changed(self):
-        self._refresh_history_dock()
-        self._refresh_issues_only()
-        vp = self.workspace.current_viewport()
+    def _on_undo_stack_changed(self, target_vp=None):
+        vp = target_vp if target_vp is not None else self.workspace.current_viewport()
+        if vp is self.workspace.current_viewport():
+            self._refresh_history_dock()
+            self._refresh_issues_only()
         if vp and hasattr(vp, "undo_stack"):
-            self.mark_modified(not vp.undo_stack.is_clean())
-        else:
-            self.mark_modified(True)
+            self.mark_modified(not vp.undo_stack.is_clean(), vp=vp)
+        elif vp is not None:
+            self.mark_modified(True, vp=vp)
 
     def _refresh_history_dock(self):
         vp = self.workspace.current_viewport()
@@ -457,4 +461,4 @@ class MainWindowHomeProductMixin:
     def _bind_undo_listener(self, vp):
         if vp is None or not hasattr(vp, "undo_stack"):
             return
-        vp.undo_stack.set_on_changed(self._on_undo_stack_changed)
+        vp.undo_stack.set_on_changed(lambda target_vp=vp: self._on_undo_stack_changed(target_vp))

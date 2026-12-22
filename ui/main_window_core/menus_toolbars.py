@@ -42,24 +42,24 @@ class MainWindowMenusToolbarsMixin:
         file_menu.addAction(self.act_home_page)
         file_menu.addSeparator()
 
-        act_new = QAction("Новый пустой проект", self)
-        act_new.setShortcut(QKeySequence.StandardKey.New)
-        act_new.triggered.connect(self.new_project)
-        file_menu.addAction(act_new)
-
+        self.act_create_model = QAction("Создать модель…", self)
+        self.act_create_model.setShortcut(QKeySequence.StandardKey.New)
+        self.act_create_model.triggered.connect(self._on_home_create_model)
+        file_menu.addAction(self.act_create_model)
         act_open = QAction("Открыть…", self)
         act_open.setShortcut(QKeySequence.StandardKey.Open)
         act_open.triggered.connect(self.open_project)
         file_menu.addAction(act_open)
-
+        self.act_close_tab = QAction("Закрыть вкладку", self)
+        self.act_close_tab.setShortcut(QKeySequence("Ctrl+W"))
+        self.act_close_tab.triggered.connect(self.close_current_tab)
+        file_menu.addAction(self.act_close_tab)
         self.recent_menu = file_menu.addMenu("Недавние файлы")
         self._rebuild_recent_files_menu()
-
         act_save = QAction("Сохранить", self)
         act_save.setShortcut(QKeySequence.StandardKey.Save)
         act_save.triggered.connect(self.save_project_action)
         file_menu.addAction(act_save)
-
         act_save_as = QAction("Сохранить как…", self)
         act_save_as.setShortcut(QKeySequence.StandardKey.SaveAs)
         act_save_as.triggered.connect(self.save_project_as)

@@ -41,60 +41,86 @@ _log = get_logger("ui")
 class MainWindowProjectIOMixin:
     """Файловые операции проекта (.ncs/.b3d), автосохранение, восстановление, drag-and-drop и ассоциация ОС."""
 
+    def _update_tab_title(self, vp) -> None:
+        """Обновляет заголовок конкретной вкладки с учётом флага изменений."""
+        if vp is None:
+            return
+        ds = self._active_doc_state(vp)
+        name = ds.project_name
+        if not name and ds.project_path:
+            name = Path(ds.project_path).name
+        if not name:
+            name = DEFAULT_PROJECT_NAME
+        dirty = " *" if ds.is_modified else ""
+        vp.title = name
+        idx = self.workspace.indexOf(vp)
+        if idx >= 0:
+            self.workspace.setTabText(idx, name + dirty)
+            if ds.project_path:
+                self.workspace.setTabToolTip(idx, ds.project_path)
+
     def _update_window_title(self):
         if getattr(self, "_is_home_mode", False):
             self.setWindowTitle("NestCraft Studio — Домашняя страница")
             return
-        name = self.project_name
-        if not name and self.project_path:
-            name = Path(self.project_path).name
-        order_num = str(getattr(self, "order_number", "") or "").strip()
-        label = f"{name} | Заказ {order_num}" if order_num else name
-        dirty = " *" if getattr(self, "is_modified", False) else ""
-        self.setWindowTitle(f"NestCraft Studio - [{label}]{dirty}")
         vp = self.workspace.current_viewport()
-        if vp:
-            vp.title = name
-            idx = self.workspace.indexOf(vp)
-            if idx >= 0:
-                self.workspace.setTabText(idx, name + dirty)
+        ds = self._active_doc_state(vp)
+        name = ds.project_name
+        if not name and ds.project_path:
+            name = Path(ds.project_path).name
+        order_num = str(ds.order_number or "").strip()
+        label = f"{name} | Заказ {order_num}" if order_num else name
+        dirty = " *" if ds.is_modified else ""
+        self.setWindowTitle(f"NestCraft Studio - [{label}]{dirty}")
+        if vp is not None:
+            self._update_tab_title(vp)
 
-    def mark_modified(self, modified: bool = True) -> None:
-        if self.is_modified != modified:
-            self.is_modified = modified
-            self._update_window_title()
+    def mark_modified(self, modified: bool = True, *, vp=None) -> None:
+        target_vp = vp if vp is not None else self.workspace.current_viewport()
+        ds = self._active_doc_state(target_vp)
+        changed = ds.is_modified != bool(modified)
+        ds.is_modified = bool(modified)
+        if changed or target_vp is self.workspace.current_viewport():
+            self._update_tab_title(target_vp)
+            if target_vp is self.workspace.current_viewport():
+                self._update_window_title()
         if modified:
-            self._perform_autosave()
+            self._perform_autosave(vp=target_vp)
+        elif target_vp is not None and hasattr(target_vp, "doc_state"):
+            clear_autosave(tab_id=target_vp.doc_state.tab_id)
         else:
             clear_autosave()
 
-    def _perform_autosave(self, *, async_run: bool = True) -> None:
-        """Снимает копию сцены на UI-потоке и записывает файл автосохранения в QThreadPool (п. 1.11 и 2.4)."""
-        if not getattr(self, "is_modified", False):
-            return
-        vp = self.workspace.current_viewport()
-        if not vp:
-            return
-        try:
-            ws_mode = getattr(vp, "workspace_mode", "product")
-            rw = getattr(vp, "room_workspace", None)
-            gm = getattr(vp, "guide_manager", None)
-            guides_snap = gm.all_guides() if gm is not None else []
-            guide_vis_snap = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
-            snapshot = create_autosave_snapshot(
-                vp.blocks,
-                project_name=self.project_name or DEFAULT_PROJECT_NAME,
-                original_path=self.project_path,
-                order_number=self.order_number,
-                bounding_frame=getattr(vp, "bounding_frame", None),
-                workspace_mode=ws_mode,
-                room_workspace=rw,
-                guides=guides_snap,
-                guide_plane_visibility=guide_vis_snap,
-            )
-            self.bg_tasks.submit_autosave(snapshot, sync=not async_run)
-        except Exception:
-            _log.exception("Background autosave failed")
+    def _perform_autosave(self, *, async_run: bool = True, vp=None) -> None:
+        """Снимает копии изменённых вкладок на UI-потоке и записывает автосохранение в QThreadPool."""
+        targets = [vp] if vp is not None else self.workspace.iter_viewports()
+        for tab_vp in targets:
+            if tab_vp is None or not hasattr(tab_vp, "doc_state"):
+                continue
+            ds = tab_vp.doc_state
+            if not ds.is_modified:
+                continue
+            try:
+                ws_mode = getattr(tab_vp, "workspace_mode", "product")
+                rw = getattr(tab_vp, "room_workspace", None)
+                gm = getattr(tab_vp, "guide_manager", None)
+                guides_snap = gm.all_guides() if gm is not None else []
+                guide_vis_snap = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
+                snapshot = create_autosave_snapshot(
+                    tab_vp.blocks,
+                    project_name=ds.project_name or DEFAULT_PROJECT_NAME,
+                    original_path=ds.project_path,
+                    order_number=ds.order_number,
+                    bounding_frame=getattr(tab_vp, "bounding_frame", None),
+                    workspace_mode=ws_mode,
+                    room_workspace=rw,
+                    guides=guides_snap,
+                    guide_plane_visibility=guide_vis_snap,
+                    tab_id=ds.tab_id,
+                )
+                self.bg_tasks.submit_autosave(snapshot, sync=not async_run)
+            except Exception:
+                _log.exception("Background autosave failed for tab=%s", ds.tab_id)
 
     def _check_autosave_recovery(self) -> bool:
         """При старте проверяет наличие временного файла после сбоя и предлагает восстановить."""
@@ -168,14 +194,20 @@ class MainWindowProjectIOMixin:
         self._show_load_warnings_in_problems_dock(res.warnings)
         return True
 
-    def _confirm_discard_changes(self, action: str = "продолжить") -> bool:
+    def _confirm_discard_changes(self, action: str = "продолжить", *, vp=None) -> bool:
         """True — можно продолжать (нет правок или пользователь согласен)."""
-        if not getattr(self, "is_modified", False):
+        target_vp = vp if vp is not None else self.workspace.current_viewport()
+        ds = self._active_doc_state(target_vp)
+        if not ds.is_modified:
             return True
+        if target_vp is not None and self.workspace.indexOf(target_vp) >= 0:
+            self.workspace.setCurrentWidget(target_vp)
+            self.show_workspace()
+        proj_label = ds.project_name or DEFAULT_PROJECT_NAME
         r = QMessageBox.question(
             self,
             "Несохранённые изменения",
-            f"В проекте есть несохранённые изменения.\nСохранить перед тем, как {action}?",
+            f"В проекте «{proj_label}» есть несохранённые изменения.\nСохранить перед тем, как {action}?",
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
@@ -186,16 +218,34 @@ class MainWindowProjectIOMixin:
         if r == QMessageBox.StandardButton.Save:
             self.save_project_action()
             # если пользователь отменил Save As — path пуст и всё ещё modified
-            if self.is_modified:
+            if ds.is_modified:
                 return False
         return True
 
+    def _before_close_tab(self, vp) -> bool:
+        return self._confirm_discard_changes("закрыть вкладку", vp=vp)
+
+    def _after_close_tab(self, vp) -> None:
+        if hasattr(vp, "doc_state"):
+            clear_autosave(tab_id=vp.doc_state.tab_id)
+
+    def close_current_tab(self) -> None:
+        idx = self.workspace.currentIndex()
+        if idx >= 0:
+            self.workspace.close_tab(idx)
+
+    def _open_project_file_folder(self, path: str) -> None:
+        p = Path(path)
+        folder = p.parent if p.parent.is_dir() else p
+        open_folder_in_explorer(self, folder, title="Папка проекта")
+
     def closeEvent(self, event):
-        if self._confirm_discard_changes("закрыть программу"):
-            clear_autosave()
-            event.accept()
-        else:
-            event.ignore()
+        for vp in list(self.workspace.iter_viewports()):
+            if not self._confirm_discard_changes("закрыть программу", vp=vp):
+                event.ignore()
+                return
+        clear_autosave()
+        event.accept()
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         mime = event.mimeData()
@@ -209,45 +259,19 @@ class MainWindowProjectIOMixin:
     def dropEvent(self, event) -> None:  # noqa: N802
         mime = event.mimeData()
         if mime is not None and mime.hasUrls():
+            accepted = False
             for url in mime.urls():
                 local = url.toLocalFile()
                 if url.isLocalFile() and is_supported_project_path(local):
-                    event.acceptProposedAction()
+                    if not accepted:
+                        event.acceptProposedAction()
+                        accepted = True
                     self.open_project_from_path(local)
-                    return
+            if accepted:
+                return
         super().dropEvent(event)
 
-    def new_project(self):
-        if not self._confirm_discard_changes("создать новый проект"):
-            return
-        self._ensure_workspace_viewport(DEFAULT_PROJECT_NAME)
-        self.clear_scene()
-        self._editing_room_context = None
-        self.project_path = None
-        self._loaded_from_newer_version = None
-        self.project_name = DEFAULT_PROJECT_NAME
-        self.order_number = ""
-        vp = self.workspace.current_viewport()
-        if vp:
-            if hasattr(vp, "clear_room_workspace"):
-                vp.clear_room_workspace()
-            if hasattr(vp, "guide_manager"):
-                vp.guide_manager.clear_all()
-            vp.bounding_frame = None
-            vp.order_number = ""
-            vp.undo_stack.clear()  # clear → _clean_top=None → is_clean True
-            vp.undo_stack.mark_clean()
-            self._sync_bounding_frame_action(vp)
-            self._sync_room_mode_ui()
-            self._refresh_history_dock()
-            vp.update()
-        self.mark_modified(False)
-        clear_autosave()
-        self._update_window_title()
-
     def open_project(self):
-        if not self._confirm_discard_changes("открыть другой файл"):
-            return
         if self.project_path:
             start_dir = str(Path(self.project_path).parent)
         else:
@@ -259,7 +283,19 @@ class MainWindowProjectIOMixin:
             return
         self.open_project_from_path(path, confirm_discard=False)
 
-    def _apply_loaded_project_result(self, p_obj: Path, result: ProjectLoadResult | tuple) -> bool:
+    def _apply_loaded_project_result(
+        self,
+        p_obj: Path,
+        result: ProjectLoadResult | tuple,
+        *,
+        open_in_new_tab: bool = True,
+    ) -> bool:
+        existing = self.workspace.find_viewport_by_path(p_obj)
+        if existing is not None:
+            self.workspace.setCurrentWidget(existing)
+            self.show_workspace()
+            self.statusBar().showMessage(f"Файл уже открыт: {existing.doc_state.project_name}", 4000)
+            return True
         if isinstance(result, ProjectLoadResult):
             name, blocks, warnings = result.name, result.blocks, result.warnings
             order_number = result.order_number
@@ -277,14 +313,19 @@ class MainWindowProjectIOMixin:
             room_workspace = None
             guides = []
             guide_vis = {}
-        vp = self._ensure_workspace_viewport(name or p_obj.name)
+        tab_title = name or p_obj.name
+        vp = (
+            self._create_workspace_viewport(tab_title)
+            if open_in_new_tab
+            else self._ensure_workspace_viewport(tab_title)
+        )
         if not vp:
             return False
         # Замена сцены без записи в undo: иначе Ctrl+Z вернёт старую сцену
         # при уже новом project_path и следующее Save перезапишет чужой файл.
         if hasattr(vp, "_free_all_panel_gpu"):
             vp._free_all_panel_gpu()
-        self._editing_room_context = None
+        vp.doc_state.editing_room_context = None
         if workspace_mode == "room" and room_workspace is not None:
             vp.blocks[:] = list(blocks)
             bind_scene_blocks(vp.blocks)
@@ -301,13 +342,13 @@ class MainWindowProjectIOMixin:
             vp.guide_manager._plane_visibility = dict(guide_vis or {})
         vp.undo_stack.clear()
         vp.undo_stack.mark_clean()
-        self.project_path = str(p_obj.resolve())
-        self._loaded_from_newer_version = extract_loaded_newer_version(result)
-        self.project_name = name or p_obj.name
-        self.order_number = vp.order_number
-        self.mark_modified(False)
-        clear_autosave()
-        add_recent_file(self.project_path)
+        vp.doc_state.project_path = str(p_obj.resolve())
+        vp.doc_state.loaded_from_newer_version = extract_loaded_newer_version(result)
+        vp.doc_state.project_name = tab_title
+        vp.doc_state.order_number = vp.order_number
+        self.mark_modified(False, vp=vp)
+        clear_autosave(tab_id=vp.doc_state.tab_id)
+        add_recent_file(vp.doc_state.project_path)
         self._rebuild_recent_files_menu()
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()
@@ -322,7 +363,7 @@ class MainWindowProjectIOMixin:
             self.properties_dock.show_object_properties(None)
         vp.update()
         self._show_status(
-            f"Проект загружен: {self.project_name}",
+            f"Проект загружен: {vp.doc_state.project_name}",
             4000,
             icon_name="status_ok.svg",
             color_hex=current_theme().success,
@@ -334,10 +375,16 @@ class MainWindowProjectIOMixin:
         self,
         path: str,
         *,
-        confirm_discard: bool = True,
+        confirm_discard: bool = False,
         async_load: bool | None = None,
     ) -> bool:
-        """Открывает проект по указанному пути через единый механизм фоновых операций (п. 2.4)."""
+        """Открывает проект в новой вкладке (или переключается на уже открытую)."""
+        existing = self.workspace.find_viewport_by_path(path)
+        if existing is not None:
+            self.workspace.setCurrentWidget(existing)
+            self.show_workspace()
+            self.statusBar().showMessage(f"Файл уже открыт: {existing.doc_state.project_name}", 4000)
+            return True
         if confirm_discard and not self._confirm_discard_changes("открыть другой файл"):
             return False
         p_obj = Path(path)
@@ -498,14 +545,14 @@ class MainWindowProjectIOMixin:
             _log.exception("save_project failed path=%s", path)
             QMessageBox.critical(self, "Ошибка сохранения", str(e))
             return
-        self.project_path = str(Path(path).resolve())
-        self._loaded_from_newer_version = None
-        self.project_name = saved_name
+        vp.doc_state.project_path = str(Path(path).resolve())
+        vp.doc_state.loaded_from_newer_version = None
+        vp.doc_state.project_name = saved_name
         if vp and hasattr(vp, "undo_stack"):
             vp.undo_stack.mark_clean()
-        self.mark_modified(False)
-        clear_autosave()
-        add_recent_file(self.project_path)
+        self.mark_modified(False, vp=vp)
+        clear_autosave(tab_id=vp.doc_state.tab_id)
+        add_recent_file(vp.doc_state.project_path)
         self._rebuild_recent_files_menu()
         self._update_window_title()
         self.statusBar().showMessage(f"Сохранено: {path}", 4000)

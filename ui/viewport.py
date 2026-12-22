@@ -8,17 +8,22 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+from typing import Callable
+
 import numpy as np
 from PyQt6.QtCore import (
     QPoint,
     QRect,
+    QSize,
     QTimer,
     Qt,
     pyqtSignal,
 )
-from PyQt6.QtGui import QSurfaceFormat
+from PyQt6.QtGui import QAction, QSurfaceFormat
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
-from PyQt6.QtWidgets import QTabWidget
+from PyQt6.QtWidgets import QMenu, QTabWidget, QToolButton
 from app.clipboard import ClipboardPayload
 from app.context import AppContext
 from app.undo import UndoStack
@@ -38,6 +43,9 @@ from models.bounding_frame import BoundingFrame
 from models.guide import GuideLine
 from models.panel import Block, Panel, ParametricCabinet, bind_scene_blocks
 from models.room_frame import RoomWorkspace
+from ui.document_state import DocumentState
+from ui.icon_utils import render_svg_icon
+from ui.theme import current_theme
 from ui.viewport_core import (
     ViewportCameraMixin,
     ViewportSnappingMixin,
@@ -125,6 +133,7 @@ class Viewport3D(
         self.setFormat(fmt)
 
         self.title = title
+        self.doc_state = DocumentState(project_name=title)
         self.blocks: list[Block] = []
         self.bounding_frame: BoundingFrame | None = None
         self.order_number: str = ""
@@ -434,37 +443,199 @@ class Viewport3D(
 
 
 class CentralWorkspace(QTabWidget):
+    new_model_requested = pyqtSignal()
+    last_tab_closed = pyqtSignal()
+    open_folder_requested = pyqtSignal(str)
+
     def __init__(self, *, create_initial_tab: bool = True, context: AppContext | None = None):
         super().__init__()
         self.app_context: AppContext = context if context is not None else AppContext.current()
+        self.before_close_tab: Callable[[Viewport3D], bool] | None = None
+        self.after_close_tab: Callable[[Viewport3D], None] | None = None
         self.setTabsClosable(True)
         self.setMovable(True)
         self.setDocumentMode(True)
-        self.tabBar().setExpanding(False)
-        self.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
+        tab_bar = self.tabBar()
+        tab_bar.setExpanding(False)
+        tab_bar.setElideMode(Qt.TextElideMode.ElideRight)
+        tab_bar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        tab_bar.customContextMenuRequested.connect(self._on_tab_context_menu)
+
+        self._new_tab_btn = QToolButton(self)
+        self._new_tab_btn.setAutoRaise(True)
+        self._new_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._new_tab_btn.setToolTip("Создать модель… (Ctrl+N)")
+        self._new_tab_btn.setFixedSize(22, 22)
+        self._new_tab_btn.setIconSize(QSize(14, 14))
+        self._new_tab_btn.clicked.connect(self.new_model_requested.emit)
+        self.refresh_theme()
+        tab_bar.tabMoved.connect(lambda _from, _to: self._schedule_new_tab_button_position())
         self.tabCloseRequested.connect(self.close_tab)
         if create_initial_tab:
             self.add_new_model("Новый проект.ncs")
+        self._schedule_new_tab_button_position()
 
-    def add_new_model(self, name: str):
+    def _schedule_new_tab_button_position(self) -> None:
+        QTimer.singleShot(0, self._position_new_tab_button)
+
+    def _position_new_tab_button(self) -> None:
+        """Размещает кнопку «+» сразу справа от последней вкладки (как в браузере)."""
+        tab_bar = self.tabBar()
+        btn = getattr(self, "_new_tab_btn", None)
+        if tab_bar is None or btn is None:
+            return
+        btn_w = btn.width()
+        btn_h = btn.height()
+        if self.count() > 0:
+            last_rect = tab_bar.tabRect(self.count() - 1)
+            x = tab_bar.x() + last_rect.right() + 4
+            bar_h = max(tab_bar.height(), last_rect.height())
+            y = tab_bar.y() + max(0, (bar_h - btn_h) // 2)
+        else:
+            x = tab_bar.x() + 4
+            y = tab_bar.y() + 2
+        max_x = max(4, self.width() - btn_w - 4)
+        btn.move(min(x, max_x), y)
+        btn.raise_()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._position_new_tab_button()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._position_new_tab_button()
+
+    def tabInserted(self, index: int) -> None:  # noqa: N802
+        super().tabInserted(index)
+        self._schedule_new_tab_button_position()
+
+    def tabRemoved(self, index: int) -> None:  # noqa: N802
+        super().tabRemoved(index)
+        self._schedule_new_tab_button_position()
+
+    def setTabText(self, index: int, text: str) -> None:  # noqa: N802
+        super().setTabText(index, text)
+        self._schedule_new_tab_button_position()
+
+    def refresh_theme(self) -> None:
+        """Обновляет оформление кнопки «+» в стиле кнопки закрытия вкладки."""
+        ico = render_svg_icon("plus.svg", size=14)
+        if ico is not None:
+            self._new_tab_btn.setIcon(ico)
+            self._new_tab_btn.setText("")
+        else:
+            self._new_tab_btn.setText("+")
+        self._new_tab_btn.setStyleSheet(
+            f"QToolButton {{ color: {current_theme().text_dim}; background: transparent; "
+            f"border: none; border-radius: 3px; padding: 1px; }}"
+            "QToolButton:hover { background: rgba(128, 128, 128, 0.35); }"
+        )
+
+    def add_new_model(self, name: str, *, set_current: bool = True) -> Viewport3D:
         viewport = Viewport3D(name, context=self.app_context)
         self.addTab(viewport, name)
-        self.setCurrentWidget(viewport)
+        if set_current:
+            self.setCurrentWidget(viewport)
         return viewport
 
     def current_viewport(self) -> Viewport3D | None:
         w = self.currentWidget()
         return w if isinstance(w, Viewport3D) else None
 
-    def close_tab(self, index: int):
-        if self.count() > 1:
-            w = self.widget(index)
+    def iter_viewports(self) -> list[Viewport3D]:
+        """Возвращает список всех открытых 3D-вьюпортов в порядке вкладок."""
+        result: list[Viewport3D] = []
+        for idx in range(self.count()):
+            w = self.widget(idx)
             if isinstance(w, Viewport3D):
-                try:
-                    w.close()  # closeEvent → free GPU + disconnect
-                except Exception:
-                    _log.exception("Ошибка при закрытии вкладки 3D-вьюпорта")
-            self.removeTab(index)
+                result.append(w)
+        return result
+
+    def find_viewport_by_path(self, path: str | Path) -> Viewport3D | None:
+        """Ищет уже открытую вкладку по пути файла проекта."""
+        if not path:
+            return None
+        target = os.path.normcase(os.path.abspath(str(path)))
+        for vp in self.iter_viewports():
+            vp_path = vp.doc_state.project_path
+            if vp_path and os.path.normcase(os.path.abspath(vp_path)) == target:
+                return vp
+        return None
+
+    def next_tab(self) -> None:
+        """Переключается на следующую вкладку (по кругу)."""
+        if self.count() > 1:
+            self.setCurrentIndex((self.currentIndex() + 1) % self.count())
+
+    def prev_tab(self) -> None:
+        """Переключается на предыдущую вкладку (по кругу)."""
+        if self.count() > 1:
+            self.setCurrentIndex((self.currentIndex() - 1) % self.count())
+
+    def close_tab(self, index: int) -> bool:
+        """Закрывает вкладку по индексу; возвращает True, если вкладка закрыта."""
+        if index < 0 or index >= self.count():
+            return False
+        w = self.widget(index)
+        if isinstance(w, Viewport3D) and self.before_close_tab is not None:
+            if not self.before_close_tab(w):
+                return False
+        if isinstance(w, Viewport3D):
+            try:
+                w.close()  # closeEvent → free GPU + disconnect
+            except Exception:
+                _log.exception("Ошибка при закрытии вкладки 3D-вьюпорта")
+        self.removeTab(index)
+        if isinstance(w, Viewport3D) and self.after_close_tab is not None:
+            self.after_close_tab(w)
+        if self.count() == 0:
+            self.last_tab_closed.emit()
+        return True
+
+    def close_other_tabs(self, keep_index: int) -> None:
+        """Закрывает все вкладки, кроме указанной."""
+        keep_widget = self.widget(keep_index)
+        for idx in range(self.count() - 1, -1, -1):
+            if self.widget(idx) is not keep_widget:
+                if not self.close_tab(idx):
+                    return
+
+    def close_all_tabs(self) -> bool:
+        """Закрывает все вкладки. Возвращает False, если пользователь отменил закрытие."""
+        for idx in range(self.count() - 1, -1, -1):
+            if not self.close_tab(idx):
+                return False
+        return True
+
+    def _on_tab_context_menu(self, pos: QPoint) -> None:
+        tab_bar = self.tabBar()
+        idx = tab_bar.tabAt(pos)
+        if idx < 0:
+            return
+        w = self.widget(idx)
+        menu = QMenu(self)
+        act_close = QAction("Закрыть вкладку", menu)
+        act_close.triggered.connect(lambda: self.close_tab(idx))
+        menu.addAction(act_close)
+
+        act_close_others = QAction("Закрыть другие вкладки", menu)
+        act_close_others.setEnabled(self.count() > 1)
+        act_close_others.triggered.connect(lambda: self.close_other_tabs(idx))
+        menu.addAction(act_close_others)
+
+        act_close_all = QAction("Закрыть все вкладки", menu)
+        act_close_all.triggered.connect(self.close_all_tabs)
+        menu.addAction(act_close_all)
+
+        if isinstance(w, Viewport3D) and w.doc_state.project_path:
+            menu.addSeparator()
+            proj_path = w.doc_state.project_path
+            act_open_dir = QAction("Открыть папку файла", menu)
+            act_open_dir.triggered.connect(lambda: self.open_folder_requested.emit(proj_path))
+            menu.addAction(act_open_dir)
+
+        menu.exec(tab_bar.mapToGlobal(pos))
 
 
 __all__ = [
