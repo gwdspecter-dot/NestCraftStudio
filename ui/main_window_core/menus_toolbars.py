@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 from infra.version import APP_VERSION
 from pathlib import Path
 from ui.icon_utils import render_svg_icon, render_svg_pixmap
+from ui.main_window_core.params_menu import build_params_menu, register_and_apply_shortcuts
 from ui.panels.browser_panel import BrowserDock
 from ui.panels.history_panel import AnalysisDock, HistoryDock
 from ui.panels.properties_panel import PropertiesDock
@@ -33,7 +34,7 @@ class MainWindowMenusToolbarsMixin:
     def _create_menu_bar(self):
 
         menubar = self.menuBar()
-        
+        self._shortcut_actions: dict[str, QAction] = {}
         file_menu = menubar.addMenu("Файл")
         self.act_home_page = QAction("Домашняя страница", self)
         self.act_home_page.setCheckable(True)
@@ -72,14 +73,6 @@ class MainWindowMenusToolbarsMixin:
         )
         act_assoc_ncs.triggered.connect(self.register_ncs_file_association_action)
         file_menu.addAction(act_assoc_ncs)
-
-        act_ws_open = QAction("Открыть рабочую папку…", self)
-        act_ws_open.triggered.connect(self.open_workspace_folder_action)
-        file_menu.addAction(act_ws_open)
-
-        act_ws_settings = QAction("Настройки рабочей папки…", self)
-        act_ws_settings.triggered.connect(self.open_workspace_settings_action)
-        file_menu.addAction(act_ws_settings)
 
         file_menu.addSeparator()
         act_clear = QAction("Очистить сцену", self)
@@ -155,6 +148,7 @@ class MainWindowMenusToolbarsMixin:
             a.setShortcut(QKeySequence(shortcut))
             a.triggered.connect(lambda checked, c=code: self._set_standard_view(c))
             view_menu.addAction(a)
+            self._shortcut_actions[f"view.{code}"] = a
 
         view_menu.addSeparator()
         self.act_fit_view = QAction("Показать всё / вписать выделение (F)", self)
@@ -437,6 +431,9 @@ class MainWindowMenusToolbarsMixin:
         self.act_room_toggle_wall = QAction("Скрыть / показать выбранную стену", self)
         self.act_room_toggle_wall.triggered.connect(lambda: self._toggle_selected_room_wall_visibility())
         self._room_vis_menu.addAction(self.act_room_toggle_wall)
+
+        build_params_menu(self, menubar)
+        register_and_apply_shortcuts(self, {"file.new": self.act_create_model, "file.open": act_open, "file.close_tab": self.act_close_tab, "file.save": act_save, "file.save_as": act_save_as, "edit.undo": act_undo, "edit.redo": act_redo, "edit.copy": self.act_copy, "edit.paste": self.act_paste, "edit.duplicate": act_dup, "edit.mirror": self.act_mirror, "edit.array": self.act_array, "edit.delete": act_del, "edit.drag_move": self.act_drag, "view.fit": self.act_fit_view, "view.isolate": self.act_ghost_others, "view.section": self.act_section, "view.collisions": self.act_live_collisions, "tools.measure": self.act_measure, "tools.guide": self.act_guide, "tools.fastener": self.act_hole, "tools.assoc_hole": act_assoc, "tools.machining": self.act_machining, "tools.catalog": self.act_catalog})
 
         menubar.addMenu("Скрипты")
 

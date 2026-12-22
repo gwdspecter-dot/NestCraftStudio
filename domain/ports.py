@@ -19,6 +19,7 @@ WORKSPACE_SUBDIRS: dict[str, str] = {
     "libraries": "Библиотеки",
     "projects": "Проекты",
     "documents": "Документы",
+    "backup": "Backup",
 }
 
 _data_dir_provider: Callable[[], Path] | None = None

@@ -65,9 +65,10 @@ def main():
     app.setApplicationName("NestCraft Studio")
     app.setOrganizationName("NestCraft")
     app.setApplicationVersion(APP_VERSION)
-    # Тема: VS Code-like, светлая/тёмная по системе
-    from ui.theme import apply_theme, install_system_theme_watcher
-    apply_theme(app)
+    # Тема: VS Code-like, светлая/тёмная или системная (по умолчанию)
+    from infra.app_settings import get_theme_mode
+    from ui.theme import apply_theme_mode, install_system_theme_watcher
+    apply_theme_mode(get_theme_mode(), app)
     install_system_theme_watcher(app)
     if _LOGO.is_file():
         app.setWindowIcon(QIcon(str(_LOGO)))

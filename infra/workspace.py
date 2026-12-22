@@ -34,6 +34,7 @@ WORKSPACE_SUBDIR_DESCRIPTIONS: tuple[tuple[str, str, str], ...] = (
     ("libraries", WORKSPACE_SUBDIRS["libraries"], "Обработки, шаблоны, фрагменты и модули"),
     ("projects", WORKSPACE_SUBDIRS["projects"], "Проекты по умолчанию для открытия и сохранения"),
     ("documents", WORKSPACE_SUBDIRS["documents"], "Спецификации, карты раскроя и отчёты"),
+    ("backup", WORKSPACE_SUBDIRS["backup"], "Резервные копии настроек приложения"),
 )
 
 _LEGACY_FASTENER_FILES: tuple[str, ...] = (

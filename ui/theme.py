@@ -93,10 +93,26 @@ LIGHT = ThemeColors(
 )
 
 _current: ThemeColors = LIGHT
+_current_mode: str = "system"
 
 
 def current_theme() -> ThemeColors:
     return _current
+
+
+def current_theme_mode() -> str:
+    """Текущий режим темы: `system`, `light` или `dark`."""
+    return _current_mode
+
+
+def theme_for_mode(mode: str | None) -> ThemeColors:
+    """Возвращает палитру для указанного режима темы (`system` повторяет тему ОС)."""
+    normalized = str(mode or "system").strip().lower()
+    if normalized == "dark":
+        return DARK
+    if normalized == "light":
+        return LIGHT
+    return theme_for_system()
 
 
 def is_system_dark() -> bool:
@@ -515,8 +531,18 @@ def apply_theme(app: QApplication | None = None, theme: ThemeColors | None = Non
     return c
 
 
+def apply_theme_mode(mode: str | None = None, app: QApplication | None = None) -> ThemeColors:
+    """Применяет режим темы (`system`, `light`, `dark`) и запоминает его."""
+    global _current_mode
+    normalized = str(mode or "system").strip().lower()
+    if normalized not in ("system", "light", "dark"):
+        normalized = "system"
+    _current_mode = normalized
+    return apply_theme(app, theme_for_mode(normalized))
+
+
 def install_system_theme_watcher(app: QApplication | None = None) -> None:
-    """Переключать тему при смене светлой/тёмной схемы ОС (Qt 6.5+)."""
+    """Переключать тему при смене светлой/тёмной схемы ОС (Qt 6.5+), если выбран режим `system`."""
     app = app or QApplication.instance()
     if app is None:
         return
@@ -524,6 +550,8 @@ def install_system_theme_watcher(app: QApplication | None = None) -> None:
         hints = app.styleHints()
 
         def _on_scheme_changed(scheme=None) -> None:
+            if _current_mode != "system":
+                return
             if scheme == Qt.ColorScheme.Dark:
                 apply_theme(app, DARK)
             elif scheme == Qt.ColorScheme.Light:
