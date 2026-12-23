@@ -16,6 +16,7 @@ from app.undo_guide_cmds import (
 from app.undo_joint_cmds import (
     AddAssocRefCommand,
     AddJointCommand,
+    BatchPlaceJointsCommand,
     DeleteAssocRefCommand,
     DeleteJointCommand,
     EditAssocRefCommand,
@@ -45,7 +46,7 @@ from models.room_frame import RoomWorkspace
 __all__ = [
     "AddAssocRefCommand", "AddGuideCommand", "AddGuidesBatchCommand",
     "AddJointCommand", "AddMultiplePanelsCommand",
-    "AddPanelCommand", "ClearAllGuidesCommand", "ClearPlaneGuidesCommand",
+    "AddPanelCommand", "BatchPlaceJointsCommand", "ClearAllGuidesCommand", "ClearPlaneGuidesCommand",
     "Command", "CreateBlockCommand", "DeleteAssocRefCommand",
     "DeleteItemsCommand", "DeleteJointCommand", "EditAssocRefCommand",
     "EditJointCommand", "EditProductParamsCommand", "EditPropertyCommand",

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 from app.undo_base import Command
 from domain.assoc import AssocRef, apply_assoc_refs
-from domain.joint import JointRecord, apply_joints
+from domain.joint import JointRecord, apply_joints, apply_joints_in_blocks
 
 
 class PlaceJointFastenerCommand(Command):
@@ -365,3 +366,50 @@ class DeleteAssocRefCommand(Command):
             )
             self.block.assoc_refs.insert(ins_idx, rec_copy)
         apply_assoc_refs(self.block)
+
+
+class BatchPlaceJointsCommand(Command):
+    """Пакетная установка стыков (авторасстановка крепежа) одним шагом Undo/Redo."""
+
+    def __init__(
+        self,
+        blocks: list[Any],
+        records: list[tuple[Any, JointRecord]],
+        description: str = "Авторасстановка крепежа",
+    ):
+        super().__init__(description)
+        self.blocks = blocks
+        self.records: list[tuple[Any, JointRecord]] = [
+            (blk, JointRecord.from_dict(rec.to_dict()) if isinstance(rec, JointRecord) else JointRecord.from_dict(rec))
+            for blk, rec in (records or [])
+            if blk is not None and rec is not None
+        ]
+
+    def redo(self) -> None:
+        for blk, rec in self.records:
+            if not hasattr(blk, "joints") or blk.joints is None:
+                blk.joints = []
+            rec_uid = str(getattr(rec, "uid", ""))
+            rec_copy = JointRecord.from_dict(rec.to_dict())
+            for idx, existing in enumerate(blk.joints):
+                if str(getattr(existing, "uid", "")) == rec_uid:
+                    blk.joints[idx] = rec_copy
+                    break
+            else:
+                blk.joints.append(rec_copy)
+        apply_joints_in_blocks(self.blocks)
+
+    def undo(self) -> None:
+        uids_by_block: dict[int, set[str]] = {}
+        blocks_by_id: dict[int, Any] = {}
+        for blk, rec in self.records:
+            bid = id(blk)
+            blocks_by_id[bid] = blk
+            uids_by_block.setdefault(bid, set()).add(str(getattr(rec, "uid", "")))
+        for bid, uids in uids_by_block.items():
+            blk = blocks_by_id[bid]
+            if hasattr(blk, "joints") and blk.joints is not None:
+                blk.joints = [
+                    jr for jr in blk.joints if str(getattr(jr, "uid", "")) not in uids
+                ]
+        apply_joints_in_blocks(self.blocks)

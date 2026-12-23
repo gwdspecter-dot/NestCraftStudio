@@ -50,6 +50,8 @@ class ViewportFastenerModeMixin:
     ) -> str:
         """Двухкликовый выбор панелей для крепежа по стыку без Shift (1-я → 2-я панель)."""
         self.stop_fastener_mode()
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
         if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
@@ -83,6 +85,8 @@ class ViewportFastenerModeMixin:
         if scheme is None:
             return "Схема стыка не выбрана"
         self.stop_fastener_mode()
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
         if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
@@ -407,6 +411,8 @@ class ViewportFastenerModeMixin:
         """Старт: первая панель задана, ждём клик по второй."""
         prev_single = self.fastener_single_mode
         self.stop_fastener_mode()
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "panel_place_mode", False) and hasattr(self, "stop_panel_placement"):
             self.stop_panel_placement(quiet=True)
         self.fastener_single_mode = prev_single if single_mode is None else bool(single_mode)

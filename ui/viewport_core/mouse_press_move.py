@@ -482,6 +482,12 @@ class ViewportMousePressMoveMixin:
             self.measure_is_magnetic = False
             self.update()
 
+        if getattr(self, "auto_fastener_mode", False):
+            if not (event.buttons() & (Qt.MouseButton.LeftButton | Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton)):
+                self._update_auto_fastener_hover(event.pos().x(), event.pos().y())
+                self.last_mouse_pos = event.pos()
+                return
+
         if self.fastener_mode and self.fastener_joint is not None:
             if not (event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton)):
                 self._update_fastener_preview(event.pos().x(), event.pos().y())

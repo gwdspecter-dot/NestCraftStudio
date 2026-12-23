@@ -209,6 +209,9 @@ class ViewportSceneRenderMixin:
         if self.fastener_mode and self.fastener_joint is not None:
             self._draw_joint_and_preview()
 
+        if getattr(self, "auto_fastener_mode", False):
+            self._draw_auto_fastener_preview()
+
         if self._joint_drag_state is not None:
             self._draw_joint_drag_preview()
 

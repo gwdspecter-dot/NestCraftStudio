@@ -336,6 +336,7 @@ class MainWindowHomeProductMixin:
             ("room_product_edit_requested", self._enter_room_product_edit),
             ("panel_placement_committed", self._on_panel_placement_committed),
             ("panel_placement_state_changed", self._on_panel_placement_state_changed),
+            ("auto_fastener_state_changed", self._on_auto_fastener_state_changed),
             ("guide_mode_changed", self._on_guide_mode_changed),
             ("panel_texture_direction_requested", self._on_panel_texture_direction_requested),
         ):
@@ -357,6 +358,8 @@ class MainWindowHomeProductMixin:
             self.act_guides_visible.blockSignals(True)
             self.act_guides_visible.setChecked(bool(getattr(vp, "guides_visible", True)))
             self.act_guides_visible.blockSignals(False)
+        if hasattr(self, "_update_auto_fastener_action_visibility"):
+            self._update_auto_fastener_action_visibility()
         if hasattr(self, "act_live_collisions"):
             self.act_live_collisions.blockSignals(True)
             self.act_live_collisions.setChecked(bool(getattr(vp, "live_collision_mode", True)))

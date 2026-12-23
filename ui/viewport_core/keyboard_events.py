@@ -31,8 +31,16 @@ class ViewportKeyboardEventsMixin:
         has_place = bool(getattr(self, "panel_place_mode", False))
         has_machining = bool(getattr(self, "machining_mode", False))
         has_guide = bool(getattr(self, "guide_mode", False))
+        has_auto_fastener = bool(getattr(self, "auto_fastener_mode", False))
         has_snap = bool(getattr(self, "ctrl_held", False) and getattr(self, "measure_snap_info", None) is not None)
-        has_handles = bool(self.get_selected_panels()) and not self.drag_mode and not has_place and not has_machining and not has_guide
+        has_handles = (
+            bool(self.get_selected_panels())
+            and not self.drag_mode
+            and not has_place
+            and not has_machining
+            and not has_guide
+            and not has_auto_fastener
+        )
         # ViewCube всегда рисуем
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -52,6 +60,9 @@ class ViewportKeyboardEventsMixin:
 
         if has_guide and hasattr(self, "_draw_guides_overlay"):
             self._draw_guides_overlay(painter)
+
+        if has_auto_fastener and hasattr(self, "_draw_auto_fastener_overlay"):
+            self._draw_auto_fastener_overlay(painter)
 
         if has_handles:
             self._draw_resize_handles(painter)
@@ -138,6 +149,9 @@ class ViewportKeyboardEventsMixin:
                 self.resize_orig_box = None
                 self.fastener_message.emit("Размер: отменено")
                 self.update()
+                return
+            if getattr(self, "auto_fastener_mode", False):
+                self.cancel_auto_fastener_mode()
                 return
             if self.machining_mode:
                 self._handle_machining_key(event)

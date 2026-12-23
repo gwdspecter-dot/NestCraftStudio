@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Вертикальная и горизонтальная панели (стык) -->
+  <rect x="2.5" y="3.5" width="4.5" height="17" rx="0.8"/>
+  <rect x="7" y="10" width="13.5" height="4.2" rx="0.8"/>
+  <!-- Точки автокрепежа на стыке -->
+  <line x1="4.75" y1="12.1" x2="11.2" y2="12.1" stroke-width="2.1"/>
+  <circle cx="12.6" cy="12.1" r="1.4" fill="currentColor" stroke="none"/>
+  <!-- Звёздочка авторасстановки -->
+  <path d="M17.5 3.2 L18.3 5.4 L20.5 6.2 L18.3 7.0 L17.5 9.2 L16.7 7.0 L14.5 6.2 L16.7 5.4 Z" fill="currentColor" stroke="none"/>
+  <path d="M12.2 4.4 L12.6 5.5 L13.7 5.9 L12.6 6.3 L12.2 7.4 L11.8 6.3 L10.7 5.9 L11.8 5.5 Z" fill="currentColor" stroke="none"/>
+</svg>

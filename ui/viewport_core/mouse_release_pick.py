@@ -221,6 +221,12 @@ class ViewportMouseReleasePickMixin:
                 self.is_dragging = False
                 return
 
+            if getattr(self, "auto_fastener_mode", False):
+                if is_click:
+                    self._handle_auto_fastener_click(event.pos().x(), event.pos().y())
+                self.is_dragging = False
+                return
+
             if self.machining_mode:
                 if is_click:
                     self._handle_machining_click(event.pos().x(), event.pos().y(), mods=event.modifiers())

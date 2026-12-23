@@ -325,6 +325,19 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         self.act_hole.setToolTip("Крепёж по стыку (Ctrl+H)")
         self.act_hole.triggered.connect(self.add_hole_to_selected)
         tools_menu.addAction(self.act_hole)
+
+        self.act_auto_fastener = QAction(
+            render_svg_icon("tool_auto_fastener.svg", size=24) or QIcon(),
+            "Авторасстановка крепежа",
+            self,
+        )
+        self.act_auto_fastener.setCheckable(True)
+        self.act_auto_fastener.setVisible(False)
+        self.act_auto_fastener.setToolTip(
+            "Авторасстановка крепежа по всем свободным стыкам выделенных панелей"
+        )
+        self.act_auto_fastener.triggered.connect(self.toggle_auto_fastener_mode)
+        tools_menu.addAction(self.act_auto_fastener)
         act_hole_manual = QAction("Присадка по координатам…", self)
         act_hole_manual.triggered.connect(self.add_hole_manual)
         tools_menu.addAction(act_hole_manual)
@@ -622,6 +635,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
 
         left_tb.addSeparator()
         left_tb.addAction(self.act_hole)  # общий QAction, создан в _create_menu_bar
+        left_tb.addAction(self.act_auto_fastener)  # появляется при выделении 1+ панелей
         left_tb.addAction(self.act_machining)  # общий QAction, создан в _create_menu_bar
 
         left_tb.addSeparator()
@@ -691,6 +705,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
             ("act_guides_clear", "tool_guides_clear.svg", 24),
             ("act_drag", "tool_move.svg", 24),
             ("act_dup_btn", "tool_duplicate.svg", 24),
+            ("act_auto_fastener", "tool_auto_fastener.svg", 24),
             ("act_machining", "tool_machining.svg", 24),
             ("section_flip_btn", "section_flip.svg", 16),
             ("section_cap_btn", "section_cap.svg", 16),

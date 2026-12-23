@@ -111,6 +111,8 @@ class MainWindowSelectionPropsMixin:
                     else:
                         self.properties_dock.show_object_properties(None)
             self._refresh_issues_only()
+            if hasattr(self, "_update_auto_fastener_action_visibility"):
+                self._update_auto_fastener_action_visibility()
 
     @staticmethod
     def _find_joint_record_in_scene(blocks, block, joint_uid: str):
@@ -212,6 +214,8 @@ class MainWindowSelectionPropsMixin:
         vp = self.workspace.current_viewport()
         if vp:
             vp.update()
+        if hasattr(self, "_update_auto_fastener_action_visibility"):
+            self._update_auto_fastener_action_visibility()
 
     def _on_create_block_requested(self, panels: list) -> None:
         """ПКМ в структуре модели → «Создать блок…»: диалог имени и признака сборочной единицы."""
@@ -495,6 +499,8 @@ class MainWindowSelectionPropsMixin:
             if hasattr(vp, "set_highlighted_modifier"):
                 vp.set_highlighted_modifier(None, "")
             vp.update()
+        if hasattr(self, "_update_auto_fastener_action_visibility"):
+            self._update_auto_fastener_action_visibility()
 
     def _on_viewport_clicked(self, obj):
         vp = self.workspace.current_viewport()
@@ -507,6 +513,8 @@ class MainWindowSelectionPropsMixin:
             self._update_coord_boxes(obj.x, obj.y, obj.z)
         # Подсвечиваем элемент в дереве структуры без повторного сигнала
         self.structure_dock.highlight_object(obj)
+        if hasattr(self, "_update_auto_fastener_action_visibility"):
+            self._update_auto_fastener_action_visibility()
 
     def _on_panel_modifiers_changed(self, panel, new_mods: list, desc: str) -> None:
         """Применяет изменение списка обработок панели через стек отмены (Undo/Redo)."""

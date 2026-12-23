@@ -141,6 +141,21 @@ class MainWindow(
         self.properties_dock.panel_placement_panel.finish_requested.connect(
             self._on_panel_placement_finish_requested
         )
+        self.properties_dock.auto_fastener_panel.scheme_changed.connect(
+            self._on_auto_fastener_scheme_changed
+        )
+        self.properties_dock.auto_fastener_panel.params_changed.connect(
+            self._on_auto_fastener_params_changed
+        )
+        self.properties_dock.auto_fastener_panel.install_requested.connect(
+            self._on_auto_fastener_install_requested
+        )
+        self.properties_dock.auto_fastener_panel.finish_requested.connect(
+            self._on_auto_fastener_finish_requested
+        )
+        self.properties_dock.auto_fastener_panel.cancel_requested.connect(
+            self._on_auto_fastener_cancel_requested
+        )
 
         self.browser_dock.template_double_clicked.connect(self.add_cabinet_from_template)
         self.analysis_dock.run_analysis_requested.connect(self.run_collision_analysis)

@@ -55,6 +55,7 @@ from ui.viewport_core import (
     ViewportSectionCollisionMixin,
     ViewportFastenerModeMixin,
     ViewportFastenerPlacementMixin,
+    ViewportAutoFastenerMixin,
     ViewportHoleNavMixin,
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
@@ -91,6 +92,7 @@ class Viewport3D(
     ViewportSectionCollisionMixin,
     ViewportFastenerModeMixin,
     ViewportFastenerPlacementMixin,
+    ViewportAutoFastenerMixin,
     ViewportHoleNavMixin,
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
@@ -115,6 +117,7 @@ class Viewport3D(
     room_product_edit_requested = pyqtSignal(str)  # product_uid
     panel_placement_committed = pyqtSignal(object, object)  # (PanelBox, PanelPlacementConfig)
     panel_placement_state_changed = pyqtSignal(bool, object)  # (active, PanelPlacementConfig | None)
+    auto_fastener_state_changed = pyqtSignal(bool, object)  # (active, AutoFastenerSession | None)
     guide_mode_changed = pyqtSignal(bool)
     guides_changed = pyqtSignal()
     panel_texture_direction_requested = pyqtSignal(object, str)  # (panel, new_direction)
@@ -229,6 +232,9 @@ class Viewport3D(
         self.fastener_preview_points: list | None = None
         self.fastener_scheme: JointScheme | None = None
         self.fastener_scheme_placements: list[SchemeFastenerPlacement] = []
+        self.auto_fastener_mode: bool = False
+        self.auto_fastener_session = None
+        self._auto_fastener_hover_uid: str = ""
         self._last_fastener_params: dict | None = None
         self._hinge_facade_side: str = "auto"
         self._joint_drag_state: dict | None = None

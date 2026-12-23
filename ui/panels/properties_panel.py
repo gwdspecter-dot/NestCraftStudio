@@ -30,6 +30,7 @@ from models.panel import (
 )
 from ui.icon_utils import render_svg_icon
 from ui.panels.assoc_panel import AssocPanelWidget
+from ui.panels.auto_fastener_panel import AutoFastenerPanelWidget
 from ui.panels.panel_placement_panel import PanelPlacementPanelWidget
 from ui.panels.panel_modifiers_widget import PanelModifiersWidget
 from ui.theme import current_theme
@@ -89,21 +90,25 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self.assoc_panel.title_changed.connect(self._on_embedded_title_changed)
 
         self.panel_placement_panel = PanelPlacementPanelWidget(self, context=context)
+        self.auto_fastener_panel = AutoFastenerPanelWidget(self)
 
         self._stack.addWidget(self._props_page)
         self._stack.addWidget(self.assoc_panel)
         self._stack.addWidget(self.panel_placement_panel)
+        self._stack.addWidget(self.auto_fastener_panel)
 
         self.setWidget(self._stack)
         self.show_object_properties(None)
 
     def active_mode(self) -> str:
-        """Текущий режим панели свойств: ``properties`` | ``single_fastener`` | ``joint_fastener`` | ``joints`` | ``assoc`` | ``panel_placement``."""
+        """Текущий режим панели свойств: ``properties`` | ``single_fastener`` | ``joint_fastener`` | ``joints`` | ``assoc`` | ``panel_placement`` | ``auto_fastener``."""
         cur = self._stack.currentWidget()
         if cur is self.assoc_panel:
             return "assoc"
         if cur is self.panel_placement_panel:
             return "panel_placement"
+        if cur is self.auto_fastener_panel:
+            return "auto_fastener"
         if self._single_fastener_target is not None:
             return "single_fastener"
         if self._joint_fastener_target is not None:
@@ -132,6 +137,20 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         if self.isVisible():
             self.raise_()
 
+    def show_auto_fastener(self, session, *, reload_schemes: bool = False) -> None:
+        """Показывает встроенную панель параметров авторасстановки крепежа."""
+        self._room_target = None
+        self._room_ws_ref = None
+        self._single_fastener_target = None
+        self._joint_target = None
+        self._joint_fastener_target = None
+        self._joint_record_ref = None
+        self.auto_fastener_panel.sync_from_session(session, reload_schemes=reload_schemes)
+        self._stack.setCurrentWidget(self.auto_fastener_panel)
+        self.setWindowTitle("Свойства — Авторасстановка крепежа")
+        if self.isVisible():
+            self.raise_()
+
     def _switch_to_table_page(self, *, panel_for_modifiers: Panel | None = None) -> None:
         self._stack.setCurrentWidget(self._props_page)
         if hasattr(self, "modifiers_widget"):
@@ -142,6 +161,8 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             self.assoc_panel.refresh_theme()
         if hasattr(self.panel_placement_panel, "refresh_theme"):
             self.panel_placement_panel.refresh_theme()
+        if hasattr(self.auto_fastener_panel, "refresh_theme"):
+            self.auto_fastener_panel.refresh_theme()
         if hasattr(self, "modifiers_widget"):
             self.modifiers_widget.refresh_theme()
         if self._joint_target is not None:

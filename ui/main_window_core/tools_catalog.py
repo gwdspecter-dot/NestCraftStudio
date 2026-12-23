@@ -100,6 +100,71 @@ class MainWindowToolsCatalogMixin:
             12000,
         )
 
+    def _update_auto_fastener_action_visibility(self) -> None:
+        """Показывает кнопку «Авторасстановка крепежа» при выделении 1+ панелей или в активном режиме."""
+        act = getattr(self, "act_auto_fastener", None)
+        if act is None:
+            return
+        vp = self.workspace.current_viewport() if hasattr(self, "workspace") else None
+        in_mode = bool(vp is not None and getattr(vp, "auto_fastener_mode", False))
+        has_panels = bool(vp is not None and hasattr(vp, "get_selected_panels") and vp.get_selected_panels())
+        act.setVisible(in_mode or has_panels)
+        act.blockSignals(True)
+        act.setChecked(in_mode)
+        act.blockSignals(False)
+
+    def toggle_auto_fastener_mode(self, checked: bool = False) -> None:
+        """Запускает или отменяет интерактивный режим авторасстановки крепежа."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            self._update_auto_fastener_action_visibility()
+            return
+        if getattr(vp, "auto_fastener_mode", False):
+            vp.cancel_auto_fastener_mode()
+            return
+        ok, msg = vp.start_auto_fastener_mode()
+        if not ok:
+            self._update_auto_fastener_action_visibility()
+            self.statusBar().showMessage(msg, 6000)
+
+    def _on_auto_fastener_state_changed(self, active: bool, session) -> None:
+        """Синхронизирует панель «Свойства» и кнопку тулбара при смене состояния авторасстановки."""
+        vp = self.workspace.current_viewport()
+        if active and session is not None:
+            was_auto = self.properties_dock.active_mode() == "auto_fastener"
+            self.properties_dock.show()
+            self.properties_dock.show_auto_fastener(session, reload_schemes=not was_auto)
+        else:
+            if self.properties_dock.active_mode() == "auto_fastener":
+                sel = vp.get_selected_panel() if vp is not None and hasattr(vp, "get_selected_panel") else None
+                self.properties_dock.show_object_properties(sel)
+        self._update_auto_fastener_action_visibility()
+
+    def _on_auto_fastener_scheme_changed(self, scheme) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.set_auto_fastener_scheme(scheme)
+
+    def _on_auto_fastener_params_changed(self, edge_offset_mm: float, step_multiple_mm: float) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.set_auto_fastener_overrides(edge_offset_mm, step_multiple_mm)
+
+    def _on_auto_fastener_install_requested(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.apply_auto_fastener_active()
+
+    def _on_auto_fastener_finish_requested(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.finish_auto_fastener_mode()
+
+    def _on_auto_fastener_cancel_requested(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.cancel_auto_fastener_mode()
+
     def open_machining_constructor(self):
         """Открывает Конструктор обработок панели и запускает 3D-постановку выбранной схемы."""
         vp = self.workspace.current_viewport()

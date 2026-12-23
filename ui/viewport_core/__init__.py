@@ -10,6 +10,7 @@ from ui.viewport_core.room_render import ViewportRoomRenderMixin
 from ui.viewport_core.section_collision import ViewportSectionCollisionMixin
 from ui.viewport_core.fastener_mode import ViewportFastenerModeMixin
 from ui.viewport_core.fastener_placement import ViewportFastenerPlacementMixin
+from ui.viewport_core.auto_fastener_mode import ViewportAutoFastenerMixin
 from ui.viewport_core.hole_nav import ViewportHoleNavMixin
 from ui.viewport_core.measure_tool import ViewportMeasureMixin
 from ui.viewport_core.drag_paste import ViewportDragPasteMixin
@@ -44,6 +45,7 @@ __all__ = [
     "ViewportSectionCollisionMixin",
     "ViewportFastenerModeMixin",
     "ViewportFastenerPlacementMixin",
+    "ViewportAutoFastenerMixin",
     "ViewportHoleNavMixin",
     "ViewportMeasureMixin",
     "ViewportDragPasteMixin",
