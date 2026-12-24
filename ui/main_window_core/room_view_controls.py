@@ -391,7 +391,7 @@ class MainWindowRoomViewControlsMixin:
 
         gm = getattr(vp, "guide_manager", None)
         room_guides = gm.all_guides() if gm is not None else []
-        room_guide_vis = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
+        room_guide_vis = gm.plane_visibility_map() if gm is not None else {}
         self._editing_room_context: dict | None = {
             "room_workspace": vp.room_workspace.clone(),
             "room_blocks": list(vp.blocks),
@@ -437,7 +437,7 @@ class MainWindowRoomViewControlsMixin:
         vp.order_number = prod.order_number
         if gm is not None:
             gm.clear_all()
-            gm._plane_visibility = {}
+            gm.load_plane_visibility({})
         vp.undo_stack.clear()
 
         self.project_name = f"{prod.name} [из помещения]"
@@ -496,7 +496,7 @@ class MainWindowRoomViewControlsMixin:
         gm = getattr(vp, "guide_manager", None)
         if gm is not None:
             gm.load_from_list(ctx.get("room_guides") or ())
-            gm._plane_visibility = dict(ctx.get("room_guide_visibility") or {})
+            gm.load_plane_visibility(ctx.get("room_guide_visibility"))
         vp.undo_stack.clear()
         vp.undo_stack.mark_dirty()
 

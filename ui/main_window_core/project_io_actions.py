@@ -110,7 +110,7 @@ class MainWindowProjectIOMixin:
                 order_snap = ds.order_number
                 gm = getattr(tab_vp, "guide_manager", None)
                 guides_snap = gm.all_guides() if gm is not None else []
-                guide_vis_snap = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
+                guide_vis_snap = gm.plane_visibility_map() if gm is not None else {}
                 edit_ctx = getattr(ds, "editing_room_context", None)
                 if edit_ctx is not None:
                     rw = self._build_synced_room_workspace_from_product_editor(tab_vp, ctx=edit_ctx)
@@ -195,9 +195,7 @@ class MainWindowProjectIOMixin:
             vp.order_number = order_num
             if hasattr(vp, "guide_manager"):
                 vp.guide_manager.load_from_list(getattr(res, "guides", ()))
-                vp.guide_manager._plane_visibility = dict(
-                    getattr(res, "guide_plane_visibility", {}) or {}
-                )
+                vp.guide_manager.load_plane_visibility(getattr(res, "guide_plane_visibility", None))
             vp.undo_stack.clear()
             vp.undo_stack.mark_dirty()
             self.project_path = orig_path if orig_path else None
@@ -547,7 +545,7 @@ class MainWindowProjectIOMixin:
             order_to_save = self.order_number
             gm = getattr(vp, "guide_manager", None)
             guides_to_save = gm.all_guides() if gm is not None else []
-            guide_vis_to_save = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
+            guide_vis_to_save = gm.plane_visibility_map() if gm is not None else {}
             if self._editing_room_context is not None:
                 # Сохраняем весь проект помещения с актуальными правками текущего изделия и прямой конструкции
                 rw = self._build_synced_room_workspace_from_product_editor(vp)

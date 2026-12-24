@@ -348,7 +348,6 @@ class CADKernel:
         if not edges:
             return None
 
-        seam_edges: list[Any] = []
         is_closed_fn = None
         try:
             from OCP.BRep import BRep_Tool
@@ -358,15 +357,48 @@ class CADKernel:
             # Без OCP (тестовые заглушки) проверка BRep_Tool.IsClosed_s недоступна
             is_closed_fn = None
 
+        def _shape_hash(obj: Any) -> int:
+            hc = getattr(obj, "HashCode", None)
+            if callable(hc):
+                try:
+                    return int(hc(2147483647))
+                except TypeError:
+                    return int(hc())
+            # В OCP 7.8+ TopoDS_Shape.HashCode заменён на встроенный __hash__ (согласован с IsSame)
+            if type(obj).__hash__ is not object.__hash__:
+                try:
+                    return hash(obj)
+                except TypeError as exc:
+                    logging.getLogger("nestcraft.cad_kernel").debug("shape hash fallback: %s", exc)
+            # Для заглушек без собственного __hash__: общая корзина (безопасный fallback на IsSame)
+            return 0
+
+        def _bucket_contains(buckets: dict[int, list[Any]], shape: Any) -> bool:
+            h = _shape_hash(shape)
+            for item in buckets.get(h, ()):
+                if shape.IsSame(item):
+                    return True
+            return False
+
+        def _bucket_add(buckets: dict[int, list[Any]], shape: Any) -> bool:
+            h = _shape_hash(shape)
+            lst = buckets.setdefault(h, [])
+            for item in lst:
+                if shape.IsSame(item):
+                    return False
+            lst.append(shape)
+            return True
+
+        seam_buckets: dict[int, list[Any]] = {}
         try:
             faces = list(target.faces())
-            # Индексируем количество уникальных граней для каждого ребра (через IsSame):
+            # Индексируем количество уникальных граней для каждого ребра (O(E) через HashCode + IsSame):
             # шовное ребро замкнутой поверхности (цилиндр, конус, сфера, тор) принадлежит
             # ровно одной грани, тогда как обычные рёбра замкнутого твёрдого тела — двум.
-            edge_adj: list[tuple[Any, list[Any]]] = []
+            edge_adj_buckets: dict[int, list[tuple[Any, list[str]]]] = {}
             for face in faces:
                 face_geom = str(getattr(getattr(face, "geom_type", None), "name", getattr(face, "geom_type", "")) or "").upper()
-                face_edges: list[Any] = []
+                face_edge_buckets: dict[int, list[Any]] = {}
                 for fe in face.edges():
                     fw = getattr(fe, "wrapped", None)
                     if fw is None:
@@ -379,31 +411,35 @@ class CADKernel:
                             logging.getLogger("nestcraft.cad_kernel").debug(
                                 "BRep_Tool.IsClosed check failed", exc_info=True
                             )
-                    if not is_seam and hasattr(fw, "IsSame"):
-                        is_seam = any(fw.IsSame(prev) for prev in face_edges)
-                    face_edges.append(fw)
-                    if is_seam and hasattr(fw, "IsSame"):
-                        if not any(fw.IsSame(prev_seam) for prev_seam in seam_edges):
-                            seam_edges.append(fw)
+                    already_in_face = False
                     if hasattr(fw, "IsSame"):
-                        matched = False
-                        for stored_edge, adj_geoms in edge_adj:
-                            if fw.IsSame(stored_edge):
-                                adj_geoms.append(face_geom)
-                                matched = True
-                                break
-                        if not matched:
-                            edge_adj.append((fw, [face_geom]))
+                        already_in_face = not _bucket_add(face_edge_buckets, fw)
+                        if not is_seam and already_in_face:
+                            is_seam = True
+                        if is_seam:
+                            _bucket_add(seam_buckets, fw)
+                        # Добавляем грань в edge_adj не более одного раза на грань (исключаем двойной счёт FORWARD/REVERSED)
+                        if not already_in_face:
+                            h = _shape_hash(fw)
+                            adj_list = edge_adj_buckets.setdefault(h, [])
+                            matched = False
+                            for stored_edge, adj_geoms in adj_list:
+                                if fw.IsSame(stored_edge):
+                                    adj_geoms.append(face_geom)
+                                    matched = True
+                                    break
+                            if not matched:
+                                adj_list.append((fw, [face_geom]))
 
             if len(faces) >= 2:
                 _periodic_faces = {"CYLINDER", "CONE", "SPHERE", "TORUS"}
-                for stored_edge, adj_geoms in edge_adj:
-                    if len(adj_geoms) == 1 and adj_geoms[0] in _periodic_faces:
-                        if not any(stored_edge.IsSame(prev_seam) for prev_seam in seam_edges):
-                            seam_edges.append(stored_edge)
+                for adj_list in edge_adj_buckets.values():
+                    for stored_edge, adj_geoms in adj_list:
+                        if len(adj_geoms) == 1 and adj_geoms[0] in _periodic_faces:
+                            _bucket_add(seam_buckets, stored_edge)
         except Exception:
             logging.getLogger("nestcraft.cad_kernel").debug("seam edge detection failed", exc_info=True)
-            seam_edges = []
+            seam_buckets = {}
 
         def _pt_xyz(v: Any) -> tuple[float, float, float]:
             if hasattr(v, "X") and hasattr(v, "Y") and hasattr(v, "Z"):
@@ -419,16 +455,15 @@ class CADKernel:
             return (float(v[0]), float(v[1]), float(v[2]))
 
         pts: list[tuple[float, float, float]] = []
-        seen_wrapped: list[Any] = []
+        seen_wrapped_buckets: dict[int, list[Any]] = {}
         for edge in edges:
             try:
                 wrapped = getattr(edge, "wrapped", None)
                 if wrapped is not None and hasattr(wrapped, "IsSame"):
-                    if seam_edges and any(wrapped.IsSame(se) for se in seam_edges):
+                    if seam_buckets and _bucket_contains(seam_buckets, wrapped):
                         continue
-                    if any(wrapped.IsSame(prev) for prev in seen_wrapped):
+                    if not _bucket_add(seen_wrapped_buckets, wrapped):
                         continue
-                    seen_wrapped.append(wrapped)
 
                 gtype = getattr(edge, "geom_type", None)
                 gname = str(getattr(gtype, "name", gtype) or "").upper()

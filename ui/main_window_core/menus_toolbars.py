@@ -50,6 +50,14 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         self.act_close_tab.setShortcut(QKeySequence("Ctrl+W"))
         self.act_close_tab.triggered.connect(self.close_current_tab)
         file_menu.addAction(self.act_close_tab)
+        self.act_next_tab = QAction("Следующая вкладка", self)
+        self.act_next_tab.setShortcut(QKeySequence("Ctrl+Tab"))
+        self.act_next_tab.triggered.connect(self.workspace.next_tab)
+        file_menu.addAction(self.act_next_tab)
+        self.act_prev_tab = QAction("Предыдущая вкладка", self)
+        self.act_prev_tab.setShortcut(QKeySequence("Ctrl+Shift+Tab"))
+        self.act_prev_tab.triggered.connect(self.workspace.prev_tab)
+        file_menu.addAction(self.act_prev_tab)
         self.recent_menu = file_menu.addMenu("Недавние файлы")
         self._rebuild_recent_files_menu()
         act_save = QAction("Сохранить", self)
@@ -441,7 +449,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         self._room_vis_menu.addAction(self.act_room_toggle_wall)
 
         build_params_menu(self, menubar)
-        register_and_apply_shortcuts(self, {"file.new": self.act_create_model, "file.open": act_open, "file.close_tab": self.act_close_tab, "file.save": act_save, "file.save_as": act_save_as, "edit.undo": act_undo, "edit.redo": act_redo, "edit.copy": self.act_copy, "edit.paste": self.act_paste, "edit.duplicate": act_dup, "edit.mirror": self.act_mirror, "edit.array": self.act_array, "edit.delete": act_del, "edit.drag_move": self.act_drag, "view.fit": self.act_fit_view, "view.isolate": self.act_ghost_others, "view.section": self.act_section, "view.collisions": self.act_live_collisions, "tools.measure": self.act_measure, "tools.guide": self.act_guide, "tools.fastener": self.act_hole, "tools.assoc_hole": act_assoc, "tools.machining": self.act_machining, "tools.catalog": self.act_catalog})
+        register_and_apply_shortcuts(self, {"file.new": self.act_create_model, "file.open": act_open, "file.close_tab": self.act_close_tab, "file.next_tab": self.act_next_tab, "file.prev_tab": self.act_prev_tab, "file.save": act_save, "file.save_as": act_save_as, "edit.undo": act_undo, "edit.redo": act_redo, "edit.copy": self.act_copy, "edit.paste": self.act_paste, "edit.duplicate": act_dup, "edit.mirror": self.act_mirror, "edit.array": self.act_array, "edit.delete": act_del, "edit.drag_move": self.act_drag, "view.fit": self.act_fit_view, "view.isolate": self.act_ghost_others, "view.section": self.act_section, "view.collisions": self.act_live_collisions, "tools.measure": self.act_measure, "tools.guide": self.act_guide, "tools.fastener": self.act_hole, "tools.assoc_hole": act_assoc, "tools.machining": self.act_machining, "tools.catalog": self.act_catalog})
 
         menubar.addMenu("Скрипты")
 

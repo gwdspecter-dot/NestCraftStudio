@@ -28,6 +28,8 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("file.new", "Файл", "Создать модель…", "Ctrl+N"),
     ShortcutSpec("file.open", "Файл", "Открыть…", "Ctrl+O"),
     ShortcutSpec("file.close_tab", "Файл", "Закрыть вкладку", "Ctrl+W"),
+    ShortcutSpec("file.next_tab", "Файл", "Следующая вкладка", "Ctrl+Tab"),
+    ShortcutSpec("file.prev_tab", "Файл", "Предыдущая вкладка", "Ctrl+Shift+Tab"),
     ShortcutSpec("file.save", "Файл", "Сохранить", "Ctrl+S"),
     ShortcutSpec("file.save_as", "Файл", "Сохранить как…", "Ctrl+Shift+S"),
     # Правка

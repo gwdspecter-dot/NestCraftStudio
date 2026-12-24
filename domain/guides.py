@@ -261,6 +261,14 @@ class GuideManager:
             return len(self._by_plane.get(str(plane_id), ()))
         return sum(len(b) for b in self._by_plane.values())
 
+    def plane_visibility_map(self) -> dict[str, bool]:
+        """Возвращает копию карты видимости плоскостей направляющих."""
+        return {str(k): bool(v) for k, v in self._plane_visibility.items()}
+
+    def load_plane_visibility(self, visibility: dict[str, bool] | None) -> None:
+        """Загружает карту видимости плоскостей направляющих."""
+        self._plane_visibility = {str(k): bool(v) for k, v in (visibility or {}).items()}
+
     def clone(self) -> GuideManager:
         """Возвращает глубокую копию менеджера направляющих."""
         copy_mgr = GuideManager()
@@ -331,10 +339,20 @@ def compute_divide_span_guides(
         for g in guide_manager.guides_for_plane(plane.plane_id, only_visible=True):
             _consider_parallel(g.origin, g.direction)
 
+    side_t = (
+        (float(side_point[0]) - b_orig[0]) * b_dir[0]
+        + (float(side_point[1]) - b_orig[1]) * b_dir[1]
+    )
+    _PROJ_OVERLAP_TOL_MM = 50.0
     for seg_a, seg_b in candidate_segments_uv or ():
         s_dx = float(seg_b[0]) - float(seg_a[0])
         s_dy = float(seg_b[1]) - float(seg_a[1])
         if math.hypot(s_dx, s_dy) < LINE_PARALLEL_EPS:
+            continue
+        ta = (float(seg_a[0]) - b_orig[0]) * b_dir[0] + (float(seg_a[1]) - b_orig[1]) * b_dir[1]
+        tb = (float(seg_b[0]) - b_orig[0]) * b_dir[0] + (float(seg_b[1]) - b_orig[1]) * b_dir[1]
+        lo_t, hi_t = (ta, tb) if ta <= tb else (tb, ta)
+        if side_t < lo_t - _PROJ_OVERLAP_TOL_MM or side_t > hi_t + _PROJ_OVERLAP_TOL_MM:
             continue
         _consider_parallel(seg_a, (s_dx, s_dy))
 

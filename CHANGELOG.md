@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.0.28] - 2026-12-24
+
 ### Added
 - **Авторасстановка крепежа по стыкам выделенных панелей** (`domain/auto_fastener.py`, `app/undo_joint_cmds.py`, `app/undo.py`, `ui/icons/tool_auto_fastener.svg`, `ui/panels/auto_fastener_panel.py`, `ui/panels/properties_panel.py`, `ui/viewport_core/auto_fastener_mode.py`, `ui/viewport.py`, `ui/main_window.py`, `ui/main_window_core/menus_toolbars.py`, `ui/main_window_core/tools_catalog.py`, `ui/main_window_core/home_product.py`, `ui/main_window_core/selection_props.py`, `tests/test_auto_fastener.py`):
   - при выделении одной или нескольких панелей на левой панели инструментов (и в меню «Инструменты») появляется компактная иконка **«Авторасстановка крепежа»**;
@@ -23,6 +25,12 @@
 - На прозрачных видах (**X-Ray** и **Каркас**) реализован выбор деталей по ближайшему ребру в экранных координатах (`cad/math3d.py`, `ui/viewport_core/mouse_release_pick.py`): можно выделять полки и внутренние панели сквозь фасад или боковину (как в БАЗИСе), с учётом плоскости сечения, видимости деталей, режима «Призраки окружения» и глубины при совпадении рёбер.
 
 ### Changed
+- **Производительность и UX (`cad/cad_kernel.py`, `app/geometry_service.py`, `domain/auto_fastener.py`, `domain/guides.py`, `ui/shortcuts.py`, `ui/main_window_core/menus_toolbars.py`):**
+  - оптимизирована фильтрация шовных и дублирующихся рёбер в `CADKernel.get_edge_segments()` с `O(E²)` до `O(E)` через хеш-корзины `HashCode` + `IsSame` с дедупликацией рёбер внутри каждой грани;
+  - `RebuildRunnable.run()` пропускает устаревшие поколения пересборки до захвата `_OCC_LOCK`;
+  - добавлены настраиваемые горячие клавиши переключения вкладок **`Ctrl+Tab`** («Следующая вкладка») и **`Ctrl+Shift+Tab`** («Предыдущая вкладка»);
+  - `AutoFastenerSession.set_scheme()` доискивает новые совместимые пары среди выделенных панелей при переключении типа схемы (например, на петли с зазором 2 мм) без перезапуска режима;
+  - `compute_divide_span_guides()` фильтрует параллельные рёбра по перекрытию проекций с позицией курсора; в `GuideManager` добавлен публичный API `plane_visibility_map()` / `load_plane_visibility()`.
 - Пункты **«Открыть рабочую папку…»** и **«Настройки рабочей папки…»** перенесены из меню **«Файл»** в новое меню **«Параметры»**.
 - Из меню **«Файл»** удалён пункт **«Новый пустой проект»** — вместо него используется **«Создать модель…»** (`Ctrl+N`), открывающий диалог создания изделия или помещения в новой вкладке.
 - Обновлён экран загрузки приложения (`ui/splash.py`): однотонный тёмный фон, трёхцветный заголовок **NestCraft Studio**, описание, бейджи стека и лицензии, векторная эмблема `logo.svg` и скруглённый оранжево-синий прогресс-бар с кэшированием статичного фона.

@@ -99,6 +99,8 @@ class RebuildRunnable(QRunnable):
 
     def run(self):
         s = self.snap
+        if not self._service.is_generation_current(s.panel_id, s.generation):
+            return
         try:
             # Весь OCC (solid + tessellate) только в этом потоке; в UI уходит копия mesh.
             mod_errors: list[str] = []
@@ -258,6 +260,16 @@ class GeometryService(QObject):
             panel._geo_service_token = token
         self._panel_refs[token] = weakref.ref(panel)
         return token
+
+    def is_generation_current(self, panel_id: int, generation: int) -> bool:
+        """Проверяет из воркера, актуально ли ещё поколение пересборки (без мутаций UI)."""
+        ref = self._panel_refs.get(panel_id)
+        if ref is None:
+            return False
+        panel = ref()
+        if panel is None:
+            return False
+        return int(getattr(panel, "geometry_generation", -1)) == int(generation)
 
     def _resolve(self, panel_id: int):
         ref = self._panel_refs.get(panel_id)

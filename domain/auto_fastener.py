@@ -339,9 +339,11 @@ class AutoFastenerSession:
         self.recompute_previews()
 
     def _refresh_pending_joints_for_scheme(self) -> None:
-        """Обновляет геометрию неустановленных стыков при переключении на петли / 2-стор. стяжку."""
+        """Обновляет геометрию неустановленных стыков и доискивает новые пары при смене типа схемы."""
         all_panels = _collect_scene_panels(self.blocks)
+        existing_pairs: set[frozenset[str]] = set()
         for cand in self.candidates:
+            existing_pairs.add(cand.pair_key)
             if cand.installed:
                 continue
             new_j = _find_joint_for_scheme(cand.panel_a, cand.panel_b, self.base_scheme, all_panels)
@@ -353,6 +355,15 @@ class AutoFastenerSession:
             else:
                 cand.compatible = False
                 cand.placements = []
+
+        # Если новая схема (например, петли с зазором 2 мм или 2-стор. стяжка) находит ранее
+        # не найденные стыки среди выделенных панелей — добавляем их в список кандидатов.
+        if self.base_scheme is not None:
+            fresh = find_auto_joint_candidates(self.selected_panels, self.blocks, scheme=self.base_scheme)
+            for cand in fresh:
+                if cand.pair_key not in existing_pairs:
+                    self.candidates.append(cand)
+                    existing_pairs.add(cand.pair_key)
 
     def recompute_previews(self) -> None:
         eff = self.effective_scheme()
