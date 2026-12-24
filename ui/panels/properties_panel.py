@@ -69,6 +69,13 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self._joint_blocks_ref: list = []
         self._joint_record_ref: JointRecord | None = None
         self._updating = False
+        self._panel_form_active = False
+        self._panel_mat_combo: QComboBox | None = None
+        self._panel_tex_combo: QComboBox | None = None
+        self._panel_edge_combos: dict[str, QComboBox] = {}
+        self._catalog_cache_key: tuple[int, int] | None = None
+        self._cached_materials: list = []
+        self._cached_edges: list = []
 
         self._stack = QStackedWidget(self)
 
@@ -187,6 +194,13 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self._switch_to_table_page(panel_for_modifiers=obj if isinstance(obj, Panel) else None)
         self.setWindowTitle("Свойства")
         self.current_obj = obj
+
+        if isinstance(obj, Panel):
+            self._show_panel_properties(obj)
+            self._updating = False
+            return
+
+        self._panel_form_active = False
         self.table.setRowCount(0)
         # Убираем старые виджеты-редакторы (combo и т.п.)
         self.table.clearContents()
@@ -234,72 +248,6 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             self._set_label_cell(4, "Элементов в блоке", None)
             self._set_value_cell(4, str(len(getattr(obj, "panels", []) or [])), editable=False)
 
-        elif isinstance(obj, Panel):
-            saw_x, saw_y, saw_z = (
-                obj.get_saw_dimensions()
-                if hasattr(obj, "get_saw_dimensions")
-                else (obj.width, obj.height, obj.depth)
-            )
-            saw_str = f"{saw_x:.1f} × {saw_y:.1f} × {saw_z:.1f} мм"
-
-            t_mm = float(obj.material_thickness_mm()) if hasattr(obj, "material_thickness_mm") else min(obj.width, obj.height, obj.depth)
-            tax = int(getattr(obj, "thickness_axis", 0)) % 3
-            axis_names = ("X", "Y", "Z")
-            props = [
-                ("Наименование", obj.name, "name"),
-                # row 1: Материал (combo)
-                ("Ширина (по X), мм", f"{snap_round(float(obj.width)):g}", "width" if tax != 0 else None),
-                ("Высота (по Y), мм", f"{snap_round(float(obj.height)):g}", "height" if tax != 1 else None),
-                ("Глубина (по Z), мм", f"{snap_round(float(obj.depth)):g}", "depth" if tax != 2 else None),
-                (f"Толщина плиты (ось {axis_names[tax]}), мм", f"{t_mm:g} — из материала", None),
-                ("Пильный размер (раскрой)", saw_str, None),
-                ("Координата X, мм", f"{snap_round(float(obj.x)):g}", "x"),
-                ("Координата Y, мм", f"{snap_round(float(obj.y)):g}", "y"),
-                ("Координата Z, мм", f"{snap_round(float(obj.z)):g}", "z"),
-                ("Поворот Rx, град", str(getattr(obj, "rx", 0.0)), "rx"),
-                ("Поворот Ry, град", str(getattr(obj, "ry", 0.0)), "ry"),
-                ("Поворот Rz, град", str(getattr(obj, "rz", 0.0)), "rz"),
-                # Далее 4 строки кромки (combos)
-            ]
-
-            edge_sides = [
-                ("Кромка Верх (L1)", "top"),
-                ("Кромка Низ (L2)", "bottom"),
-                ("Кромка Лево (W1)", "left"),
-                ("Кромка Право (W2)", "right"),
-            ]
-
-            total_rows = 1 + 1 + 1 + (len(props) - 1) + len(edge_sides)
-            self.table.setRowCount(total_rows)
-
-            # 0. Наименование
-            self._set_label_cell(0, "Наименование", "name")
-            self._set_value_cell(0, obj.name, editable=True)
-
-            # 1. Материал (combo)
-            self._set_label_cell(1, "Материал", "material")
-            combo = self._make_material_combo(obj)
-            self.table.setCellWidget(1, 1, combo)
-
-            # 2. Направление текстуры (combo)
-            self._set_label_cell(2, "Направление текстуры", "texture_direction")
-            tex_combo = self._make_texture_direction_combo(obj)
-            self.table.setCellWidget(2, 1, tex_combo)
-
-            # 3..N. Числовые свойства
-            curr_row = 3
-            for label, val, attr in props[1:]:
-                self._set_label_cell(curr_row, label, attr)
-                self._set_value_cell(curr_row, val, editable=(attr is not None))
-                curr_row += 1
-
-            # N+1..N+4. Кромкооблицовка (combos)
-            for edge_label, side in edge_sides:
-                self._set_label_cell(curr_row, edge_label, f"edge_{side}")
-                e_combo = self._make_edge_combo(obj, side)
-                self.table.setCellWidget(curr_row, 1, e_combo)
-                curr_row += 1
-
         else:
             props = [
                 ("Наименование", "Новый проект", None),
@@ -309,6 +257,112 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
             self._fill_text_props(props)
 
         self._updating = False
+
+    def _get_cached_catalog_lists(self) -> tuple[list, list, bool]:
+        """Возвращает (materials, edges, changed) с кэшированием по ревизии каталога."""
+        cat = self._get_catalog()
+        rev = getattr(cat, "revision", None)
+        cache_key = (id(cat), int(rev)) if rev is not None else None
+        if cache_key is not None and self._catalog_cache_key == cache_key:
+            return self._cached_materials, self._cached_edges, False
+        try:
+            materials = sorted(
+                cat.list_materials(active_only=True),
+                key=lambda m: (m.material_type, m.thickness_mm, m.name),
+            )
+        except Exception:
+            _log.exception("Не удалось загрузить список материалов из каталога для комбобокса")
+            materials = []
+        try:
+            edges = cat.list_edge_bands()
+        except Exception:
+            _log.exception("Не удалось загрузить список кромок из каталога для комбобокса")
+            edges = []
+        self._cached_materials = materials
+        self._cached_edges = edges
+        self._catalog_cache_key = cache_key
+        return materials, edges, True
+
+    def _sync_edge_combo(self, combo: QComboBox, panel: Panel, side: str, base_count: int) -> None:
+        while combo.count() > base_count:
+            combo.removeItem(combo.count() - 1)
+        cur_id = getattr(panel, "edges", {}).get(side, "")
+        idx = combo.findData(cur_id)
+        if cur_id and idx < 0:
+            warn_ico = render_svg_icon("status_warning.svg", current_theme().warning, 14)
+            lbl = f"Не найдена в каталоге ({cur_id})"
+            combo.addItem(warn_ico, lbl, cur_id) if warn_ico is not None else combo.addItem(lbl, cur_id)
+            idx = combo.count() - 1
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def _show_panel_properties(self, obj: Panel) -> None:
+        """Показывает свойства панели, переиспользуя таблицу и комбобоксы при переключении панелей."""
+        saw_x, saw_y, saw_z = obj.get_saw_dimensions() if hasattr(obj, "get_saw_dimensions") else (obj.width, obj.height, obj.depth)
+        t_mm = float(obj.material_thickness_mm()) if hasattr(obj, "material_thickness_mm") else min(obj.width, obj.height, obj.depth)
+        tax = int(getattr(obj, "thickness_axis", 0)) % 3
+        props = [
+            ("Наименование", obj.name, "name"),
+            ("Ширина (по X), мм", f"{snap_round(float(obj.width)):g}", "width" if tax != 0 else None),
+            ("Высота (по Y), мм", f"{snap_round(float(obj.height)):g}", "height" if tax != 1 else None),
+            ("Глубина (по Z), мм", f"{snap_round(float(obj.depth)):g}", "depth" if tax != 2 else None),
+            (f"Толщина плиты (ось {('X', 'Y', 'Z')[tax]}), мм", f"{t_mm:g} — из материала", None),
+            ("Пильный размер (раскрой)", f"{saw_x:.1f} × {saw_y:.1f} × {saw_z:.1f} мм", None),
+            ("Координата X, мм", f"{snap_round(float(obj.x)):g}", "x"),
+            ("Координата Y, мм", f"{snap_round(float(obj.y)):g}", "y"),
+            ("Координата Z, мм", f"{snap_round(float(obj.z)):g}", "z"),
+            ("Поворот Rx, град", str(getattr(obj, "rx", 0.0)), "rx"),
+            ("Поворот Ry, град", str(getattr(obj, "ry", 0.0)), "ry"),
+            ("Поворот Rz, град", str(getattr(obj, "rz", 0.0)), "rz"),
+        ]
+        edge_sides = (("Кромка Верх (L1)", "top"), ("Кромка Низ (L2)", "bottom"), ("Кромка Лево (W1)", "left"), ("Кромка Право (W2)", "right"))
+        materials, edges, cat_changed = self._get_cached_catalog_lists()
+        can_reuse = (
+            self._panel_form_active
+            and not cat_changed
+            and self._panel_mat_combo is not None
+            and self._panel_tex_combo is not None
+            and self.table.cellWidget(1, 1) is self._panel_mat_combo
+        )
+        if can_reuse:
+            self._set_value_cell(0, obj.name, editable=True)
+            assert self._panel_mat_combo is not None and self._panel_tex_combo is not None
+            m_idx = self._panel_mat_combo.findData(getattr(obj, "material_id", "") or "")
+            self._panel_mat_combo.setCurrentIndex(m_idx if m_idx >= 0 else 0)
+            self._panel_tex_combo.clear()
+            for label, code in texture_direction_options_for_panel(obj):
+                self._panel_tex_combo.addItem(label, code)
+            t_idx = self._panel_tex_combo.findData(normalize_texture_direction(getattr(obj, "texture_direction", "auto")))
+            self._panel_tex_combo.setCurrentIndex(t_idx if t_idx >= 0 else 0)
+            for offset, (label, val, attr) in enumerate(props[1:], start=3):
+                self._set_label_cell(offset, label, attr)
+                self._set_value_cell(offset, val, editable=(attr is not None))
+            for _edge_label, side in edge_sides:
+                e_combo = self._panel_edge_combos.get(side)
+                if e_combo is not None:
+                    self._sync_edge_combo(e_combo, obj, side, len(edges) + 1)
+            return
+
+        self.table.setRowCount(0)
+        self.table.clearContents()
+        self.table.setRowCount(3 + (len(props) - 1) + len(edge_sides))
+        self._set_label_cell(0, "Наименование", "name")
+        self._set_value_cell(0, obj.name, editable=True)
+        self._set_label_cell(1, "Материал", "material")
+        self._panel_mat_combo = self._make_material_combo(obj, materials=materials)
+        self.table.setCellWidget(1, 1, self._panel_mat_combo)
+        self._set_label_cell(2, "Направление текстуры", "texture_direction")
+        self._panel_tex_combo = self._make_texture_direction_combo(obj)
+        self.table.setCellWidget(2, 1, self._panel_tex_combo)
+        for offset, (label, val, attr) in enumerate(props[1:], start=3):
+            self._set_label_cell(offset, label, attr)
+            self._set_value_cell(offset, val, editable=(attr is not None))
+        self._panel_edge_combos = {}
+        for curr_row, (edge_label, side) in enumerate(edge_sides, start=3 + len(props) - 1):
+            self._set_label_cell(curr_row, edge_label, f"edge_{side}")
+            e_combo = self._make_edge_combo(obj, side, edges=edges)
+            self._panel_edge_combos[side] = e_combo
+            self.table.setCellWidget(curr_row, 1, e_combo)
+        self._panel_form_active = True
 
     def show_room_object_properties(self, room_workspace, kind: str = "", uid: str = "") -> None:
         """Показывает свойства помещения, стены, проёма, препятствия или размещённого изделия."""
@@ -507,7 +561,7 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         from infra.catalog import CatalogService
         return CatalogService.instance()
 
-    def _make_material_combo(self, panel: Panel) -> QComboBox:
+    def _make_material_combo(self, panel: Panel, *, materials: list | None = None) -> QComboBox:
         """QComboBox со списком материалов из каталога."""
         combo = QComboBox()
         combo.setEditable(False)
@@ -515,19 +569,8 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         combo.setStyleSheet("QComboBox { padding: 2px 6px; }")
 
         current_id = getattr(panel, "material_id", "") or ""
-        materials = []
-        try:
-            materials = self._get_catalog().list_materials(active_only=True)
-        except Exception:
-            _log.exception("Не удалось загрузить список материалов из каталога для комбобокса")
-            materials = []
-
-        # Группируем визуально: сначала по типу, потом по толщине/имени
-        # (QComboBox не умеет настоящие группы без QStandardItemModel — просто сортируем)
-        materials = sorted(
-            materials,
-            key=lambda m: (m.material_type, m.thickness_mm, m.name),
-        )
+        if materials is None:
+            materials, _edges, _changed = self._get_cached_catalog_lists()
 
         selected_idx = 0
         for i, m in enumerate(materials):
@@ -598,16 +641,12 @@ class PropertiesDock(PropertiesJointViewsMixin, QDockWidget):
         self.property_applied.emit(self.current_obj, "texture_direction", old_dir, new_dir)
         self.property_changed.emit()
 
-    def _make_edge_combo(self, panel: Panel, side: str) -> QComboBox:
+    def _make_edge_combo(self, panel: Panel, side: str, *, edges: list | None = None) -> QComboBox:
         combo = QComboBox()
         combo.addItem("— (Без кромки)", "")
 
-        edges = []
-        try:
-            edges = self._get_catalog().list_edge_bands()
-        except Exception:
-            _log.exception("Не удалось загрузить список кромок из каталога для комбобокса")
-            edges = []
+        if edges is None:
+            _mats, edges, _changed = self._get_cached_catalog_lists()
 
         current_edge_id = getattr(panel, "edges", {}).get(side, "")
         selected_idx = 0

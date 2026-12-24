@@ -77,6 +77,11 @@ from ui.gl_diagnostics import (
     format_opengl_init_error,
     is_opengl_version_supported,
 )
+from ui.viewport_core.gl_line_cache import (
+    StaticLineBatchCache,
+    build_panel_edges_cache_key,
+    normalize_line_color,
+)
 from ui.viewport_core.gl_textures import (
     GLTextureCache,
     compute_panel_texture_basis,
@@ -162,6 +167,11 @@ class ViewportGpuMixin:
             entry = self._panel_gpu.pop(key, None)
             if entry is not None:
                 self._queue_gl_delete(entry)
+        line_cache = getattr(self, "_static_line_cache", None)
+        if line_cache is not None:
+            for entry in line_cache.drain_gl_entries():
+                self._queue_gl_delete(entry)
+        self._gpu_reconcile_dirty = True
         # Попробуем удалить сразу, если контекст уже есть
         if self._gl_ready:
             made_current = False
@@ -196,16 +206,20 @@ class ViewportGpuMixin:
                 live.add(self._panel_gpu_key(p))
         self._scene_gpu_ids = live
         self._scene_gpu_ids_token = self._compute_scene_blocks_token()
+        self._gpu_reconcile_dirty = True
         return live
 
-    def _reconcile_panel_gpu(self) -> None:
+    def _reconcile_panel_gpu(self, *, force: bool = False) -> None:
         """Удаляет GPU-записи панелей, которых больше нет в сцене (undo add и т.п.)."""
+        if not force and not getattr(self, "_gpu_reconcile_dirty", True):
+            return
         live = self._rebuild_scene_gpu_ids()
         for key in list(self._panel_gpu.keys()):
             if key not in live:
                 entry = self._panel_gpu.pop(key, None)
                 if entry is not None:
                     self._queue_gl_delete(entry)
+        self._gpu_reconcile_dirty = False
 
     def _panel_belongs_here(self, panel) -> bool:
         if panel is None:
@@ -272,6 +286,17 @@ class ViewportGpuMixin:
         self._gl_init_error = None
         self._panel_gpu.clear()
         self._gpu_delete_queue.clear()
+        if hasattr(self, "_uniform_cache"):
+            self._uniform_cache.clear()
+        else:
+            self._uniform_cache = {}
+        self._gpu_reconcile_dirty = True
+        self._solid_pass_active = False
+        line_cache = getattr(self, "_static_line_cache", None)
+        if line_cache is not None:
+            line_cache.reset_without_gl()
+        else:
+            self._static_line_cache = StaticLineBatchCache()
 
         gl_version = self._read_gl_string(GL_VERSION)
         gl_renderer = self._read_gl_string(GL_RENDERER)
@@ -601,6 +626,36 @@ class ViewportGpuMixin:
         self._panel_gpu[key] = entry
         return entry
 
+    def _uniform_loc(self, prog: int, name: str) -> int:
+        """Возвращает кэшированную позицию uniform-переменной для пары (prog, name)."""
+        cache = getattr(self, "_uniform_cache", None)
+        if cache is None:
+            cache = {}
+            self._uniform_cache = cache
+        key = (int(prog), name)
+        loc = cache.get(key)
+        if loc is None:
+            loc = int(glGetUniformLocation(prog, name))
+            cache[key] = loc
+        return loc
+
+    def _begin_solid_pass(self) -> None:
+        """Включает общий контекст заливки панелей (шейдер, MVP, свет, сечение) один раз на проход."""
+        glEnable(GL_POLYGON_OFFSET_FILL)
+        glPolygonOffset(1.5, 2.0)
+        glUseProgram(self._prog_solid)
+        glUniformMatrix4fv(self._uniform_loc(self._prog_solid, "uMVP"), 1, GL_TRUE, self._mvp)
+        self._apply_studio_light_uniforms(self._prog_solid)
+        self._apply_clip_plane_uniform(self._prog_solid)
+        self._solid_pass_active = True
+
+    def _end_solid_pass(self) -> None:
+        """Завершает общий проход заливки панелей и сбрасывает GL-состояние."""
+        self._solid_pass_active = False
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glDisable(GL_POLYGON_OFFSET_FILL)
+
     def _draw_panel_solid(
         self,
         p: Panel,
@@ -614,11 +669,14 @@ class ViewportGpuMixin:
         gpu = self._upload_panel_gpu(p)
         if gpu is None:
             return
-        glEnable(GL_POLYGON_OFFSET_FILL)
-        glPolygonOffset(1.5, 2.0)
-        glUseProgram(self._prog_solid)
-        mvp_loc = glGetUniformLocation(self._prog_solid, "uMVP")
-        glUniformMatrix4fv(mvp_loc, 1, GL_TRUE, self._mvp)
+        batched = bool(getattr(self, "_solid_pass_active", False))
+        if not batched:
+            glEnable(GL_POLYGON_OFFSET_FILL)
+            glPolygonOffset(1.5, 2.0)
+            glUseProgram(self._prog_solid)
+            glUniformMatrix4fv(self._uniform_loc(self._prog_solid, "uMVP"), 1, GL_TRUE, self._mvp)
+            self._apply_studio_light_uniforms(self._prog_solid)
+            self._apply_clip_plane_uniform(self._prog_solid)
         is_colliding = self.live_collision_mode and (p in self._live_colliding_panels)
         if is_colliding:
             col = (0.98, 0.42, 0.42) if is_selected else (0.96, 0.54, 0.54)
@@ -630,10 +688,8 @@ class ViewportGpuMixin:
             col = tuple(p.color)
         if getattr(p, "geometry_pending", False):
             col = (col[0] * 0.85 + 0.12, col[1] * 0.85 + 0.12, col[2] * 0.85 + 0.15)
-        glUniform3f(glGetUniformLocation(self._prog_solid, "uColor"), *col)
-        self._apply_studio_light_uniforms(self._prog_solid)
-        self._apply_clip_plane_uniform(self._prog_solid)
-        aloc = glGetUniformLocation(self._prog_solid, "uAlpha")
+        glUniform3f(self._uniform_loc(self._prog_solid, "uColor"), *col)
+        aloc = self._uniform_loc(self._prog_solid, "uAlpha")
         if aloc >= 0:
             glUniform1f(aloc, float(alpha))
         tex_bound = self._bind_panel_texture_uniforms(
@@ -647,8 +703,9 @@ class ViewportGpuMixin:
         glBindVertexArray(0)
         if tex_bound:
             glBindTexture(GL_TEXTURE_2D, 0)
-        glUseProgram(0)
-        glDisable(GL_POLYGON_OFFSET_FILL)
+        if not batched:
+            glUseProgram(0)
+            glDisable(GL_POLYGON_OFFSET_FILL)
 
     def _bind_panel_texture_uniforms(
         self,
@@ -659,7 +716,7 @@ class ViewportGpuMixin:
         is_colliding: bool,
     ) -> bool:
         """Настраивает uniform-переменные текстуры панели и возвращает True, если текстура привязана."""
-        use_loc = glGetUniformLocation(self._prog_solid, "uUseTex")
+        use_loc = self._uniform_loc(self._prog_solid, "uUseTex")
         if use_loc < 0:
             return False
 
@@ -679,10 +736,10 @@ class ViewportGpuMixin:
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, tex_info.tex_id)
         glUniform1i(use_loc, 1)
-        t_loc = glGetUniformLocation(self._prog_solid, "uTex")
+        t_loc = self._uniform_loc(self._prog_solid, "uTex")
         if t_loc >= 0:
             glUniform1i(t_loc, 0)
-        swap_loc = glGetUniformLocation(self._prog_solid, "uTexSwap")
+        swap_loc = self._uniform_loc(self._prog_solid, "uTexSwap")
         if swap_loc >= 0:
             glUniform1i(swap_loc, int(tex_info.swap_uv))
 
@@ -696,7 +753,7 @@ class ViewportGpuMixin:
         elif getattr(panel, "geometry_pending", False):
             tint = 0.25
 
-        tint_loc = glGetUniformLocation(self._prog_solid, "uTexTint")
+        tint_loc = self._uniform_loc(self._prog_solid, "uTexTint")
         if tint_loc >= 0:
             glUniform1f(tint_loc, tint)
 
@@ -707,11 +764,11 @@ class ViewportGpuMixin:
             ("uTexAxisV", v_ax),
             ("uTexAxisN", n_ax),
         ):
-            loc = glGetUniformLocation(self._prog_solid, name)
+            loc = self._uniform_loc(self._prog_solid, name)
             if loc >= 0:
                 glUniform3f(loc, vec[0], vec[1], vec[2])
 
-        scale_loc = glGetUniformLocation(self._prog_solid, "uTexScale")
+        scale_loc = self._uniform_loc(self._prog_solid, "uTexScale")
         if scale_loc >= 0:
             glUniform2f(scale_loc, float(tex_info.tile_x_mm), float(tex_info.tile_y_mm))
         return True
@@ -719,7 +776,7 @@ class ViewportGpuMixin:
     def _apply_studio_light_uniforms(self, prog: int):
         """Передаёт в шейдер привязанный к камере студийный свет (Key + Fill + View)."""
         glUniform3f(
-            glGetUniformLocation(prog, "uLightDir"),
+            self._uniform_loc(prog, "uLightDir"),
             float(self._light_dir[0]),
             float(self._light_dir[1]),
             float(self._light_dir[2]),
@@ -727,22 +784,56 @@ class ViewportGpuMixin:
         key_dir, fill_dir, view_dir = gl_render_params.compute_camera_studio_lights(
             self.rot_x, self.rot_y
         )
-        kloc = glGetUniformLocation(prog, "uKeyDir")
+        kloc = self._uniform_loc(prog, "uKeyDir")
         if kloc >= 0:
             glUniform3f(kloc, *key_dir)
-        floc = glGetUniformLocation(prog, "uFillDir")
+        floc = self._uniform_loc(prog, "uFillDir")
         if floc >= 0:
             glUniform3f(floc, *fill_dir)
-        vloc = glGetUniformLocation(prog, "uViewDir")
+        vloc = self._uniform_loc(prog, "uViewDir")
         if vloc >= 0:
             glUniform3f(vloc, *view_dir)
 
     def _set_line_color(self, r, g, b, a: float = 1.0):
-        loc = glGetUniformLocation(self._prog_line, "uColor")
+        loc = self._uniform_loc(self._prog_line, "uColor")
         glUniform3f(loc, float(r), float(g), float(b))
-        aloc = glGetUniformLocation(self._prog_line, "uAlpha")
+        aloc = self._uniform_loc(self._prog_line, "uAlpha")
         if aloc >= 0:
             glUniform1f(aloc, float(a))
+
+    def _draw_cached_panel_edges(
+        self,
+        slot_name: str,
+        items: list[tuple[Panel, tuple[float, ...], bool]],
+    ) -> None:
+        """Рисует рёбра и каркас отверстий панелей через статический VBO-кэш."""
+        if not items:
+            return
+        cache = getattr(self, "_static_line_cache", None)
+        if cache is None:
+            cache = StaticLineBatchCache()
+            self._static_line_cache = cache
+        cache_key = build_panel_edges_cache_key(items, self._panel_gpu_key)
+        if not cache.has_valid_slot(slot_name, cache_key):
+            self._begin_line_batch()
+            try:
+                for p, col, inc in items:
+                    self._draw_panel_edges(p, col, include_features=inc)
+                batches = self._line_batches
+            finally:
+                self._line_batch_active = False
+                self._line_batches = {}
+            cache.update_slot(slot_name, cache_key, batches)
+
+        glUseProgram(self._prog_line)
+        glUniformMatrix4fv(self._uniform_loc(self._prog_line, "uMVP"), 1, GL_TRUE, self._mvp)
+        self._apply_clip_plane_uniform(self._prog_line)
+        try:
+            glLineWidth(1.0)
+        except Exception as exc:
+            _log.debug("Вызов glLineWidth(1.0) отклонён драйвером GL: %s", exc)
+        cache.draw_slot(slot_name, self._set_line_color)
+        glUseProgram(0)
 
     def _begin_line_batch(self) -> None:
         """Включает накопление сегментов GL_LINES по цвету для пакетной отрисовки."""
@@ -768,8 +859,7 @@ class ViewportGpuMixin:
             return
         arr = np.ascontiguousarray(arr, dtype=np.float32)
         glUseProgram(self._prog_line)
-        mvp_loc = glGetUniformLocation(self._prog_line, "uMVP")
-        glUniformMatrix4fv(mvp_loc, 1, GL_TRUE, self._mvp)  # row-major upload
+        glUniformMatrix4fv(self._uniform_loc(self._prog_line, "uMVP"), 1, GL_TRUE, self._mvp)  # row-major upload
         self._apply_clip_plane_uniform(self._prog_line)
         self._set_line_color(*color)
         # Единственное гарантированное значение в Core Profile
@@ -798,13 +888,7 @@ class ViewportGpuMixin:
             return
         arr = np.ascontiguousarray(pts, dtype=np.float32).reshape(-1, 3)
         if getattr(self, "_line_batch_active", False):
-            r_val = round(float(color[0]), 4)
-            g_val = round(float(color[1]), 4)
-            b_val = round(float(color[2]), 4)
-            if len(color) > 3 and abs(float(color[3]) - 1.0) > 1e-4:
-                ckey: tuple[float, ...] = (r_val, g_val, b_val, round(float(color[3]), 4))
-            else:
-                ckey = (r_val, g_val, b_val)
+            ckey = normalize_line_color(color)
             self._line_batches.setdefault(ckey, []).append(arr)
             return
         self._draw_lines_immediate(arr, color)

@@ -36,6 +36,12 @@ class CatalogService:
         self._mat_cache: dict[str, Material] = {}
         self._edge_cache: dict[str, EdgeBand] = {}
         self._fst_cache: dict[str, Fastener] = {}
+        self._revision: int = 0
+
+    @property
+    def revision(self) -> int:
+        """Счётчик изменений каталога для безопасной инвалидации UI-кэшей."""
+        return self._revision
 
     # ── Singleton ─────────────────────────────────────────────
 
@@ -67,6 +73,7 @@ class CatalogService:
         self._mat_cache.clear()
         self._edge_cache.clear()
         self._fst_cache.clear()
+        self._revision += 1
         self.ensure_default_groups()
 
     def close(self) -> None:
@@ -78,6 +85,7 @@ class CatalogService:
             self._mat_cache.clear()
             self._edge_cache.clear()
             self._fst_cache.clear()
+            self._revision += 1
 
     def reopen(self, db_path: Optional[Path | str] = None) -> None:
         """Закрывает текущее соединение и открывает каталог по новому пути БД."""
@@ -96,6 +104,7 @@ class CatalogService:
     def commit(self) -> None:
         if self._conn:
             self._conn.commit()
+        self._revision += 1
 
     def rollback(self) -> None:
         """Откатывает незафиксированную транзакцию SQLite и сбрасывает in-memory кэши."""
@@ -104,6 +113,7 @@ class CatalogService:
         self._mat_cache.clear()
         self._edge_cache.clear()
         self._fst_cache.clear()
+        self._revision += 1
 
     @property
     def db_path(self) -> Path:

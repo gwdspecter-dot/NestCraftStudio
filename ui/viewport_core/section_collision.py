@@ -85,7 +85,8 @@ class ViewportSectionCollisionMixin:
 
     def _apply_clip_plane_uniform(self, prog: int, active_override: bool | None = None) -> None:
         """Передаёт `uClipPlane` в шейдер (`prog`). Если клиппинг выключен — `(0, 0, 0, 1)`."""
-        cloc = glGetUniformLocation(prog, "uClipPlane")
+        uniform_loc = getattr(self, "_uniform_loc", None)
+        cloc = uniform_loc(prog, "uClipPlane") if callable(uniform_loc) else glGetUniformLocation(prog, "uClipPlane")
         if cloc < 0:
             return
         is_active = self._clip_plane_active if active_override is None else bool(active_override)

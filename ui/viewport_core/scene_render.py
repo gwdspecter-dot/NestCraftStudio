@@ -122,16 +122,20 @@ class ViewportSceneRenderMixin:
                 glDisable(GL_BLEND)
                 opaque_panels: list[tuple[Panel, bool]] = []
                 # 1-й проход: непрозрачные (фокусные или все) панели
-                for block in self.blocks:
-                    for panel in block.panels:
-                        if has_ghosts and panel not in focus_set:
-                            continue
-                        is_selected = panel.selected or block.selected
-                        is_hovered = panel is hover_panel
-                        self._draw_panel_solid(
-                            panel, is_selected, alpha=1.0, is_hovered=is_hovered
-                        )
-                        opaque_panels.append((panel, is_selected))
+                self._begin_solid_pass()
+                try:
+                    for block in self.blocks:
+                        for panel in block.panels:
+                            if has_ghosts and panel not in focus_set:
+                                continue
+                            is_selected = panel.selected or block.selected
+                            is_hovered = panel is hover_panel
+                            self._draw_panel_solid(
+                                panel, is_selected, alpha=1.0, is_hovered=is_hovered
+                            )
+                            opaque_panels.append((panel, is_selected))
+                finally:
+                    self._end_solid_pass()
 
                 # 1.5-й проход: «мясистая» stencil-заглушка среза с индивидуальной штриховкой каждой детали
                 if (
@@ -147,43 +151,47 @@ class ViewportSceneRenderMixin:
                     glEnable(GL_BLEND)
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
                     glDepthMask(GL_FALSE)
-                    for block in self.blocks:
-                        for panel in block.panels:
-                            if panel in focus_set:
-                                continue
-                            is_hovered = panel is hover_panel
-                            self._draw_panel_solid(
-                                panel,
-                                False,
-                                alpha=max(self.ghost_alpha, 0.55) if is_hovered else self.ghost_alpha,
-                                is_hovered=is_hovered,
-                            )
+                    self._begin_solid_pass()
+                    try:
+                        for block in self.blocks:
+                            for panel in block.panels:
+                                if panel in focus_set:
+                                    continue
+                                is_hovered = panel is hover_panel
+                                self._draw_panel_solid(
+                                    panel,
+                                    False,
+                                    alpha=max(self.ghost_alpha, 0.55) if is_hovered else self.ghost_alpha,
+                                    is_hovered=is_hovered,
+                                )
+                    finally:
+                        self._end_solid_pass()
                     glDepthMask(GL_TRUE)
                     glDisable(GL_BLEND)
 
             glDepthFunc(GL_LEQUAL)
-            self._begin_line_batch()
-            try:
-                colliding_set = self._live_colliding_panels
-                for block in self.blocks:
-                    for panel in block.panels:
-                        is_hovered = panel is hover_panel
-                        if has_ghosts and panel not in focus_set:
-                            edge_col = (0.12, 0.52, 0.96) if is_hovered else (0.72, 0.75, 0.80)
-                            self._draw_panel_edges(panel, edge_col, include_features=is_hovered)
-                        else:
-                            is_selected = panel.selected or block.selected
-                            if panel in colliding_set:
-                                color = (0.98, 0.08, 0.16)
-                            elif is_selected:
-                                color = (0.95, 0.1, 0.1)
-                            elif is_hovered:
-                                color = (0.12, 0.52, 0.96)
-                            else:
-                                color = (0.15, 0.15, 0.15)
-                            self._draw_panel_edges(panel, color, include_features=True)
-            finally:
-                self._flush_line_batch()
+            base_edge_items: list[tuple[Panel, tuple[float, ...], bool]] = []
+            active_edge_items: list[tuple[Panel, tuple[float, ...], bool]] = []
+            colliding_set = self._live_colliding_panels
+            for block in self.blocks:
+                for panel in block.panels:
+                    is_hovered = panel is hover_panel
+                    if has_ghosts and panel not in focus_set:
+                        base_edge_items.append((panel, (0.72, 0.75, 0.80), False))
+                        if is_hovered:
+                            active_edge_items.append((panel, (0.12, 0.52, 0.96), True))
+                    else:
+                        base_edge_items.append((panel, (0.15, 0.15, 0.15), True))
+                        is_selected = panel.selected or block.selected
+                        if panel in colliding_set:
+                            active_edge_items.append((panel, (0.98, 0.08, 0.16), True))
+                        elif is_selected:
+                            active_edge_items.append((panel, (0.95, 0.1, 0.1), True))
+                        elif is_hovered:
+                            active_edge_items.append((panel, (0.12, 0.52, 0.96), True))
+            self._draw_cached_panel_edges("solid", base_edge_items)
+            if active_edge_items:
+                self._draw_cached_panel_edges("solid_active", active_edge_items)
             glDepthFunc(GL_LESS)
 
         # Отключаем клиппинг для вспомогательных гизмо, габаритной рамки, превью крепежа и размерных линий
@@ -480,8 +488,13 @@ class ViewportSceneRenderMixin:
             glDepthMask(GL_TRUE)
             glEnable(GL_DEPTH_TEST)
             glDepthFunc(GL_LESS)
-            for p, sel in panels:
-                self._draw_panel_solid(p, sel, alpha=1.0)
+            if panels:
+                self._begin_solid_pass()
+                try:
+                    for p, sel in panels:
+                        self._draw_panel_solid(p, sel, alpha=1.0)
+                finally:
+                    self._end_solid_pass()
             if room_data is not None:
                 rf = room_data["rf"]
                 if rf.show_floor and room_data["floor_mesh"].vertices:
@@ -501,37 +514,43 @@ class ViewportSceneRenderMixin:
             # --- 2. Hidden edges (behind surface) — light grey ---
             glDepthFunc(GL_GREATER)
             glDepthMask(GL_FALSE)
-            self._begin_line_batch()
-            try:
-                for p, sel in panels:
-                    if sel:
-                        hidden = (0.90, 0.55, 0.52)
-                    elif p is hover_panel:
-                        hidden = (0.50, 0.72, 0.96)
-                    else:
-                        hidden = (0.72, 0.72, 0.74)
-                    self._draw_panel_edges(p, hidden, include_features=True)
-                if room_data is not None:
+            hidden_base: list[tuple[Panel, tuple[float, ...], bool]] = []
+            hidden_active: list[tuple[Panel, tuple[float, ...], bool]] = []
+            for p, sel in panels:
+                hidden_base.append((p, (0.72, 0.72, 0.74), True))
+                if sel:
+                    hidden_active.append((p, (0.90, 0.55, 0.52), True))
+                elif p is hover_panel:
+                    hidden_active.append((p, (0.50, 0.72, 0.96), True))
+            self._draw_cached_panel_edges("xray_hidden", hidden_base)
+            if hidden_active:
+                self._draw_cached_panel_edges("xray_hidden_active", hidden_active)
+            if room_data is not None:
+                self._begin_line_batch()
+                try:
                     self._draw_room_edge_batches(room_data, hidden_pass=True)
-            finally:
-                self._flush_line_batch()
+                finally:
+                    self._flush_line_batch()
 
             # --- 3. Visible edges — dark ---
             glDepthFunc(GL_LEQUAL)
-            self._begin_line_batch()
-            try:
-                for p, sel in panels:
-                    if sel:
-                        vis = (0.85, 0.15, 0.12)
-                    elif p is hover_panel:
-                        vis = (0.12, 0.52, 0.96)
-                    else:
-                        vis = (0.12, 0.12, 0.14)
-                    self._draw_panel_edges(p, vis, include_features=True)
-                if room_data is not None:
+            vis_base: list[tuple[Panel, tuple[float, ...], bool]] = []
+            vis_active: list[tuple[Panel, tuple[float, ...], bool]] = []
+            for p, sel in panels:
+                vis_base.append((p, (0.12, 0.12, 0.14), True))
+                if sel:
+                    vis_active.append((p, (0.85, 0.15, 0.12), True))
+                elif p is hover_panel:
+                    vis_active.append((p, (0.12, 0.52, 0.96), True))
+            self._draw_cached_panel_edges("xray_visible", vis_base)
+            if vis_active:
+                self._draw_cached_panel_edges("xray_visible_active", vis_active)
+            if room_data is not None:
+                self._begin_line_batch()
+                try:
                     self._draw_room_edge_batches(room_data, hidden_pass=False)
-            finally:
-                self._flush_line_batch()
+                finally:
+                    self._flush_line_batch()
         finally:
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
             glDepthMask(GL_TRUE)

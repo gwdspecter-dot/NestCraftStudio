@@ -46,6 +46,7 @@ from models.room_frame import RoomWorkspace
 from ui.document_state import DocumentState
 from ui.icon_utils import render_svg_icon
 from ui.theme import current_theme
+from ui.viewport_core.gl_line_cache import StaticLineBatchCache
 from ui.viewport_core import (
     ViewportCameraMixin,
     ViewportSnappingMixin,
@@ -380,6 +381,10 @@ class Viewport3D(
         self._line_batches: dict[tuple[float, float, float], list[np.ndarray]] = {}
         # Отложенное удаление GL-объектов (только при текущем контексте в paintGL)
         self._gpu_delete_queue: list[dict] = []
+        self._uniform_cache: dict[tuple[int, str], int] = {}
+        self._gpu_reconcile_dirty: bool = True
+        self._solid_pass_active: bool = False
+        self._static_line_cache = StaticLineBatchCache()
         self._gl_ready = False
         self._gl_init_error: str | None = None
         self._gl_error_notified: bool = False
