@@ -14,6 +14,7 @@ from domain.joint_schemes_eval import (
     compute_scheme_main_positions_t,
     evaluate_scheme_fasteners,
     resolve_scheme_fastener_ref,
+    scheme_has_cam_fastener,
 )
 from domain.joint_schemes_models import (
     DEFAULT_LENGTH_TABLE_ROWS,
@@ -48,7 +49,7 @@ __all__ = [
     "default_constructor_fastener_ref", "default_joint_scheme_library",
     "evaluate_scheme_fasteners", "get_joint_scheme_by_id", "load_joint_scheme_library",
     "reset_joint_scheme_library", "resolve_scheme_fastener_ref",
-    "save_joint_scheme_library", "validate_joint_scheme",
+    "save_joint_scheme_library", "scheme_has_cam_fastener", "validate_joint_scheme",
 ]
 
 

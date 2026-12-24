@@ -535,3 +535,34 @@ def evaluate_scheme_fasteners(
     placements.sort(key=lambda p: (p.t, 0 if p.role == "main" else 1, p.slot_key))
     return placements
 
+
+def scheme_has_cam_fastener(scheme: JointScheme | None) -> bool:
+    """True, если схема использует эксцентриковую или двухстороннюю стяжку (с учётом резолва из конструктора)."""
+    if scheme is None:
+        return False
+    for raw_ref in (scheme.main_fastener, getattr(scheme, "aux_fastener", None)):
+        if raw_ref is None or getattr(raw_ref, "is_empty", False):
+            continue
+        if getattr(raw_ref, "is_double_minifix", False):
+            return True
+        if (
+            getattr(raw_ref, "cam_diameter", None)
+            and getattr(raw_ref, "cam_depth", None)
+            and getattr(raw_ref, "cam_offset_x", None)
+        ):
+            return True
+        fid = str(getattr(raw_ref, "fastener_id", "") or "").strip().lower()
+        if fid.startswith(("ctor_ecc_", "ctor_eccentric_", "ctor_minifix_", "ctor_double_minifix_")):
+            return True
+        resolved = resolve_scheme_fastener_ref(raw_ref)
+        if resolved is not None:
+            if getattr(resolved, "is_double_minifix", False):
+                return True
+            if (
+                getattr(resolved, "cam_diameter", None)
+                and getattr(resolved, "cam_depth", None)
+                and getattr(resolved, "cam_offset_x", None)
+            ):
+                return True
+    return False
+

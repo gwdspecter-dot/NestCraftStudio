@@ -16,7 +16,7 @@ from domain.joint import (
     next_corner_bracket_orientation,
     single_joint_edge_margin,
 )
-from domain.joint_schemes import JointScheme, evaluate_scheme_fasteners
+from domain.joint_schemes import JointScheme, evaluate_scheme_fasteners, scheme_has_cam_fastener
 from infra.logging_setup import get_logger
 from models.panel import Panel
 
@@ -224,18 +224,42 @@ class ViewportFastenerModeMixin:
             return dict(custom["double_minifix_params"])
         return None
 
+    def _has_active_eccentric_cam(self) -> bool:
+        """True, если активный крепёж или схема содержит обычную эксцентриковую стяжку."""
+        if self.fastener_scheme is not None:
+            if scheme_has_cam_fastener(self.fastener_scheme):
+                return True
+            for pl in getattr(self, "fastener_scheme_placements", None) or []:
+                if (
+                    getattr(pl, "cam_diameter", None)
+                    and getattr(pl, "cam_depth", None)
+                    and getattr(pl, "cam_offset_x", None)
+                ):
+                    return True
+            return False
+        custom = getattr(self, "_last_fastener_params", None)
+        if isinstance(custom, dict):
+            return bool(
+                custom.get("cam_diameter")
+                and custom.get("cam_depth")
+                and custom.get("cam_offset_x")
+            )
+        return False
+
     def _flip_double_minifix_cam_side(self) -> bool:
-        """Переворачивает сторону врезки чашек двухсторонней стяжки клавишей R (снизу ↔ сверху)."""
+        """Переворачивает пласть врезки чашки стяжки клавишей R (базовая ↔ противоположная)."""
         j = self.fastener_joint
         dm = self._active_double_minifix_params()
-        if not self.fastener_mode or j is None or dm is None:
+        is_ecc = self._has_active_eccentric_cam()
+        if not self.fastener_mode or j is None or (dm is None and not is_ecc):
             return False
         cur_side = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
         new_side = 1 if cur_side <= 0 else -1
         self._double_minifix_cam_side = new_side
-        side_lbl = "чашки сверху (+)" if new_side > 0 else "чашки снизу (−)"
+        side_lbl = "противоположная пласть (+)" if new_side > 0 else "базовая пласть (−)"
+        title = "Двухсторонняя стяжка" if dm is not None else "Эксцентриковая стяжка"
         self.fastener_message.emit(
-            f"Двухсторонняя стяжка ({side_lbl}) | R — перевернуть чашки, ЛКМ — поставить, Esc — выход"
+            f"{title} ({side_lbl}) | R — сменить пласть чашки, ЛКМ — поставить, Esc — выход"
         )
         self.update()
         return True

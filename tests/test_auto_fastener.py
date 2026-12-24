@@ -294,3 +294,111 @@ def test_viewport_auto_fastener_projection_and_pick() -> None:
 
     vp.cancel_auto_fastener_mode(quiet=True)
     assert vp.auto_fastener_mode is False
+
+
+def test_eccentric_cam_side_flips_hole_to_opposite_face() -> None:
+    from domain.joint import (
+        build_fastener_preview_cylinders,
+        find_joint,
+        make_joint_eccentric_cam_hole,
+    )
+
+    blocks, left, _right, bottom, _top = _make_box_scene()
+    joint = find_joint(left, bottom)
+    assert joint is not None
+    pt = 0.5 * (
+        joint.origin + joint.t_min * joint.slide_dir + joint.origin + joint.t_max * joint.slide_dir
+    )
+
+    # По умолчанию / cam_side = -1: чашка с базовой пласти (y = 0.0) внутрь полки 16 мм на 12.5 мм
+    side_neg, h_neg = make_joint_eccentric_cam_hole(
+        joint, pt, cam_diameter=15.0, cam_depth=12.5, cam_offset_x=34.0, cam_side=-1
+    )
+    assert side_neg == "b"
+    assert h_neg is not None
+    assert h_neg[1] == pytest.approx(0.0, abs=1e-6)
+    assert h_neg[4] == pytest.approx(12.5, abs=1e-6)
+    assert h_neg[5] == "Y"
+
+    # cam_side = +1: чашка с противоположной пласти (y = 16 - 12.5 = 3.5 .. 16.0)
+    side_pos, h_pos = make_joint_eccentric_cam_hole(
+        joint, pt, cam_diameter=15.0, cam_depth=12.5, cam_offset_x=34.0, cam_side=1
+    )
+    assert side_pos == "b"
+    assert h_pos is not None
+    assert h_pos[1] == pytest.approx(3.5, abs=1e-6)
+    assert h_pos[4] == pytest.approx(12.5, abs=1e-6)
+    assert h_pos[5] == "Y"
+
+    # 3D-превью цилиндра чашки также переносится на противоположную пласть
+    cyls_neg = build_fastener_preview_cylinders(
+        joint, pt, diameter=8.0, depth=34.0, cam_diameter=15.0, cam_depth=12.5, cam_offset_x=34.0, cam_side=-1
+    )
+    cyls_pos = build_fastener_preview_cylinders(
+        joint, pt, diameter=8.0, depth=34.0, cam_diameter=15.0, cam_depth=12.5, cam_offset_x=34.0, cam_side=1
+    )
+    cam_c_neg = next(c for c in cyls_neg if c.get("part") == "cam")
+    cam_c_pos = next(c for c in cyls_pos if c.get("part") == "cam")
+    assert cam_c_neg["start"][1] == pytest.approx(0.0, abs=1e-4)
+    assert cam_c_pos["start"][1] == pytest.approx(3.5, abs=1e-4)
+
+    # Сквозная проверка через AutoFastenerSession и apply_joints_in_blocks
+    sch_ecc = JointScheme(
+        id="sch_ecc_flip",
+        name="Эксцентрик 15",
+        scheme_type="symmetric",
+        fix_edge_offset=True,
+        edge_offset_mm=50.0,
+        main_fastener=FastenerRef(
+            fastener_id="fst_ecc",
+            name="Эксцентрик",
+            diameter=8.0,
+            depth=34.0,
+            drill_face_diameter=5.0,
+            drill_face_depth=11.0,
+            drill_edge_diameter=8.0,
+            drill_edge_depth=34.0,
+            cam_diameter=15.0,
+            cam_depth=12.5,
+            cam_offset_x=34.0,
+        ),
+        length_rules=[LengthCountRule(max_length_mm=2000.0, count=2)],
+    )
+    session = AutoFastenerSession([bottom], blocks, scheme=sch_ecc)
+    assert session.has_cam_fastener() is True
+    assert session.flip_cam_side() == 1
+    records, _added, _warns = session.finish()
+    assert len(records) == 2
+
+    cam_holes_pos = [h for h in bottom.holes if abs(h[3] - 7.5) < 1e-4 and h[5] == "Y"]
+    assert len(cam_holes_pos) == 4
+    assert all(abs(h[1] - 3.5) < 1e-4 for h in cam_holes_pos)
+
+    # Переключение cam_side обратно в JointRecord (как из панели «Свойства») возвращает чашки на базовую пласть
+    for _blk, rec in records:
+        rec.params["cam_side"] = -1
+    apply_joints_in_blocks(blocks)
+    cam_holes_neg = [h for h in bottom.holes if abs(h[3] - 7.5) < 1e-4 and h[5] == "Y"]
+    assert len(cam_holes_neg) == 4
+    assert all(abs(h[1] - 0.0) < 1e-4 for h in cam_holes_neg)
+
+
+def test_scheme_has_cam_fastener_detects_ctor_ecc_ref_without_embedded_cam_fields() -> None:
+    from domain.joint_schemes import scheme_has_cam_fastener
+
+    # В сохранённых схемах часто лежит только fastener_id="ctor_ecc_1" без cam_diameter/cam_depth/cam_offset_x
+    sch_ref_only = JointScheme(
+        id="sch_minifix_ref",
+        name="Минификс 15",
+        main_fastener=FastenerRef(fastener_id="ctor_ecc_1", name="Минификс 15"),
+        length_rules=[LengthCountRule(max_length_mm=2000.0, count=2)],
+    )
+    assert scheme_has_cam_fastener(sch_ref_only) is True
+
+    sch_conf = JointScheme(
+        id="sch_conf_ref",
+        name="Конфирмат",
+        main_fastener=FastenerRef(fastener_id="fst_conf_7x50", name="Конфирмат"),
+        length_rules=[LengthCountRule(max_length_mm=2000.0, count=2)],
+    )
+    assert scheme_has_cam_fastener(sch_conf) is False

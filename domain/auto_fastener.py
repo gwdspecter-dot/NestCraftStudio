@@ -24,6 +24,7 @@ from domain.joint_schemes import (
     SchemeFastenerPlacement,
     evaluate_scheme_fasteners,
     load_joint_scheme_library,
+    scheme_has_cam_fastener,
 )
 from models.panel import bind_scene_blocks, ensure_root_block
 
@@ -294,6 +295,7 @@ class AutoFastenerSession:
         self.edge_offset_mm: float = float(base_scheme.edge_offset_mm) if base_scheme is not None else 50.0
         self._edge_offset_overridden: bool = False
         self.step_multiple_mm: float = float(base_scheme.step_multiple_mm) if base_scheme is not None else 0.0
+        self.cam_side: int = -1
         self.candidates: list[AutoJointCandidate] = find_auto_joint_candidates(
             self.selected_panels,
             self.blocks,
@@ -337,6 +339,31 @@ class AutoFastenerSession:
         if step_multiple_mm is not None:
             self.step_multiple_mm = max(0.0, float(step_multiple_mm))
         self.recompute_previews()
+
+    def set_cam_side(self, side: int) -> None:
+        """Задаёт пласть установки чашки стяжки (``-1`` — базовая, ``+1`` — противоположная)."""
+        self.cam_side = 1 if int(side) > 0 else -1
+
+    def flip_cam_side(self) -> int:
+        """Переворачивает пласть установки чашки стяжки на противоположную."""
+        self.cam_side = -1 if int(self.cam_side) > 0 else 1
+        return self.cam_side
+
+    def has_cam_fastener(self) -> bool:
+        """True, если в текущей схеме используется эксцентриковая или двухсторонняя стяжка."""
+        if scheme_has_cam_fastener(self.base_scheme):
+            return True
+        for cand in self.candidates:
+            for pl in cand.placements:
+                if getattr(pl, "double_minifix_params", None):
+                    return True
+                if (
+                    getattr(pl, "cam_diameter", None)
+                    and getattr(pl, "cam_depth", None)
+                    and getattr(pl, "cam_offset_x", None)
+                ):
+                    return True
+        return False
 
     def _refresh_pending_joints_for_scheme(self) -> None:
         """Обновляет геометрию неустановленных стыков и доискивает новые пары при смене типа схемы."""
@@ -417,8 +444,13 @@ class AutoFastenerSession:
 
         installed_now = 0
         warnings: list[str] = []
+        eff_cam_side = self.cam_side if self.has_cam_fastener() else None
         for cand in active:
-            rec, _placements, _ha, _hb, j_issues = build_scheme_joint_commit(cand.joint, eff)
+            rec, _placements, _ha, _hb, j_issues = build_scheme_joint_commit(
+                cand.joint,
+                eff,
+                cam_side=eff_cam_side,
+            )
             if rec is None:
                 warnings.append(f"{cand.label()}: схема «{eff.name}» не дала точек крепежа")
                 continue

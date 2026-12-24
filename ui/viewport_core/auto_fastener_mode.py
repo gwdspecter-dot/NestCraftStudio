@@ -98,6 +98,29 @@ class ViewportAutoFastenerMixin:
         )
         self.update()
 
+    def set_auto_fastener_cam_side(self, cam_side: int) -> None:
+        session = getattr(self, "auto_fastener_session", None)
+        if not getattr(self, "auto_fastener_mode", False) or session is None:
+            return
+        session.set_cam_side(int(cam_side))
+        self.auto_fastener_state_changed.emit(True, session)
+        self.update()
+
+    def flip_auto_fastener_cam_side(self) -> bool:
+        session = getattr(self, "auto_fastener_session", None)
+        if not getattr(self, "auto_fastener_mode", False) or session is None:
+            return False
+        if not session.has_cam_fastener():
+            return False
+        new_side = session.flip_cam_side()
+        side_lbl = "противоположная пласть (+)" if new_side > 0 else "базовая пласть (−)"
+        self.fastener_message.emit(
+            f"Авторасстановка: пласть чашки — {side_lbl} (R — перевернуть)"
+        )
+        self.auto_fastener_state_changed.emit(True, session)
+        self.update()
+        return True
+
     def apply_auto_fastener_active(self) -> tuple[int, list[str]]:
         """Кнопка «Установить»: ставит текущую схему на активные стыки; отключённые становятся активными."""
         session = getattr(self, "auto_fastener_session", None)
@@ -295,11 +318,16 @@ class ViewportAutoFastenerMixin:
         if not getattr(self, "auto_fastener_mode", False) or session is None:
             return
 
+        cam_side_val = int(getattr(session, "cam_side", -1) or -1)
         glDisable(GL_DEPTH_TEST)
         try:
             for cand in session.active_candidates():
                 for pl in cand.placements:
                     color = (0.15, 0.72, 1.0) if pl.role == "aux" else (1.0, 0.55, 0.05)
+                    pl_dm = getattr(pl, "double_minifix_params", None)
+                    if isinstance(pl_dm, dict) and pl_dm:
+                        pl_dm = dict(pl_dm)
+                        pl_dm["cam_side"] = cam_side_val
                     self._draw_fastener_preview_parts(
                         cand.joint,
                         pl.point,
@@ -315,10 +343,11 @@ class ViewportAutoFastenerMixin:
                         cam_diameter=getattr(pl, "cam_diameter", None),
                         cam_depth=getattr(pl, "cam_depth", None),
                         cam_offset_x=getattr(pl, "cam_offset_x", None),
+                        cam_side=cam_side_val,
                         shelf_pin_offset_y=getattr(pl, "shelf_pin_offset_y", None),
                         hinge_params=getattr(pl, "hinge_params", None),
                         corner_bracket_params=getattr(pl, "corner_bracket_params", None),
-                        double_minifix_params=getattr(pl, "double_minifix_params", None),
+                        double_minifix_params=pl_dm,
                     )
         finally:
             glEnable(GL_DEPTH_TEST)

@@ -648,6 +648,11 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "cam_diameter": getattr(pl, "cam_diameter", None),
                 "cam_depth": getattr(pl, "cam_depth", None),
                 "cam_offset_x": getattr(pl, "cam_offset_x", None),
+                "cam_side": (
+                    int(record.params["cam_side"])
+                    if isinstance(record.params, dict) and record.params.get("cam_side") is not None
+                    else None
+                ),
                 "edge_offset_y": getattr(pl, "edge_offset_y", None),
                 "face_offset_a": getattr(pl, "face_offset_a", None),
                 "shelf_pin_offset_y": getattr(pl, "shelf_pin_offset_y", None),
@@ -761,6 +766,7 @@ def compute_joint_record_placements(joint: Joint, record: JointRecord) -> list[d
                 "cam_diameter": cam_dia,
                 "cam_depth": cam_dep,
                 "cam_offset_x": cam_off_x,
+                "cam_side": int(params["cam_side"]) if params.get("cam_side") is not None else None,
                 "shelf_pin_offset_y": shelf_pin_y,
                 "hinge_params": hinge_params,
                 "corner_bracket_params": cb_params,

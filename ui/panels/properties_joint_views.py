@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from PyQt6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QToolButton,
@@ -24,6 +25,7 @@ from domain.joint import (
     get_single_fastener_info,
     resolve_joint_scheme,
 )
+from domain.joint_schemes import scheme_has_cam_fastener
 from infra.logging_setup import get_logger
 from ui.icon_utils import render_svg_icon
 from ui.theme import current_theme
@@ -172,7 +174,16 @@ class PropertiesJointViewsMixin:
         self.setWindowTitle(f"Свойства — {scheme_name}")
         self.table.setRowCount(0)
         self.table.clearContents()
-        self.table.setRowCount(6)
+        has_cam = False
+        if scheme is not None and scheme_has_cam_fastener(scheme):
+            has_cam = True
+        elif (
+            (params.get("cam_diameter") and params.get("cam_depth") and params.get("cam_offset_x"))
+            or isinstance(params.get("double_minifix_params"), dict)
+        ):
+            has_cam = True
+
+        self.table.setRowCount(7 if has_cam else 6)
 
         # Строка 0: «N шт.» | [Название схемы] [ ... ] (без кнопки X)
         self._set_label_cell(0, f"{count_n} шт.", "joint_scheme")
@@ -242,8 +253,45 @@ class PropertiesJointViewsMixin:
             editable=has_aux,
         )
 
+        if has_cam:
+            self._set_label_cell(6, "Пласть чашки стяжки", "joint_cam_side")
+            cam_combo = QComboBox()
+            cam_combo.addItem("Базовая (−)", -1)
+            cam_combo.addItem("Противоположная (+)", 1)
+            cur_cam_side = 1 if int(params.get("cam_side", 0) or 0) > 0 else -1
+            c_idx = cam_combo.findData(cur_cam_side)
+            if c_idx >= 0:
+                cam_combo.setCurrentIndex(c_idx)
+            cam_combo.setToolTip("Развернуть чашку эксцентрика на противоположную пласть панели")
+            cam_combo.currentIndexChanged.connect(self._on_joint_cam_side_changed)
+            self.table.setCellWidget(6, 1, cam_combo)
+
         self._updating = False
         return True
+
+    def _on_joint_cam_side_changed(self, _index: int, *, row: int = 6) -> None:
+        target = self._joint_target or self._single_fastener_target
+        if self._updating or target is None or self._joint_record_ref is None:
+            return
+        owner_blk, juid = target
+        rec = self._joint_record_ref
+        combo = self.table.cellWidget(row, 1)
+        if not isinstance(combo, QComboBox):
+            return
+        new_side = 1 if int(combo.currentData() or -1) > 0 else -1
+        old_state = rec.to_dict()
+        new_state = rec.to_dict()
+        p = dict(new_state.get("params") or {})
+        old_side = 1 if int(p.get("cam_side", 0) or 0) > 0 else -1
+        if new_side == old_side:
+            return
+        p["cam_side"] = new_side
+        if isinstance(p.get("double_minifix_params"), dict):
+            dm = dict(p["double_minifix_params"])
+            dm["cam_side"] = new_side
+            p["double_minifix_params"] = dm
+        new_state["params"] = p
+        self.joint_modified.emit(owner_blk, str(juid), old_state, new_state)
 
     def show_joints_panel(self, blocks: list, joint_uid: str = "") -> None:
         """Совместимость: открывает свойства указанного стыка в стиле БАЗИС (или сбрасывает панель)."""
@@ -424,6 +472,7 @@ class PropertiesJointViewsMixin:
         self._joint_fastener_target = None
         self._joint_record_ref = None
         self._single_fastener_target = (owner_blk, str(rec.uid))
+        self._joint_record_ref = rec
         self._switch_to_table_page()
         self.setWindowTitle(f"Свойства — {info['name']}")
         self.table.setRowCount(0)
@@ -437,5 +486,26 @@ class PropertiesJointViewsMixin:
             ("Положение Z, мм", f"{pt[2]:.1f}" if pt is not None else "—", None),
         ]
         self._fill_text_props(props)
+        params = rec.params if isinstance(rec.params, dict) else {}
+        has_cam = bool(
+            (params.get("cam_diameter") and params.get("cam_depth") and params.get("cam_offset_x"))
+            or isinstance(params.get("double_minifix_params"), dict)
+        )
+        if has_cam:
+            cam_row = self.table.rowCount()
+            self.table.insertRow(cam_row)
+            self._set_label_cell(cam_row, "Пласть чашки стяжки", "joint_cam_side")
+            cam_combo = QComboBox()
+            cam_combo.addItem("Базовая (−)", -1)
+            cam_combo.addItem("Противоположная (+)", 1)
+            cur_cam_side = 1 if int(params.get("cam_side", 0) or 0) > 0 else -1
+            c_idx = cam_combo.findData(cur_cam_side)
+            if c_idx >= 0:
+                cam_combo.setCurrentIndex(c_idx)
+            cam_combo.setToolTip("Развернуть чашку эксцентрика на противоположную пласть панели")
+            cam_combo.currentIndexChanged.connect(
+                lambda idx, r=cam_row: self._on_joint_cam_side_changed(idx, row=r)
+            )
+            self.table.setCellWidget(cam_row, 1, cam_combo)
         self._updating = False
         return True

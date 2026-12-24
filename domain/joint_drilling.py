@@ -482,6 +482,7 @@ def make_joint_eccentric_cam_hole(
     cam_diameter: float,
     cam_depth: float,
     cam_offset_x: float,
+    cam_side: int | None = None,
 ) -> tuple[str | None, tuple | None]:
     """Строит перпендикулярное отверстие под чашку эксцентрика ``D2 × H2`` на расстоянии ``X`` от торца.
 
@@ -554,10 +555,14 @@ def make_joint_eccentric_cam_hole(
     cam_axis = t_axis
     actual_depth = min(dep, max(2.0, dims[cam_axis]))
 
-    # Чашка сверлится с базовой пласти (локальный 0 вдоль оси толщины) внутрь детали на глубину H2;
+    # Чашка сверлится с базовой пласти (0, cam_side <= 0) либо с противоположной пласти
+    # (dims[cam_axis] - actual_depth, cam_side > 0) внутрь детали на глубину H2;
     # клип radius + 1.0 применяем только по продольной оси стыка (третьей оси), не трогая edge_axis.
     coords = {"X": float(lx), "Y": float(ly), "Z": float(lz)}
-    coords[cam_axis] = 0.0
+    if cam_side is not None and int(cam_side) > 0:
+        coords[cam_axis] = max(0.0, float(dims[cam_axis]) - float(actual_depth))
+    else:
+        coords[cam_axis] = 0.0
     slide_axes = [ax for ax in ("X", "Y", "Z") if ax not in (cam_axis, edge_axis)]
     for sax in slide_axes:
         coords[sax] = float(
@@ -582,6 +587,7 @@ def build_fastener_preview_cylinders(
     cam_diameter: float | None = None,
     cam_depth: float | None = None,
     cam_offset_x: float | None = None,
+    cam_side: int | None = None,
     shelf_pin_offset_y: float | None = None,
     hinge_params: dict[str, Any] | None = None,
     corner_bracket_params: dict[str, Any] | None = None,
@@ -703,14 +709,15 @@ def build_fastener_preview_cylinders(
         and float(cam_depth) > 1e-6
         and float(cam_offset_x) > 1e-6
     ):
-        cam_side, cam_hole = make_joint_eccentric_cam_hole(
+        cam_target, cam_hole = make_joint_eccentric_cam_hole(
             joint,
             world_pt,
             cam_diameter=float(cam_diameter),
             cam_depth=float(cam_depth),
             cam_offset_x=float(cam_offset_x),
+            cam_side=cam_side,
         )
-        if cam_hole is not None and cam_side in ("a", "b"):
-            cam_panel = joint.panel_a if cam_side == "a" else joint.panel_b
+        if cam_hole is not None and cam_target in ("a", "b"):
+            cam_panel = joint.panel_a if cam_target == "a" else joint.panel_b
             out.append(_hole_local_to_world_cylinder(cam_panel, cam_hole, "cam"))
     return out

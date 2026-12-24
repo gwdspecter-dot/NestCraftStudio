@@ -202,6 +202,7 @@ class ViewportMousePressMoveMixin:
                             "cam_diameter": placement.get("cam_diameter"),
                             "cam_depth": placement.get("cam_depth"),
                             "cam_offset_x": placement.get("cam_offset_x"),
+                            "cam_side": placement.get("cam_side"),
                             "shelf_pin_offset_y": placement.get("shelf_pin_offset_y"),
                             "hinge_params": placement.get("hinge_params"),
                             "corner_bracket_params": placement.get("corner_bracket_params"),

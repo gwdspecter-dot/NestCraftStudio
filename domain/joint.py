@@ -580,6 +580,7 @@ def apply_joints_in_blocks(blocks, *, rebuild_geometry: bool = True) -> list:
                     cam_diameter=float(cam_d),
                     cam_depth=float(cam_h),
                     cam_offset_x=float(cam_x),
+                    cam_side=pl.get("cam_side"),
                 )
                 if cam_side is not None and cam_h_raw is not None:
                     cam_t = tag_joint_hole(cam_h_raw, jr.uid)
@@ -853,7 +854,12 @@ def build_scheme_joint_commit(
         cam_x = getattr(pl, "cam_offset_x", None)
         if cam_d and cam_h and cam_x:
             ecc_cam_side, cam_hole = make_joint_eccentric_cam_hole(
-                joint, pl.point, cam_diameter=float(cam_d), cam_depth=float(cam_h), cam_offset_x=float(cam_x),
+                joint,
+                pl.point,
+                cam_diameter=float(cam_d),
+                cam_depth=float(cam_h),
+                cam_offset_x=float(cam_x),
+                cam_side=cam_side,
             )
             if cam_hole is not None:
                 tagged_cam = tag_joint_hole(cam_hole, joint_record.uid)

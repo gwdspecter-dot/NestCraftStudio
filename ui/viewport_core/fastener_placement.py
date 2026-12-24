@@ -49,6 +49,7 @@ class ViewportFastenerPlacementMixin:
         cam_diameter: float | None = None,
         cam_depth: float | None = None,
         cam_offset_x: float | None = None,
+        cam_side: int | None = None,
         shelf_pin_offset_y: float | None = None,
         hinge_params: dict | None = None,
         corner_bracket_params: dict | None = None,
@@ -79,6 +80,7 @@ class ViewportFastenerPlacementMixin:
             cam_diameter=cam_diameter,
             cam_depth=cam_depth,
             cam_offset_x=cam_offset_x,
+            cam_side=cam_side,
             shelf_pin_offset_y=shelf_pin_offset_y,
             hinge_params=hinge_params,
             corner_bracket_params=corner_bracket_params,
@@ -192,6 +194,7 @@ class ViewportFastenerPlacementMixin:
                     cam_diameter=getattr(pl, "cam_diameter", None),
                     cam_depth=getattr(pl, "cam_depth", None),
                     cam_offset_x=getattr(pl, "cam_offset_x", None),
+                    cam_side=dm_side if dm_side != 0 else None,
                     shelf_pin_offset_y=getattr(pl, "shelf_pin_offset_y", None),
                     hinge_params=getattr(pl, "hinge_params", None),
                     corner_bracket_params=pl_cb,
@@ -279,6 +282,7 @@ class ViewportFastenerPlacementMixin:
                     cam_diameter=cam_dia,
                     cam_depth=cam_dep,
                     cam_offset_x=cam_x,
+                    cam_side=int(getattr(self, "_double_minifix_cam_side", 0) or 0) or None,
                     shelf_pin_offset_y=shelf_pin_y,
                     hinge_params=hinge_p,
                     corner_bracket_params=cb_p,
@@ -322,6 +326,7 @@ class ViewportFastenerPlacementMixin:
                 cam_diameter=st.get("cam_diameter"),
                 cam_depth=st.get("cam_depth"),
                 cam_offset_x=st.get("cam_offset_x"),
+                cam_side=st.get("cam_side"),
                 shelf_pin_offset_y=st.get("shelf_pin_offset_y"),
                 hinge_params=st.get("hinge_params"),
                 corner_bracket_params=st.get("corner_bracket_params"),
@@ -641,6 +646,9 @@ class ViewportFastenerPlacementMixin:
                 record_params["cam_depth"] = cam_dep
             if cam_x is not None:
                 record_params["cam_offset_x"] = cam_x
+            ecc_side_val = int(getattr(self, "_double_minifix_cam_side", 0) or 0)
+            if cam_dia is not None and cam_dep is not None and cam_x is not None and ecc_side_val != 0:
+                record_params["cam_side"] = 1 if ecc_side_val > 0 else -1
             if shelf_pin_y is not None:
                 record_params["shelf_pin_offset_y"] = shelf_pin_y
             if hinge_p is not None:
@@ -754,11 +762,13 @@ class ViewportFastenerPlacementMixin:
             if hb is not None:
                 holes_b.append(tag_joint_hole(hb, joint_record.uid))
             if cam_dia is not None and cam_dep is not None and cam_x is not None:
+                ecc_side_arg = int(getattr(self, "_double_minifix_cam_side", 0) or 0) or None
                 cam_side, cam_hole = make_joint_eccentric_cam_hole(
                     j, pt,
                     cam_diameter=cam_dia,
                     cam_depth=cam_dep,
                     cam_offset_x=cam_x,
+                    cam_side=ecc_side_arg,
                 )
                 if cam_hole is not None:
                     tagged_cam = tag_joint_hole(cam_hole, joint_record.uid)

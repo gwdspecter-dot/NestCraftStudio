@@ -25,6 +25,7 @@ class AutoFastenerPanelWidget(QWidget):
 
     scheme_changed = pyqtSignal(object)  # JointScheme | None
     params_changed = pyqtSignal(float, float)  # (edge_offset_mm, step_multiple_mm)
+    cam_side_changed = pyqtSignal(int)  # -1 | +1
     install_requested = pyqtSignal()
     finish_requested = pyqtSignal()
     cancel_requested = pyqtSignal()
@@ -100,6 +101,19 @@ class AutoFastenerPanelWidget(QWidget):
         )
         self.step_multiple_spin.valueChanged.connect(self._on_params_spin_changed)
         form.addRow("Кратность шага:", self.step_multiple_spin)
+
+        # 4. Пласть установки чашки стяжки (для эксцентриковых и двухсторонних стяжек)
+        self.cam_side_label = QLabel("Пласть чашки:", body)
+        self.cam_side_combo = QComboBox(body)
+        self.cam_side_combo.addItem("Базовая (−)", -1)
+        self.cam_side_combo.addItem("Противоположная (+)", 1)
+        self.cam_side_combo.setToolTip(
+            "Сторона (пласть) панели, с которой сверлится чашка стяжки (горячая клавиша R в 3D)"
+        )
+        self.cam_side_combo.currentIndexChanged.connect(self._on_cam_side_index_changed)
+        form.addRow(self.cam_side_label, self.cam_side_combo)
+        self.cam_side_label.setVisible(False)
+        self.cam_side_combo.setVisible(False)
 
         layout.addLayout(form)
 
@@ -204,6 +218,13 @@ class AutoFastenerPanelWidget(QWidget):
                     self.scheme_combo.setCurrentIndex(idx)
             self.edge_offset_spin.setValue(float(session.edge_offset_mm))
             self.step_multiple_spin.setValue(float(session.step_multiple_mm))
+            has_cam = bool(session.has_cam_fastener())
+            self.cam_side_label.setVisible(has_cam)
+            self.cam_side_combo.setVisible(has_cam)
+            side_val = 1 if int(getattr(session, "cam_side", -1) or -1) > 0 else -1
+            cidx = self.cam_side_combo.findData(side_val)
+            if cidx >= 0:
+                self.cam_side_combo.setCurrentIndex(cidx)
         finally:
             self._updating = False
 
@@ -237,3 +258,9 @@ class AutoFastenerPanelWidget(QWidget):
             float(self.edge_offset_spin.value()),
             float(self.step_multiple_spin.value()),
         )
+
+    def _on_cam_side_index_changed(self, _index: int) -> None:
+        if self._updating:
+            return
+        data = self.cam_side_combo.currentData()
+        self.cam_side_changed.emit(1 if int(data or -1) > 0 else -1)

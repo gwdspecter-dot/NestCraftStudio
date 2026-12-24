@@ -150,6 +150,11 @@ class MainWindowToolsCatalogMixin:
         if vp is not None and getattr(vp, "auto_fastener_mode", False):
             vp.set_auto_fastener_overrides(edge_offset_mm, step_multiple_mm)
 
+    def _on_auto_fastener_cam_side_changed(self, cam_side: int) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and getattr(vp, "auto_fastener_mode", False):
+            vp.set_auto_fastener_cam_side(cam_side)
+
     def _on_auto_fastener_install_requested(self) -> None:
         vp = self.workspace.current_viewport()
         if vp is not None and getattr(vp, "auto_fastener_mode", False):

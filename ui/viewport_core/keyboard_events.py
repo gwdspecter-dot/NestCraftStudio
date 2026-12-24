@@ -291,7 +291,11 @@ class ViewportKeyboardEventsMixin:
                 self.fastener_message.emit("Свободное перемещение (все оси)")
                 self.update()
                 return
-        # Петля / Уголок / Двухсторонняя стяжка: R — сменить сторону установки
+        # Авторасстановка крепежа: R — сменить пласть чашки стяжки
+        if getattr(self, "auto_fastener_mode", False) and event.key() == Qt.Key.Key_R:
+            if self.flip_auto_fastener_cam_side():
+                return
+        # Петля / Уголок / Стяжка: R — сменить сторону установки
         if (
             self.fastener_mode
             and self.fastener_joint is not None

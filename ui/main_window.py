@@ -147,6 +147,9 @@ class MainWindow(
         self.properties_dock.auto_fastener_panel.params_changed.connect(
             self._on_auto_fastener_params_changed
         )
+        self.properties_dock.auto_fastener_panel.cam_side_changed.connect(
+            self._on_auto_fastener_cam_side_changed
+        )
         self.properties_dock.auto_fastener_panel.install_requested.connect(
             self._on_auto_fastener_install_requested
         )

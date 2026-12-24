@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Added
+- **Смена пласти установки чашки для эксцентриковых стяжек** (`domain/joint_drilling.py`, `domain/joint_records.py`, `domain/joint.py`, `domain/auto_fastener.py`, `ui/viewport_core/fastener_mode.py`, `ui/viewport_core/fastener_placement.py`, `ui/viewport_core/auto_fastener_mode.py`, `ui/viewport_core/keyboard_events.py`, `ui/viewport_core/mouse_press_move.py`, `ui/panels/auto_fastener_panel.py`, `ui/panels/properties_joint_views.py`, `tests/test_auto_fastener.py`):
+  - в `make_joint_eccentric_cam_hole` и 3D-превью добавлен параметр `cam_side` (`-1` — базовая пласть `0`, `+1` — противоположная пласть `t − H2`), сохраняемый в `JointRecord.params["cam_side"]` без изменения формата `.ncs`;
+  - клавиша **`R`** переворачивает чашку на противоположную пласть панели для обычной и двухсторонней эксцентриковых стяжек (при одиночной установке, установке схемы по `Ctrl+H` и в режиме авторасстановки);
+  - добавлен выбор **«Пласть чашки»** (`Базовая (−)` / `Противоположная (+)`) в панели «Свойства» для режима авторасстановки и для уже установленных стыков со стяжками (с поддержкой Undo/Redo).
+
 ## [0.0.28] - 2026-12-24
 
 ### Added
