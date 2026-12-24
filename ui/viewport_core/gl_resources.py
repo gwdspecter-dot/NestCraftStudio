@@ -164,15 +164,19 @@ class ViewportGpuMixin:
                 self._queue_gl_delete(entry)
         # Попробуем удалить сразу, если контекст уже есть
         if self._gl_ready:
+            made_current = False
             try:
                 self.makeCurrent()
+                made_current = True
                 self._flush_gpu_deletes()
                 tex_cache = getattr(self, "_gl_texture_cache", None)
                 if tex_cache is not None:
                     tex_cache.clear_gl()
-                self.doneCurrent()
             except Exception as exc:
                 _log.debug("Контекст GL недоступен при немедленном освобождении GPU-буферов: %s", exc)
+            finally:
+                if made_current:
+                    self.doneCurrent()
 
     def _compute_scene_blocks_token(self) -> tuple:
         blocks = getattr(self, "blocks", None) or ()
@@ -266,6 +270,8 @@ class ViewportGpuMixin:
     def initializeGL(self):
         self._gl_ready = False
         self._gl_init_error = None
+        self._panel_gpu.clear()
+        self._gpu_delete_queue.clear()
 
         gl_version = self._read_gl_string(GL_VERSION)
         gl_renderer = self._read_gl_string(GL_RENDERER)

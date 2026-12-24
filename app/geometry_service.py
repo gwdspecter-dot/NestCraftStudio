@@ -177,6 +177,7 @@ class GeometryService(QObject):
         else:
             self._pool = None
         self._panel_refs: dict[int, weakref.ref] = {}
+        self._next_panel_token: int = 1
         self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str], Any]] = {}
         self._result_lock = threading.Lock()
 
@@ -250,9 +251,13 @@ class GeometryService(QObject):
         cls._instance = None
 
     def _register(self, panel) -> int:
-        pid = id(panel)
-        self._panel_refs[pid] = weakref.ref(panel)
-        return pid
+        token = getattr(panel, "_geo_service_token", None)
+        if not isinstance(token, int) or token <= 0:
+            token = self._next_panel_token
+            self._next_panel_token += 1
+            panel._geo_service_token = token
+        self._panel_refs[token] = weakref.ref(panel)
+        return token
 
     def _resolve(self, panel_id: int):
         ref = self._panel_refs.get(panel_id)
@@ -363,10 +368,10 @@ class GeometryService(QObject):
                 self._apply(snap.panel_id, gen, mesh, solid, mod_errors, edge_data=edge_data)
             except Exception as e:
                 _log.exception("Sync B-Rep rebuild failed panel_id=%s", snap.panel_id)
-                if hasattr(panel, "modifier_brep_errors"):
-                    panel.modifier_brep_errors = [f"Ошибка B-Rep: {e}"]
+                self._apply_fallback_aabb(panel, f"Ошибка B-Rep: {e}")
                 panel.geometry_pending = False
                 self._safe_emit(self.rebuild_failed, panel, str(e))
+                self._safe_emit(self.panel_geometry_updated, panel)
             return
 
         _log.info("B-Rep rebuild async panel_id=%s gen=%s", snap.panel_id, gen)
@@ -405,10 +410,24 @@ class GeometryService(QObject):
             return
         if generation != getattr(panel, "geometry_generation", -1):
             return
-        if hasattr(panel, "modifier_brep_errors"):
-            panel.modifier_brep_errors = [f"Ошибка B-Rep: {message}"]
+        self._apply_fallback_aabb(panel, f"Ошибка B-Rep: {message}")
         panel.geometry_pending = False
         self._safe_emit(self.rebuild_failed, panel, message)
+        self._safe_emit(self.panel_geometry_updated, panel)
+
+    def _apply_fallback_aabb(self, panel, error_message: str) -> None:
+        """Сбрасывает устаревшую сетку к AABB и фиксирует сообщение об ошибке B-Rep."""
+        panel.mesh_data = CADKernel.make_aabb_mesh(
+            panel.x, panel.y, panel.z, panel.width, panel.height, panel.depth,
+            float(getattr(panel, "rx", 0.0)),
+            float(getattr(panel, "ry", 0.0)),
+            float(getattr(panel, "rz", 0.0)),
+        )
+        panel.edge_data = None
+        panel._mesh_pose_key = self._panel_pose_key(panel)
+        panel._gl_arrays = None
+        if hasattr(panel, "modifier_brep_errors") and not panel.modifier_brep_errors:
+            panel.modifier_brep_errors = [error_message]
 
     @staticmethod
     def _is_non_empty_mesh(mesh) -> bool:
@@ -443,20 +462,10 @@ class GeometryService(QObject):
             panel.edge_data = edge_data
             panel._mesh_pose_key = self._panel_pose_key(panel)
         else:
-            # При пустом B-Rep с обработками не оставляем вводящую в заблуждение старую сетку:
-            # откатываемся к габаритному AABB и фиксируем замечание.
-            has_mods = bool(getattr(panel, "modifiers", None))
-            if has_mods or not self._is_non_empty_mesh(getattr(panel, "mesh_data", None)):
-                panel.mesh_data = CADKernel.make_aabb_mesh(
-                    panel.x, panel.y, panel.z, panel.width, panel.height, panel.depth,
-                    float(getattr(panel, "rx", 0.0)),
-                    float(getattr(panel, "ry", 0.0)),
-                    float(getattr(panel, "rz", 0.0)),
-                )
-                panel.edge_data = None
-                panel._mesh_pose_key = self._panel_pose_key(panel)
-            if has_mods and hasattr(panel, "modifier_brep_errors") and not panel.modifier_brep_errors:
-                panel.modifier_brep_errors = ["B-Rep вернул пустую сетку при применении обработок"]
+            # При пустом B-Rep никогда не оставляем устаревшую сетку молча (AGENTS.md §4.3):
+            # откатываемся к AABB, фиксируем замечание и уведомляем через rebuild_failed.
+            err_msg = "B-Rep вернул пустую сетку при построении детали"
+            self._apply_fallback_aabb(panel, err_msg)
             _log.warning(
                 "B-Rep mesh empty for panel_id=%s gen=%s (grooves=%s holes=%s mods=%s) — AABB fallback",
                 panel_id,
@@ -465,6 +474,7 @@ class GeometryService(QObject):
                 len(getattr(panel, "holes", []) or []),
                 len(getattr(panel, "modifiers", []) or []),
             )
+            self._safe_emit(self.rebuild_failed, panel, err_msg)
         panel.solid = solid
         panel._gl_arrays = None
         panel.geometry_pending = False

@@ -59,6 +59,8 @@ class ViewportPanelPlacementMixin:
             self.stop_machining_mode(quiet=True)
         if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
             self.stop_guide_mode(quiet=True)
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "drag_mode", False):
             self.cancel_drag_mode(quiet=True)
         if getattr(self, "paste_mode", False) or getattr(self, "clipboard_await_anchor", False):

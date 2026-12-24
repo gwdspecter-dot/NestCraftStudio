@@ -50,6 +50,10 @@ class UndoStack:
         """Запомнить текущую вершину undo как «сохранено»."""
         self._clean_top = self._undo[-1] if self._undo else None
 
+    def mark_dirty(self) -> None:
+        """Пометить состояние как несохранённое (даже при пустом стеке Undo)."""
+        self._clean_top = object()
+
     def is_clean(self) -> bool:
         top = self._undo[-1] if self._undo else None
         return top is self._clean_top

@@ -324,6 +324,17 @@ def import_bazis_xml(
     options: BazisXmlImportOptions,
 ) -> BazisXmlImportResult:
     """Импортирует материалы, кромки, дерево групп и текстуры из XML БАЗИСа в каталог."""
+    try:
+        return _import_bazis_xml_tx(catalog, options)
+    except Exception:
+        catalog.rollback()
+        raise
+
+
+def _import_bazis_xml_tx(
+    catalog: "CatalogService",
+    options: BazisXmlImportOptions,
+) -> BazisXmlImportResult:
     items = parse_bazis_xml_items(options.xml_path)
     src_tex_dir = (
         Path(options.textures_source_dir)
@@ -362,15 +373,16 @@ def import_bazis_xml(
 
         parent_id = root_parent
         for idx, part in enumerate(path_parts):
-            key = (parent_id, part.strip().lower(), scope)
-            grp = group_lookup.get(key)
+            part_key = part.strip().lower()
+            key = (parent_id, part_key, scope)
+            grp = group_lookup.get(key) or group_lookup.get((parent_id, part_key, "all"))
             if grp is None:
-                gid = _deterministic_id(f"grp_{scope}", f"{parent_id or 'root'}|{scope}|{part.strip().lower()}")
-                while gid in group_by_id and (
-                    group_by_id[gid].name.strip().lower() != part.strip().lower()
-                    or group_by_id[gid].parent_id != parent_id
-                ):
-                    gid = f"{gid}_{idx}"
+                base_gid = _deterministic_id(f"grp_{scope}", f"{parent_id or 'root'}|{scope}|{part_key}")
+                gid = base_gid
+                suffix = 1
+                while gid in group_by_id:
+                    gid = f"{base_gid}_{suffix}"
+                    suffix += 1
                 grp = CatalogGroup(
                     id=gid,
                     name=part,

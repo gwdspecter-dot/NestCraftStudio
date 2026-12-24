@@ -389,9 +389,14 @@ class MainWindowRoomViewControlsMixin:
         if prod is None:
             return
 
+        gm = getattr(vp, "guide_manager", None)
+        room_guides = gm.all_guides() if gm is not None else []
+        room_guide_vis = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
         self._editing_room_context: dict | None = {
             "room_workspace": vp.room_workspace.clone(),
             "room_blocks": list(vp.blocks),
+            "room_guides": room_guides,
+            "room_guide_visibility": room_guide_vis,
             "product_uid": prod.uid,
             "room_project_name": self.project_name,
             "room_order_number": self.order_number,
@@ -430,6 +435,9 @@ class MainWindowRoomViewControlsMixin:
         bind_scene_blocks(vp.blocks)
         vp.bounding_frame = prod.bounding_frame.clone()
         vp.order_number = prod.order_number
+        if gm is not None:
+            gm.clear_all()
+            gm._plane_visibility = {}
         vp.undo_stack.clear()
 
         self.project_name = f"{prod.name} [из помещения]"
@@ -448,11 +456,11 @@ class MainWindowRoomViewControlsMixin:
             7000,
         )
 
-    def _build_synced_room_workspace_from_product_editor(self, vp) -> RoomWorkspace:
+    def _build_synced_room_workspace_from_product_editor(self, vp, ctx: dict | None = None) -> RoomWorkspace:
         """Синхронизирует отредактированное изделие обратно в RoomWorkspace без потери локальной СК."""
-        ctx = self._editing_room_context or {}
-        ws: RoomWorkspace = ctx["room_workspace"].clone()
-        prod = ws.get_product(ctx.get("product_uid", ""))
+        active_ctx = ctx if ctx is not None else (self._editing_room_context or {})
+        ws: RoomWorkspace = active_ctx["room_workspace"].clone()
+        prod = ws.get_product(active_ctx.get("product_uid", ""))
         if prod is not None and vp is not None:
             raw_prod_dict = scene_to_dict(
                 vp.blocks,
@@ -485,7 +493,12 @@ class MainWindowRoomViewControlsMixin:
         vp.bounding_frame = None
         vp.set_room_workspace(updated_ws)
         vp.order_number = str(ctx.get("room_order_number") or "")
+        gm = getattr(vp, "guide_manager", None)
+        if gm is not None:
+            gm.load_from_list(ctx.get("room_guides") or ())
+            gm._plane_visibility = dict(ctx.get("room_guide_visibility") or {})
         vp.undo_stack.clear()
+        vp.undo_stack.mark_dirty()
 
         self.project_name = str(ctx.get("room_project_name") or "Помещение")
         self.order_number = str(ctx.get("room_order_number") or "")

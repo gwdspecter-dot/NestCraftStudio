@@ -121,6 +121,8 @@ class ViewportGuideToolMixin:
             self.stop_panel_placement(quiet=True)
         if getattr(self, "machining_mode", False) and hasattr(self, "stop_machining_mode"):
             self.stop_machining_mode(quiet=True)
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "drag_mode", False) and hasattr(self, "cancel_drag_mode"):
             self.cancel_drag_mode(quiet=True)
         if getattr(self, "paste_mode", False) or getattr(self, "clipboard_await_anchor", False):
@@ -221,7 +223,7 @@ class ViewportGuideToolMixin:
             side_pt = cur_uv or self.guide_base_origin
             spec = self.guide_input_spec
             if spec is not None and spec.kind == "offset" and spec.value_mm is not None:
-                off = abs(float(spec.value_mm))
+                off = float(spec.value_mm)
                 self.guide_preview_offset_mm = off
                 new_orig = compute_parallel_offset(
                     self.guide_base_origin, self.guide_base_dir, side_pt, off
@@ -234,7 +236,7 @@ class ViewportGuideToolMixin:
                         direction=self.guide_base_dir,
                         kind="infinite",
                         source_id=self.guide_base_source_id,
-                        offset_mm=off,
+                        offset_mm=abs(off),
                     )
                 ]
                 return

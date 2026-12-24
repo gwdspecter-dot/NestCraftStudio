@@ -20,7 +20,7 @@ from infra.project_io import (
     clear_recent_files,
     create_autosave_snapshot,
     extract_loaded_newer_version,
-    has_autosave,
+    find_all_recoverable_autosaves,
     is_supported_project_path,
     load_autosave,
     load_project,
@@ -103,15 +103,31 @@ class MainWindowProjectIOMixin:
             try:
                 ws_mode = getattr(tab_vp, "workspace_mode", "product")
                 rw = getattr(tab_vp, "room_workspace", None)
+                blocks_snap = tab_vp.blocks
+                bf_snap = getattr(tab_vp, "bounding_frame", None)
+                proj_name_snap = ds.project_name or DEFAULT_PROJECT_NAME
+                orig_path_snap = ds.project_path
+                order_snap = ds.order_number
                 gm = getattr(tab_vp, "guide_manager", None)
                 guides_snap = gm.all_guides() if gm is not None else []
                 guide_vis_snap = dict(getattr(gm, "_plane_visibility", {})) if gm is not None else {}
+                edit_ctx = getattr(ds, "editing_room_context", None)
+                if edit_ctx is not None:
+                    rw = self._build_synced_room_workspace_from_product_editor(tab_vp, ctx=edit_ctx)
+                    ws_mode = "room"
+                    blocks_snap = list(edit_ctx.get("room_blocks") or [])
+                    bf_snap = None
+                    guides_snap = list(edit_ctx.get("room_guides") or [])
+                    guide_vis_snap = dict(edit_ctx.get("room_guide_visibility") or {})
+                    proj_name_snap = str(edit_ctx.get("room_project_name") or proj_name_snap)
+                    orig_path_snap = edit_ctx.get("room_project_path") or orig_path_snap
+                    order_snap = str(edit_ctx.get("room_order_number") or "")
                 snapshot = create_autosave_snapshot(
-                    tab_vp.blocks,
-                    project_name=ds.project_name or DEFAULT_PROJECT_NAME,
-                    original_path=ds.project_path,
-                    order_number=ds.order_number,
-                    bounding_frame=getattr(tab_vp, "bounding_frame", None),
+                    blocks_snap,
+                    project_name=proj_name_snap,
+                    original_path=orig_path_snap,
+                    order_number=order_snap,
+                    bounding_frame=bf_snap,
                     workspace_mode=ws_mode,
                     room_workspace=rw,
                     guides=guides_snap,
@@ -123,76 +139,88 @@ class MainWindowProjectIOMixin:
                 _log.exception("Background autosave failed for tab=%s", ds.tab_id)
 
     def _check_autosave_recovery(self) -> bool:
-        """При старте проверяет наличие временного файла после сбоя и предлагает восстановить."""
-        if not has_autosave():
-            return False
-        try:
-            res, meta = load_autosave()
-        except Exception:
-            _log.exception("Failed to read autosave recovery file")
-            clear_autosave()
+        """При старте проверяет наличие временных файлов после сбоя и предлагает восстановить каждый."""
+        candidates = find_all_recoverable_autosaves()
+        if not candidates:
             return False
 
-        proj_label = str(meta.get("project_name") or res.name or DEFAULT_PROJECT_NAME)
-        orig_path = str(meta.get("original_path") or "").strip()
-        details = f"Проект: «{proj_label}»"
-        if orig_path:
-            details += f"\nПуть: {orig_path}"
+        restored_any = False
+        for cand in candidates:
+            try:
+                res, meta = load_autosave(autosave_path=cand)
+            except Exception:
+                _log.exception("Failed to read autosave recovery file %s", cand)
+                clear_autosave(autosave_path=cand)
+                continue
 
-        ans = QMessageBox.question(
-            self,
-            "Восстановление после сбоя",
-            f"Обнаружена резервная копия несохранённого проекта.\n{details}\n\n"
-            "Восстановить несохранённые данные?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if ans != QMessageBox.StandardButton.Yes:
-            clear_autosave()
-            return False
+            proj_label = str(meta.get("project_name") or res.name or DEFAULT_PROJECT_NAME)
+            orig_path = str(meta.get("original_path") or "").strip()
+            details = f"Проект: «{proj_label}»"
+            if orig_path:
+                details += f"\nПуть: {orig_path}"
 
-        vp = self._ensure_workspace_viewport(proj_label)
-        if not vp:
-            return False
-        if hasattr(vp, "_free_all_panel_gpu"):
-            vp._free_all_panel_gpu()
-        self._editing_room_context: dict | None = None
-        if res.workspace_mode == "room" and res.room_workspace is not None:
-            vp.blocks[:] = list(res.blocks)
-            bind_scene_blocks(vp.blocks)
-            vp.bounding_frame = None
-            vp.set_room_workspace(res.room_workspace.clone())
-        else:
-            if hasattr(vp, "clear_room_workspace"):
-                vp.clear_room_workspace()
-            vp.blocks[:] = list(res.blocks)
-            vp.bounding_frame = res.bounding_frame.clone() if res.bounding_frame is not None else None
-        order_num = str(res.order_number or meta.get("order_number") or "").strip()
-        vp.order_number = order_num
-        if hasattr(vp, "guide_manager"):
-            vp.guide_manager.load_from_list(getattr(res, "guides", ()))
-            vp.guide_manager._plane_visibility = dict(
-                getattr(res, "guide_plane_visibility", {}) or {}
+            ans = QMessageBox.question(
+                self,
+                "Восстановление после сбоя",
+                f"Обнаружена резервная копия несохранённого проекта.\n{details}\n\n"
+                "Восстановить несохранённые данные?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
             )
-        vp.undo_stack.clear()
-        self.project_path = orig_path if orig_path else None
-        self._loaded_from_newer_version: str | None = None
-        self.project_name = proj_label
-        self.order_number = order_num
-        self.is_modified = True
-        self._sync_bounding_frame_action(vp)
-        self._sync_room_mode_ui()
-        self._update_window_title()
-        self._refresh_structure()
-        self._refresh_history_dock()
-        if vp.workspace_mode == "room" and vp.room_workspace is not None:
-            self.properties_dock.show_room_object_properties(vp.room_workspace)
-        else:
-            self.properties_dock.show_object_properties(None)
-        vp.update()
-        self.statusBar().showMessage(f"Восстановлен проект из автосохранения: {proj_label}", 6000)
-        self._show_load_warnings_in_problems_dock(res.warnings)
-        return True
+            if ans != QMessageBox.StandardButton.Yes:
+                clear_autosave(autosave_path=cand)
+                continue
+
+            vp = (
+                self._create_workspace_viewport(proj_label)
+                if restored_any
+                else self._ensure_workspace_viewport(proj_label)
+            )
+            if not vp:
+                continue
+            if hasattr(vp, "_free_all_panel_gpu"):
+                vp._free_all_panel_gpu()
+            self._editing_room_context: dict | None = None
+            if res.workspace_mode == "room" and res.room_workspace is not None:
+                vp.blocks[:] = list(res.blocks)
+                bind_scene_blocks(vp.blocks)
+                vp.bounding_frame = None
+                vp.set_room_workspace(res.room_workspace.clone())
+            else:
+                if hasattr(vp, "clear_room_workspace"):
+                    vp.clear_room_workspace()
+                vp.blocks[:] = list(res.blocks)
+                vp.bounding_frame = res.bounding_frame.clone() if res.bounding_frame is not None else None
+            order_num = str(res.order_number or meta.get("order_number") or "").strip()
+            vp.order_number = order_num
+            if hasattr(vp, "guide_manager"):
+                vp.guide_manager.load_from_list(getattr(res, "guides", ()))
+                vp.guide_manager._plane_visibility = dict(
+                    getattr(res, "guide_plane_visibility", {}) or {}
+                )
+            vp.undo_stack.clear()
+            vp.undo_stack.mark_dirty()
+            self.project_path = orig_path if orig_path else None
+            self._loaded_from_newer_version: str | None = None
+            self.project_name = proj_label
+            self.order_number = order_num
+            self.is_modified = True
+            self._sync_bounding_frame_action(vp)
+            self._sync_room_mode_ui()
+            self._update_window_title()
+            self._refresh_structure()
+            self._refresh_history_dock()
+            if vp.workspace_mode == "room" and vp.room_workspace is not None:
+                self.properties_dock.show_room_object_properties(vp.room_workspace)
+            else:
+                self.properties_dock.show_object_properties(None)
+            vp.update()
+            self.statusBar().showMessage(f"Восстановлен проект из автосохранения: {proj_label}", 6000)
+            self._show_load_warnings_in_problems_dock(res.warnings)
+            clear_autosave(autosave_path=cand)
+            self._perform_autosave(vp=vp, async_run=True)
+            restored_any = True
+        return restored_any
 
     def _confirm_discard_changes(self, action: str = "продолжить", *, vp=None) -> bool:
         """True — можно продолжать (нет правок или пользователь согласен)."""
@@ -244,7 +272,7 @@ class MainWindowProjectIOMixin:
             if not self._confirm_discard_changes("закрыть программу", vp=vp):
                 event.ignore()
                 return
-        clear_autosave()
+        clear_autosave(clear_orphaned=False)
         event.accept()
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
@@ -526,8 +554,8 @@ class MainWindowProjectIOMixin:
                 ws_mode = "room"
                 blocks_to_save = list(self._editing_room_context.get("room_blocks") or [])
                 bf_to_save = None
-                guides_to_save = []
-                guide_vis_to_save = {}
+                guides_to_save = list(self._editing_room_context.get("room_guides") or [])
+                guide_vis_to_save = dict(self._editing_room_context.get("room_guide_visibility") or {})
                 saved_name = self._editing_room_context.get("room_project_name") or saved_name
                 order_to_save = self._editing_room_context.get("room_order_number") or ""
             save_project(

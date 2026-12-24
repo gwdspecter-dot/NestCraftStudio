@@ -58,6 +58,16 @@ def _scene_world_bounds(vp) -> tuple[tuple[float, float, float], tuple[float, fl
         xs.extend((float(mn[0]), float(mx[0])))
         ys.extend((float(mn[1]), float(mx[1])))
         zs.extend((float(mn[2]), float(mx[2])))
+    rw = getattr(vp, "room_workspace", None)
+    if rw is not None:
+        rf = getattr(rw, "room_frame", None)
+        if rf is not None:
+            for vtx in getattr(rf, "vertices", None) or ():
+                xs.append(float(vtx.x))
+                zs.append(float(vtx.z))
+            if getattr(rf, "vertices", None):
+                ys.append(float(getattr(rf, "floor_elevation_mm", 0.0)))
+                ys.append(float(getattr(rf, "ceiling_height_mm", 2700.0)))
 
     if not xs:
         return (
@@ -74,8 +84,10 @@ def _plane_uv_clip_rect(
     plane: WorkPlane,
     bmin: tuple[float, float, float],
     bmax: tuple[float, float, float],
+    *,
+    guides: list[GuideLine] | tuple[GuideLine, ...] | None = None,
 ) -> tuple[float, float, float, float]:
-    """Проецирует 8 углов AABB сцены в локальные ``(u, v)`` рабочей плоскости."""
+    """Проецирует 8 углов AABB сцены в локальные ``(u, v)`` рабочей плоскости с учётом направляющих."""
     us: list[float] = []
     vs: list[float] = []
     for x in (bmin[0], bmax[0]):
@@ -84,6 +96,14 @@ def _plane_uv_clip_rect(
                 u, v = plane.world_to_local(x, y, z)
                 us.append(u)
                 vs.append(v)
+    for g in guides or ():
+        ou, ov = float(g.origin[0]), float(g.origin[1])
+        us.extend((ou - _GUIDE_CLIP_PAD_MM, ou + _GUIDE_CLIP_PAD_MM))
+        vs.extend((ov - _GUIDE_CLIP_PAD_MM, ov + _GUIDE_CLIP_PAD_MM))
+        if g.end_point is not None:
+            eu, ev = float(g.end_point[0]), float(g.end_point[1])
+            us.extend((eu - _GUIDE_CLIP_PAD_MM, eu + _GUIDE_CLIP_PAD_MM))
+            vs.extend((ev - _GUIDE_CLIP_PAD_MM, ev + _GUIDE_CLIP_PAD_MM))
     return (min(us), min(vs), max(us), max(vs))
 
 
@@ -188,7 +208,7 @@ def draw_guides_3d(vp) -> None:
                     if not guides:
                         continue
                     plane = make_standard_workplane(pid, bf)
-                    clip_rect = _plane_uv_clip_rect(plane, bmin, bmax)
+                    clip_rect = _plane_uv_clip_rect(plane, bmin, bmax, guides=guides)
                     color = _COLOR_ACTIVE_GUIDE if pid == active_pid else _COLOR_INACTIVE_GUIDE
                     pts: list[tuple[float, float, float]] = []
                     for g in guides:
@@ -201,7 +221,7 @@ def draw_guides_3d(vp) -> None:
 
             if in_guide_mode:
                 active_plane = make_standard_workplane(active_pid, bf)
-                active_clip = _plane_uv_clip_rect(active_plane, bmin, bmax)
+                active_clip = _plane_uv_clip_rect(active_plane, bmin, bmax, guides=preview_lines)
 
                 if hover_edge is not None and getattr(vp, "guide_state", "IDLE") == "IDLE":
                     h_orig, h_dir, _sid, _desc = hover_edge

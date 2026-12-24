@@ -731,7 +731,7 @@ class MainWindowModelingTasksMixin:
                 QMessageBox.critical(self, "Ошибка открытия", str(exc))
             return
         if kind == TASK_COLLISION and isinstance(result, CollisionAnalysisResult):
-            self._on_collision_result_ready(result)
+            self._on_collision_result_ready(result, task_id=task_id)
 
     def _on_bg_task_failed(self, task_id: int, kind: str, error_msg: str) -> None:
         if not self.bg_tasks.is_latest(task_id, kind):
@@ -785,23 +785,52 @@ class MainWindowModelingTasksMixin:
             sync=not async_run,
         )
         self._collision_run_seq = task_id
+        task_tabs = getattr(self, "_collision_task_tabs", None)
+        if not isinstance(task_tabs, dict):
+            task_tabs = {}
+            self._collision_task_tabs = task_tabs
+        if hasattr(vp, "doc_state"):
+            task_tabs[task_id] = vp.doc_state.tab_id
 
-    def _on_collision_result_ready(self, result: CollisionAnalysisResult) -> None:
-        vp = self.workspace.current_viewport()
-        if not vp:
+    def _on_collision_result_ready(
+        self,
+        result: CollisionAnalysisResult,
+        *,
+        task_id: int | None = None,
+    ) -> None:
+        target_vp = None
+        task_tabs = getattr(self, "_collision_task_tabs", None)
+        if task_id is not None and isinstance(task_tabs, dict):
+            origin_tab_id = task_tabs.pop(task_id, None)
+            if origin_tab_id:
+                for cand in self.workspace.iter_viewports():
+                    if hasattr(cand, "doc_state") and cand.doc_state.tab_id == origin_tab_id:
+                        target_vp = cand
+                        break
+                if target_vp is None:
+                    # Вкладка-инициатор уже закрыта — отбрасываем устаревший результат
+                    return
+        if target_vp is None:
+            target_vp = self.workspace.current_viewport()
+        if not target_vp:
             return
-        all_panels = [p for b in vp.blocks for p in b.panels]
+        all_panels = [p for b in target_vp.blocks for p in b.panels]
         live_hits = result.resolve_for_panels(all_panels)
         has_errors = any(vol is None for _, _, vol in live_hits)
-        self._collision_cache_sig = None if has_errors else result.scene_sig
-        self._collision_cache_hits = None if has_errors else live_hits
-        self._apply_collision_results(vp, all_panels, live_hits)
-        self._show_status(
-            f"Анализ пересечений завершён (найдено: {len(live_hits)})",
-            4000,
-            icon_name="status_ok.svg",
-            color_hex=current_theme().success,
-        )
+        if hasattr(target_vp, "doc_state"):
+            target_vp.doc_state.collision_cache_sig = None if has_errors else result.scene_sig
+            target_vp.doc_state.collision_cache_hits = None if has_errors else live_hits
+        else:
+            self._collision_cache_sig = None if has_errors else result.scene_sig
+            self._collision_cache_hits = None if has_errors else live_hits
+        if target_vp is self.workspace.current_viewport():
+            self._apply_collision_results(target_vp, all_panels, live_hits)
+            self._show_status(
+                f"Анализ пересечений завершён (найдено: {len(live_hits)})",
+                4000,
+                icon_name="status_ok.svg",
+                color_hex=current_theme().success,
+            )
 
     def undo_action(self):
         vp = self.workspace.current_viewport()

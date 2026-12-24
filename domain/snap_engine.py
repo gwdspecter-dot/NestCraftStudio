@@ -26,7 +26,7 @@ from models.guide import WorkPlane
 
 DEFAULT_SNAP_RADIUS_PX: float = 14.0
 HYSTERESIS_CURSOR_MOVE_PX: float = 2.0
-HYSTERESIS_BONUS: float = 15.0
+HYSTERESIS_BONUS: float = 5.0
 COPLANAR_TOL_MM: float = 1.0
 
 # 12 рёбер параллелепипеда в порядке ``Panel.world_corners()`` / ``BoundingFrame.corners()``
@@ -429,7 +429,7 @@ class SnapEngine:
             if d_px > radius:
                 continue
             hyst = HYSTERESIS_BONUS if (hysteresis_active and tid == self.last_snap_id) else 0.0
-            score = float(int(stype)) + hyst - 10.0 * (d_px / radius)
+            score = float(int(stype)) + hyst - 10.0 * (d_px / radius) - 1e-3 * wz
             if score > best_score:
                 best_score = score
                 best_result = SnapResult(
@@ -443,8 +443,9 @@ class SnapEngine:
                 )
 
         if best_result is not None:
-            self.last_snap_id = best_result.target_id
-            self.last_cursor_pos = (cx, cy)
+            if best_result.target_id != self.last_snap_id:
+                self.last_snap_id = best_result.target_id
+                self.last_cursor_pos = (cx, cy)
             return best_result
 
         self.last_snap_id = None

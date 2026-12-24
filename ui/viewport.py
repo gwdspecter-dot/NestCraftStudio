@@ -595,6 +595,8 @@ class CentralWorkspace(QTabWidget):
         self.removeTab(index)
         if isinstance(w, Viewport3D) and self.after_close_tab is not None:
             self.after_close_tab(w)
+        if w is not None:
+            w.deleteLater()
         if self.count() == 0:
             self.last_tab_closed.emit()
         return True

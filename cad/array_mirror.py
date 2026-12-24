@@ -228,6 +228,8 @@ def _mirror_panel_modifiers(
         m = mod.clone(new_uid=True) if isinstance(mod, PanelModifier) else PanelModifier.from_dict(mod)
         if m.kind in ("corner_fillet", "corner_chamfer", "corner_notch"):
             m.corner = _mirror_corner_key(m.corner, ax_idx == pu_ax, ax_idx == pv_ax)
+            if m.kind == "corner_notch" and ax_idx == pt_ax and m.face_side in ("+", "-"):
+                m.face_side = "-" if m.face_side == "+" else "+"
             out.append(m)
             continue
 
@@ -240,15 +242,20 @@ def _mirror_panel_modifiers(
         flip_n = ax_idx == n_ax
         if flip_n:
             m.face = _mirror_face_key(old_face, ax)
-            if m.face_side in ("pos", "neg"):
-                m.face_side = "neg" if m.face_side == "pos" else "pos"
+            if m.face_side in ("+", "-"):
+                m.face_side = "-" if m.face_side == "+" else "+"
 
         if m.kind == "groove":
             if m.mode == "edge":
+                flipped_side = False
                 if flip_u and m.edge_side in ("u0", "u1"):
                     m.edge_side = "u1" if m.edge_side == "u0" else "u0"
+                    flipped_side = True
                 elif flip_v and m.edge_side in ("v0", "v1"):
                     m.edge_side = "v1" if m.edge_side == "v0" else "v0"
+                    flipped_side = True
+                if flipped_side and m.align in ("left", "right"):
+                    m.align = "right" if m.align == "left" else "left"
                 if (flip_u and m.edge_side in ("v0", "v1")) or (flip_v and m.edge_side in ("u0", "u1")):
                     s_off = float(m.params.get("start_offset_mm", 0.0))
                     e_off = float(m.params.get("end_offset_mm", 0.0))

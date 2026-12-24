@@ -446,10 +446,12 @@ class ParametricCabinet(Block):
         panel._block = self
 
         # Ручные отверстия всегда ремапим под новые габариты (ревизия 4 §1.1).
-        # Отверстия стыков сбрасываем — apply_joints(self) в конце rebuild() построит заново.
-        if getattr(self, "joints", None):
+        # Отверстия стыков и ассоциаций сбрасываем — в конце rebuild() перестроим их заново.
+        if getattr(self, "joints", None) or getattr(self, "assoc_refs", None):
             manual = panel.get_manual_holes()
             panel.joint_hole_map = {}
+            if hasattr(panel, "assoc_hole_map"):
+                panel.assoc_hole_map = {}
             panel.holes = self._remap_holes(
                 manual,
                 old_w, old_h, old_d,
@@ -542,6 +544,8 @@ class ParametricCabinet(Block):
             p._block = self
         if getattr(self, "joints", None):
             _hooks.apply_block_joints(self)
+        elif getattr(self, "assoc_refs", None):
+            _hooks.apply_block_assoc_refs(self)
 
 
 def bind_scene_blocks(blocks: list[Block] | None) -> None:

@@ -102,7 +102,10 @@ class ViewportKeyboardEventsMixin:
         painter.end()
 
     def closeEvent(self, event):
-        """Вкладка/виджет закрывается — отключить сервис и освободить GPU."""
+        """Вкладка/виджет закрывается — остановить таймеры, отключить сервис и освободить GPU."""
+        anim_timer = getattr(self, "_view_anim_timer", None)
+        if anim_timer is not None and anim_timer.isActive():
+            anim_timer.stop()
         try:
             ctx = getattr(self, "app_context", None)
             svc = ctx.geometry if ctx is not None else GeometryService.instance()
@@ -118,6 +121,8 @@ class ViewportKeyboardEventsMixin:
                 event.accept()
 
     def delete_selected(self) -> bool:
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
 
         cmd = DeleteItemsCommand(self.blocks, "Удаление выделенного")
         if not cmd.capture():
@@ -243,26 +248,27 @@ class ViewportKeyboardEventsMixin:
                 self.fastener_message.emit(msg)
                 self.update()
                 return
-        if event.key() == Qt.Key.Key_M:
-            self.toggle_measure_mode()
-            return
-        if event.key() == Qt.Key.Key_I and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            self.toggle_ghost_others_mode()
-            return
-        if event.key() == Qt.Key.Key_S and (event.modifiers() & Qt.KeyboardModifier.AltModifier):
-            self.toggle_section_mode()
-            return
-        if event.key() == Qt.Key.Key_C and (event.modifiers() & Qt.KeyboardModifier.AltModifier):
-            self.toggle_live_collision_mode()
-            return
-        if event.key() == Qt.Key.Key_F and not (
-            event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
-        ):
-            self.fit_view(animate=True)
-            return
-        if event.key() == Qt.Key.Key_G:
-            self.start_drag_mode()
-            return
+        if not getattr(self, "_shortcuts_managed_by_window", False):
+            if event.key() == Qt.Key.Key_M:
+                self.toggle_measure_mode()
+                return
+            if event.key() == Qt.Key.Key_I and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+                self.toggle_ghost_others_mode()
+                return
+            if event.key() == Qt.Key.Key_S and (event.modifiers() & Qt.KeyboardModifier.AltModifier):
+                self.toggle_section_mode()
+                return
+            if event.key() == Qt.Key.Key_C and (event.modifiers() & Qt.KeyboardModifier.AltModifier):
+                self.toggle_live_collision_mode()
+                return
+            if event.key() == Qt.Key.Key_F and not (
+                event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            ):
+                self.fit_view(animate=True)
+                return
+            if event.key() == Qt.Key.Key_G:
+                self.start_drag_mode()
+                return
         # Grab: фиксация оси X / Y / Z, Shift — снять
         if self.drag_mode and self.drag_stage == 2:
             if event.key() == Qt.Key.Key_X:
@@ -324,27 +330,28 @@ class ViewportKeyboardEventsMixin:
                 )
                 self.update()
                 return
-        # Ctrl+C / Ctrl+V — копирование с точкой привязки
-        mods = event.modifiers()
-        if mods & Qt.KeyboardModifier.ControlModifier:
-            if event.key() == Qt.Key.Key_C:
-                self.copy_selection()
-                return
-            if event.key() == Qt.Key.Key_V:
-                self.begin_paste_mode()
-                return
-
-        if event.key() == Qt.Key.Key_Delete:
-            has_selected_items = bool(self.get_selected_panels()) or any(
-                getattr(b, "selected", False) for b in self.blocks
-            )
-            if not has_selected_items and self._active_hole_owner is not None:
-                owner_blk, owner_kind, owner_uid = self._active_hole_owner
-                if owner_kind == "joint" and owner_blk is not None and owner_uid:
-                    self.joint_delete_requested.emit(owner_blk, str(owner_uid))
+        # Ctrl+C / Ctrl+V и Delete — только в автономном вьюпорте (в MainWindow управляются через QAction)
+        if not getattr(self, "_shortcuts_managed_by_window", False):
+            mods = event.modifiers()
+            if mods & Qt.KeyboardModifier.ControlModifier:
+                if event.key() == Qt.Key.Key_C:
+                    self.copy_selection()
                     return
-            self.delete_selected()
-            return
+                if event.key() == Qt.Key.Key_V:
+                    self.begin_paste_mode()
+                    return
+
+            if event.key() == Qt.Key.Key_Delete:
+                has_selected_items = bool(self.get_selected_panels()) or any(
+                    getattr(b, "selected", False) for b in self.blocks
+                )
+                if not has_selected_items and self._active_hole_owner is not None:
+                    owner_blk, owner_kind, owner_uid = self._active_hole_owner
+                    if owner_kind == "joint" and owner_blk is not None and owner_uid:
+                        self.joint_delete_requested.emit(owner_blk, str(owner_uid))
+                        return
+                self.delete_selected()
+                return
 
         sel = self.get_selected_panel()
         if sel:
@@ -420,6 +427,8 @@ class ViewportKeyboardEventsMixin:
         super().keyReleaseEvent(event)
 
     def undo(self) -> str | None:
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         desc = self.undo_stack.undo()
         if desc is not None:
             self.scene_structure_changed.emit()
@@ -427,6 +436,8 @@ class ViewportKeyboardEventsMixin:
         return desc
 
     def redo(self) -> str | None:
+        if getattr(self, "auto_fastener_mode", False) and hasattr(self, "cancel_auto_fastener_mode"):
+            self.cancel_auto_fastener_mode(quiet=True)
         desc = self.undo_stack.redo()
         if desc is not None:
             self.scene_structure_changed.emit()

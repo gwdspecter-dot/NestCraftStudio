@@ -303,6 +303,18 @@ def switch_workspace_dir(
             changed=False,
         )
 
+    if mode == "move":
+        try:
+            old_resolved = old_root.resolve()
+            target_resolved = target_root.resolve()
+            if target_resolved.is_relative_to(old_resolved):
+                raise ValueError(
+                    "Нельзя перенести рабочую папку внутрь её собственной подпапки "
+                    f"({target_resolved}). Выберите отдельную папку."
+                )
+        except OSError as exc:
+            _log.debug("Не удалось разрешить пути при проверке вложенности рабочей папки: %s", exc)
+
     if before_switch is not None:
         before_switch()
 

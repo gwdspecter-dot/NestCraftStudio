@@ -97,6 +97,14 @@ class CatalogService:
         if self._conn:
             self._conn.commit()
 
+    def rollback(self) -> None:
+        """Откатывает незафиксированную транзакцию SQLite и сбрасывает in-memory кэши."""
+        if self._conn:
+            self._conn.rollback()
+        self._mat_cache.clear()
+        self._edge_cache.clear()
+        self._fst_cache.clear()
+
     @property
     def db_path(self) -> Path:
         return self._db_path
@@ -317,6 +325,8 @@ class CatalogService:
         if ok:
             self.commit()
             self._mat_cache.clear()
+            self._edge_cache.clear()
+            self._fst_cache.clear()
         return ok
 
     def descendant_group_ids(self, group_id: str) -> list:
@@ -366,7 +376,22 @@ class CatalogService:
         id_set = set(target_ids)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         moved_items = 0
+        try:
+            moved_items = self._convert_group_scope_tx(scope_norm, target_ids, id_set, now)
+            self.commit()
+        except Exception:
+            self.rollback()
+            raise
+        return moved_items
 
+    def _convert_group_scope_tx(
+        self,
+        scope_norm: str,
+        target_ids: list[str],
+        id_set: set[str],
+        now: str,
+    ) -> int:
+        moved_items = 0
         if scope_norm == "material":
             for e in self.list_edges(group_ids=target_ids, active_only=False):
                 mat = Material(
@@ -429,7 +454,6 @@ class CatalogService:
                 g.scope = scope_norm
                 self._mat_repo().update_group(g)
 
-        self.commit()
         return moved_items
 
     def ensure_default_groups(self) -> None:

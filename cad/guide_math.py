@@ -274,6 +274,8 @@ def intersect_ray_workplane(
     dy = plane.origin[1] - float(ray_origin[1])
     dz = plane.origin[2] - float(ray_origin[2])
     t = (dx * nx + dy * ny + dz * nz) / denom
+    if t < 0.0 or not math.isfinite(t):
+        return None
     return (
         float(ray_origin[0]) + t * float(ray_dir[0]),
         float(ray_origin[1]) + t * float(ray_dir[1]),

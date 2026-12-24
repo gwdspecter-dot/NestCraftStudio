@@ -78,6 +78,7 @@ class ViewportMousePressMoveMixin:
                 and not self.panel_place_mode
                 and not self.machining_mode
                 and not getattr(self, "guide_mode", False)
+                and not getattr(self, "auto_fastener_mode", False)
             ):
                 picked = self._pick_closest_resize_or_face_handle(event.pos().x(), event.pos().y())
                 if picked is not None:
@@ -223,6 +224,7 @@ class ViewportMousePressMoveMixin:
                 and not self.drag_mode
                 and not self.panel_place_mode
                 and not self.machining_mode
+                and not getattr(self, "auto_fastener_mode", False)
                 and self.fastener_pick_stage == 0
             ):
                 self.selecting_rect = QRect(event.pos(), event.pos())

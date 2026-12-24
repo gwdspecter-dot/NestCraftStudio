@@ -81,6 +81,7 @@ from models.room_frame import RoomWorkspace
 
 _log = get_logger("project_io")
 _AUTOSAVE_GLOBS: tuple[str, ...] = ("autosave_recovery*.ncs", "autosave_recovery*.b3d")
+_SELF_PROCESS_START: float = time.time()
 
 __all__ = [
     "DEFAULT_PROJECT_NAME", "FILE_FILTER", "FORMAT_VERSION", "LEGACY_PROJECT_EXTENSIONS",
@@ -100,7 +101,7 @@ __all__ = [
     "autosave_file_path", "build_recent_file_entries", "clear_autosave",
     "clear_recent_files", "collect_missing_edges", "collect_missing_materials",
     "create_autosave_snapshot", "extract_autosave_pid", "extract_autosave_process_start",
-    "extract_loaded_newer_version", "find_recoverable_autosave", "has_autosave",
+    "extract_loaded_newer_version", "find_all_recoverable_autosaves", "find_recoverable_autosave", "has_autosave",
     "is_pid_running", "is_same_process",
     "is_supported_project_path", "load_autosave", "load_project", "load_recent_files",
     "materialize_project_snapshot", "migrate_project_dict", "process_start_time",
@@ -176,10 +177,6 @@ def process_start_time(pid: int) -> float | None:
         return None
     if pid <= 0:
         return None
-    if pid == os.getpid():
-        # приближение: время старта интерпретатора недоступно портативно —
-        # для своего PID мета при записи всё равно берётся в момент create_autosave
-        return None
 
     if sys.platform == "win32":
         import ctypes
@@ -225,6 +222,8 @@ def process_start_time(pid: int) -> float | None:
         except (OSError, ValueError, IndexError):
             _log.debug("Не удалось прочитать время старта процесса %s из /proc", pid, exc_info=True)
             return None
+    if pid == os.getpid():
+        return _SELF_PROCESS_START
     return None
 
 
@@ -398,8 +397,8 @@ def create_autosave_snapshot(
     )
     start = process_start_time(actual_pid)
     if start is None:
-        # свой процесс: фиксируем момент снимка как якорь (для чужого PID сверим через OS)
-        start = time.time()
+        # fallback для ОС без API времени старта процесса: фиксированный якорь старта модуля
+        start = _SELF_PROCESS_START
     data["autosave_meta"] = {
         "original_path": os.path.abspath(str(original_path)) if original_path else "",
         "project_name": str(project_name or DEFAULT_PROJECT_NAME),
@@ -496,13 +495,13 @@ def _inspect_autosave_candidate(
         return None
 
 
-def find_recoverable_autosave(
+def find_all_recoverable_autosaves(
     *,
     autosave_path: str | Path | None = None,
     base_dir: str | Path | None = None,
     current_pid: int | None = None,
-) -> Path | None:
-    """Находит самый свежий файл автосохранения для восстановления, игнорируя файлы живых параллельных процессов."""
+) -> list[Path]:
+    """Возвращает все валидные файлы автосохранения для восстановления (от самых свежих к старым)."""
     if autosave_path is not None:
         target = Path(autosave_path)
         raw = _inspect_autosave_candidate(
@@ -510,21 +509,37 @@ def find_recoverable_autosave(
             current_pid=current_pid,
             check_foreign_pid=(current_pid is not None),
         )
-        return target if raw is not None else None
+        return [target] if raw is not None else []
 
     root = Path(base_dir) if base_dir is not None else (user_data_dir() / "autosave")
     if not root.is_dir():
-        return None
+        return []
 
     candidates = sorted(
         _iter_autosave_candidates(root),
         key=lambda p: p.stat().st_mtime if p.exists() else 0.0,
         reverse=True,
     )
-    for cand in candidates:
-        if _inspect_autosave_candidate(cand, current_pid=current_pid, check_foreign_pid=True) is not None:
-            return cand
-    return None
+    return [
+        cand
+        for cand in candidates
+        if _inspect_autosave_candidate(cand, current_pid=current_pid, check_foreign_pid=True) is not None
+    ]
+
+
+def find_recoverable_autosave(
+    *,
+    autosave_path: str | Path | None = None,
+    base_dir: str | Path | None = None,
+    current_pid: int | None = None,
+) -> Path | None:
+    """Находит самый свежий файл автосохранения для восстановления, игнорируя файлы живых параллельных процессов."""
+    found = find_all_recoverable_autosaves(
+        autosave_path=autosave_path,
+        base_dir=base_dir,
+        current_pid=current_pid,
+    )
+    return found[0] if found else None
 
 
 def has_autosave(
@@ -588,14 +603,15 @@ def clear_autosave(
 
     cur_pid = int(pid) if pid is not None else os.getpid()
     root = Path(base_dir) if base_dir is not None else (user_data_dir() / "autosave")
-    safe_tab = _sanitize_tab_id(tab_id)
-    if safe_tab:
-        tab_target = autosave_file_path(base_dir, pid=cur_pid, tab_id=safe_tab)
-        try:
-            if tab_target.exists():
-                tab_target.unlink()
-        except OSError:
-            _log.exception("Failed to remove tab autosave file %s", tab_target)
+    if tab_id is not None:
+        safe_tab = _sanitize_tab_id(tab_id)
+        if safe_tab:
+            tab_target = autosave_file_path(base_dir, pid=cur_pid, tab_id=safe_tab)
+            try:
+                if tab_target.exists():
+                    tab_target.unlink()
+            except OSError:
+                _log.exception("Failed to remove tab autosave file %s", tab_target)
         return
 
     own_targets = [

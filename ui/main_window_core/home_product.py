@@ -310,10 +310,44 @@ class MainWindowHomeProductMixin:
         remove_recent_file(path)
         self._rebuild_recent_files_menu()
 
-    def _bind_viewport_signals(self, vp):
-        """Подключает сигналы текущего 3D-вьюпорта (безопасно при смене вкладок)."""
+    def _disconnect_viewport_signals(self, vp) -> None:
+        """Отключает слоты MainWindow от неактивного 3D-вьюпорта."""
         if vp is None:
             return
+        for sig_name, slot in (
+            ("panel_clicked", self._on_viewport_clicked),
+            ("coordinates_changed", self._update_coord_boxes),
+            ("fastener_message", self._on_fastener_message),
+            ("scene_structure_changed", self._refresh_structure),
+            ("measurement_updated", self._on_measurement_updated),
+            ("hole_navigated", self._on_hole_navigated),
+            ("hole_edit_requested", self._on_hole_edit_requested),
+            ("joint_delete_requested", self._on_joint_deleted),
+            ("room_object_selected", self._on_room_object_selected_from_vp),
+            ("room_product_edit_requested", self._enter_room_product_edit),
+            ("panel_placement_committed", self._on_panel_placement_committed),
+            ("panel_placement_state_changed", self._on_panel_placement_state_changed),
+            ("auto_fastener_state_changed", self._on_auto_fastener_state_changed),
+            ("guide_mode_changed", self._on_guide_mode_changed),
+            ("panel_texture_direction_requested", self._on_panel_texture_direction_requested),
+        ):
+            sig = getattr(vp, sig_name, None)
+            if sig is None:
+                continue
+            try:
+                sig.disconnect(slot)
+            except (TypeError, RuntimeError, AttributeError) as exc:
+                _log.debug("Отключение %s у предыдущего вьюпорта пропущено: %s", sig_name, exc)
+
+    def _bind_viewport_signals(self, vp):
+        """Подключает сигналы текущего 3D-вьюпорта (безопасно при смене вкладок)."""
+        prev_vp = getattr(self, "_bound_viewport", None)
+        if prev_vp is not None and prev_vp is not vp:
+            self._disconnect_viewport_signals(prev_vp)
+        self._bound_viewport = vp
+        if vp is None:
+            return
+        vp._shortcuts_managed_by_window = True
         for sig, slot in (
             (vp.panel_clicked, self._on_viewport_clicked),
             (vp.coordinates_changed, self._update_coord_boxes),
@@ -384,6 +418,49 @@ class MainWindowHomeProductMixin:
             self.act_face_snap.blockSignals(True)
             self.act_face_snap.setChecked(bool(getattr(vp, "face_snap_enabled", True)))
             self.act_face_snap.blockSignals(False)
+        render_mode = str(getattr(vp, "render_mode", "solid") or "solid")
+        if hasattr(self, "act_wireframe"):
+            self.act_wireframe.blockSignals(True)
+            self.act_wireframe.setChecked(render_mode == "wireframe")
+            self.act_wireframe.blockSignals(False)
+        if hasattr(self, "act_xray"):
+            self.act_xray.blockSignals(True)
+            self.act_xray.setChecked(render_mode == "xray")
+            self.act_xray.blockSignals(False)
+        if hasattr(self, "act_ghost_others"):
+            self.act_ghost_others.blockSignals(True)
+            self.act_ghost_others.setChecked(bool(getattr(vp, "ghost_others_mode", False)))
+            self.act_ghost_others.blockSignals(False)
+        if hasattr(self, "act_section"):
+            self.act_section.blockSignals(True)
+            self.act_section.setChecked(bool(getattr(vp, "section_enabled", False)))
+            self.act_section.blockSignals(False)
+        if hasattr(self, "section_axis_combo"):
+            sec_axis = str(getattr(vp, "section_axis", "Z") or "Z")
+            s_idx = self.section_axis_combo.findData(sec_axis)
+            if s_idx >= 0:
+                self.section_axis_combo.blockSignals(True)
+                self.section_axis_combo.setCurrentIndex(s_idx)
+                self.section_axis_combo.blockSignals(False)
+        if hasattr(self, "section_flip_btn"):
+            self.section_flip_btn.blockSignals(True)
+            self.section_flip_btn.setChecked(bool(getattr(vp, "section_flip", False)))
+            self.section_flip_btn.blockSignals(False)
+        if hasattr(self, "section_cap_btn"):
+            self.section_cap_btn.blockSignals(True)
+            self.section_cap_btn.setChecked(bool(getattr(vp, "section_cap_enabled", True)))
+            self.section_cap_btn.blockSignals(False)
+        if hasattr(self, "section_slider"):
+            self.section_slider.blockSignals(True)
+            self.section_slider.setValue(int(round(float(getattr(vp, "section_ratio", 0.5)) * 100.0)))
+            self.section_slider.blockSignals(False)
+        if hasattr(self, "step_combo"):
+            move_step = float(getattr(vp, "move_step", 10.0))
+            st_idx = self.step_combo.findText(f"{move_step:g} мм")
+            if st_idx >= 0:
+                self.step_combo.blockSignals(True)
+                self.step_combo.setCurrentIndex(st_idx)
+                self.step_combo.blockSignals(False)
         if hasattr(self, "_sync_panel_placement_actions"):
             p_active = bool(getattr(vp, "panel_place_mode", False))
             p_cfg = getattr(vp, "panel_place_config", None)
@@ -404,7 +481,11 @@ class MainWindowHomeProductMixin:
         self._refresh_history_dock()
         if vp:
             sel = vp.get_selected_panel()
-            if getattr(vp, "panel_place_mode", False) and getattr(vp, "panel_place_config", None) is not None:
+            if getattr(vp, "auto_fastener_mode", False) and getattr(vp, "auto_fastener_session", None) is not None:
+                if hasattr(self.properties_dock, "show_auto_fastener"):
+                    self.properties_dock.show_auto_fastener(vp.auto_fastener_session)
+                self._update_coord_boxes(0.0, 0.0, 0.0)
+            elif getattr(vp, "panel_place_mode", False) and getattr(vp, "panel_place_config", None) is not None:
                 self.properties_dock.show_panel_placement(vp.panel_place_config, reload_materials=True)
                 self._update_coord_boxes(0.0, 0.0, 0.0)
             elif (

@@ -143,6 +143,7 @@ class AutoJointCandidate:
     joint: Joint
     uid: str = field(default_factory=lambda: uuid4().hex[:10])
     enabled: bool = True
+    compatible: bool = True
     installed: bool = False
     installed_scheme_name: str = ""
     placements: list[SchemeFastenerPlacement] = field(default_factory=list)
@@ -287,7 +288,7 @@ class AutoFastenerSession:
         scheme: JointScheme | None = None,
     ) -> None:
         self.selected_panels: list[Any] = list(selected_panels or [])
-        self.blocks: list[Any] = list(blocks or [])
+        self.blocks: list[Any] = blocks if isinstance(blocks, list) else list(blocks or [])
         base_scheme = scheme.clone() if scheme is not None else default_auto_fastener_scheme()
         self.base_scheme: JointScheme | None = base_scheme
         self.edge_offset_mm: float = float(base_scheme.edge_offset_mm) if base_scheme is not None else 50.0
@@ -343,23 +344,29 @@ class AutoFastenerSession:
             new_j = _find_joint_for_scheme(cand.panel_a, cand.panel_b, self.base_scheme, all_panels)
             if new_j is not None:
                 cand.joint = new_j
+                cand.panel_a = new_j.panel_a
+                cand.panel_b = new_j.panel_b
+                cand.compatible = True
+            else:
+                cand.compatible = False
+                cand.placements = []
 
     def recompute_previews(self) -> None:
         eff = self.effective_scheme()
         for cand in self.candidates:
-            if cand.installed or eff is None:
+            if cand.installed or not cand.compatible or eff is None:
                 cand.placements = []
                 continue
             cand.placements = evaluate_scheme_fasteners(cand.joint, eff)
 
     def pending_candidates(self) -> list[AutoJointCandidate]:
-        return [c for c in self.candidates if not c.installed]
+        return [c for c in self.candidates if not c.installed and c.compatible]
 
     def active_candidates(self) -> list[AutoJointCandidate]:
-        return [c for c in self.candidates if not c.installed and c.enabled]
+        return [c for c in self.candidates if not c.installed and c.compatible and c.enabled]
 
     def disabled_candidates(self) -> list[AutoJointCandidate]:
-        return [c for c in self.candidates if not c.installed and not c.enabled]
+        return [c for c in self.candidates if not c.installed and c.compatible and not c.enabled]
 
     def installed_candidates(self) -> list[AutoJointCandidate]:
         return [c for c in self.candidates if c.installed]
@@ -374,7 +381,7 @@ class AutoFastenerSession:
     def toggle_candidate(self, uid: str) -> AutoJointCandidate | None:
         """Переключает активность неустановленного стыка (отключить ↔ включить)."""
         cand = self.get_candidate(uid)
-        if cand is None or cand.installed:
+        if cand is None or cand.installed or not cand.compatible:
             return None
         cand.enabled = not cand.enabled
         return cand
