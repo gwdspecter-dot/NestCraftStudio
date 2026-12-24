@@ -35,6 +35,19 @@ TASK_PROJECT_LOAD = "project_load"
 TASK_COLLISION = "collision"
 
 
+def _qt_obj_alive(obj: Any) -> bool:
+    """True, если обёртка PyQt6 всё ещё связана с живым C++-объектом."""
+    if obj is None:
+        return False
+    try:
+        from PyQt6 import sip
+
+        return not sip.isdeleted(obj)
+    except Exception as exc:
+        _log.debug("sip.isdeleted unavailable: %s", exc)
+    return True
+
+
 @dataclass(frozen=True)
 class CollisionPanelSnapshot:
     """Неизменяемый снимок геометрии панели для фонового анализа коллизий (п. 1.11 и 2.4).
@@ -173,18 +186,27 @@ class BackgroundTaskRunnable(QRunnable):
         self._manager = manager
         self.setAutoDelete(True)
 
+    def _safe_emit(self, signal, *args: Any) -> None:
+        if not _qt_obj_alive(self._manager):
+            return
+        try:
+            signal.emit(*args)
+        except RuntimeError as exc:
+            _log.debug("BackgroundTaskManager удалён до emit(%s): %s", self.kind, exc)
+
     def _report_progress(self, current: int, total: int, message: str = "") -> None:
-        self._manager.task_progress.emit(
-            self.task_id, self.kind, int(current), int(total), str(message or "")
+        self._safe_emit(
+            self._manager.task_progress,
+            self.task_id, self.kind, int(current), int(total), str(message or ""),
         )
 
     def run(self) -> None:
         try:
             result = self._work_fn(self.snapshot, self._report_progress)
-            self._manager.task_finished.emit(self.task_id, self.kind, result)
+            self._safe_emit(self._manager.task_finished, self.task_id, self.kind, result)
         except Exception as exc:
             _log.exception("Background task failed id=%s kind=%s", self.task_id, self.kind)
-            self._manager.task_failed.emit(self.task_id, self.kind, str(exc))
+            self._safe_emit(self._manager.task_failed, self.task_id, self.kind, str(exc))
 
 
 class BackgroundTaskManager(QObject):
@@ -213,6 +235,8 @@ class BackgroundTaskManager(QObject):
 
     @classmethod
     def instance(cls) -> "BackgroundTaskManager":
+        if cls._instance is not None and not _qt_obj_alive(cls._instance):
+            cls._instance = None
         if cls._instance is None:
             cls._instance = BackgroundTaskManager()
         return cls._instance

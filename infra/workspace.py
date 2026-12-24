@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -113,6 +114,19 @@ def save_app_settings(
 ) -> Path:
     """Атомарно сохраняет словарь настроек в `settings.json`."""
     sf = settings_file_path(profile_dir)
+    if sf.is_file():
+        try:
+            parsed = json.loads(sf.read_text(encoding="utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("settings.json root is not a JSON object")
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            _log.warning("Повреждённый %s сохраняется в резервную копию перед перезаписью: %s", sf, exc)
+            try:
+                ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                backup_path = sf.with_name(f"{sf.name}.corrupt.{ts}.bak")
+                shutil.copy2(sf, backup_path)
+            except OSError as copy_exc:
+                _log.debug("Не удалось сохранить резервную копию повреждённого %s: %s", sf, copy_exc)
     payload = dict(settings)
     payload.setdefault("version", SETTINGS_VERSION)
     text = json.dumps(payload, ensure_ascii=False, indent=2)

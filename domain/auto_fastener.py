@@ -292,6 +292,7 @@ class AutoFastenerSession:
         base_scheme = scheme.clone() if scheme is not None else default_auto_fastener_scheme()
         self.base_scheme: JointScheme | None = base_scheme
         self.edge_offset_mm: float = float(base_scheme.edge_offset_mm) if base_scheme is not None else 50.0
+        self._edge_offset_overridden: bool = False
         self.step_multiple_mm: float = float(base_scheme.step_multiple_mm) if base_scheme is not None else 0.0
         self.candidates: list[AutoJointCandidate] = find_auto_joint_candidates(
             self.selected_panels,
@@ -306,7 +307,7 @@ class AutoFastenerSession:
             return None
         return build_effective_scheme(
             self.base_scheme,
-            edge_offset_mm=self.edge_offset_mm,
+            edge_offset_mm=self.edge_offset_mm if self._edge_offset_overridden else None,
             step_multiple_mm=self.step_multiple_mm,
         )
 
@@ -319,6 +320,7 @@ class AutoFastenerSession:
         self.base_scheme = scheme.clone() if scheme is not None else None
         if sync_params_from_scheme and self.base_scheme is not None:
             self.edge_offset_mm = float(self.base_scheme.edge_offset_mm)
+            self._edge_offset_overridden = False
             self.step_multiple_mm = float(self.base_scheme.step_multiple_mm)
         self._refresh_pending_joints_for_scheme()
         self.recompute_previews()
@@ -331,6 +333,7 @@ class AutoFastenerSession:
     ) -> None:
         if edge_offset_mm is not None:
             self.edge_offset_mm = max(0.0, float(edge_offset_mm))
+            self._edge_offset_overridden = True
         if step_multiple_mm is not None:
             self.step_multiple_mm = max(0.0, float(step_multiple_mm))
         self.recompute_previews()

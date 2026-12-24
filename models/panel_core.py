@@ -379,6 +379,7 @@ class Panel:
         pos_num: str | None = None,
         role: str = "",
         keep_relation_tags: bool = True,
+        rebuild: bool = True,
     ) -> "Panel":
         """Полная копия панели: геометрия, поворот, кромка, пазы, присадка, материал.
 
@@ -416,6 +417,10 @@ class Panel:
         p.material_thickness = float(getattr(self, "material_thickness", 0.0) or 0.0)
         p.edge_thicknesses = dict(getattr(self, "edge_thicknesses", {}) or {})
         p.missing_material_id = str(getattr(self, "missing_material_id", "") or "")
+        if p.missing_material_id:
+            # Не подменяем отсутствующий материал каталога значением по умолчанию (AGENTS.md §4.5)
+            p.material_id = getattr(self, "material_id", p.missing_material_id)
+            p.material = str(getattr(self, "material", "") or p.material)
         p.missing_edges = dict(getattr(self, "missing_edges", {}) or {})
         p.grooves = [tuple(g) for g in getattr(self, "grooves", [])]
         p.holes = [
@@ -427,7 +432,8 @@ class Panel:
             m.clone(new_uid=True)
             for m in normalize_modifiers_list(getattr(self, "modifiers", []))
         ]
-        p.rebuild_geometry()
+        if rebuild:
+            p.rebuild_geometry()
         return p
 
     # ── Материалы, кромки и геометрия (делегируются в SceneController при наличии) ──

@@ -380,7 +380,12 @@ class BatchPlaceJointsCommand(Command):
         super().__init__(description)
         self.blocks = blocks
         self.records: list[tuple[Any, JointRecord]] = [
-            (blk, JointRecord.from_dict(rec.to_dict()) if isinstance(rec, JointRecord) else JointRecord.from_dict(rec))
+            (
+                blk,
+                JointRecord.from_dict(copy.deepcopy(rec.to_dict()))
+                if isinstance(rec, JointRecord)
+                else JointRecord.from_dict(copy.deepcopy(rec)),
+            )
             for blk, rec in (records or [])
             if blk is not None and rec is not None
         ]
@@ -390,7 +395,7 @@ class BatchPlaceJointsCommand(Command):
             if not hasattr(blk, "joints") or blk.joints is None:
                 blk.joints = []
             rec_uid = str(getattr(rec, "uid", ""))
-            rec_copy = JointRecord.from_dict(rec.to_dict())
+            rec_copy = JointRecord.from_dict(copy.deepcopy(rec.to_dict()))
             for idx, existing in enumerate(blk.joints):
                 if str(getattr(existing, "uid", "")) == rec_uid:
                     blk.joints[idx] = rec_copy

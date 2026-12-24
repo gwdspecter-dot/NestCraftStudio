@@ -331,6 +331,9 @@ class ViewportGuideToolMixin:
             self.guide_cursor_world = hit_world
             u, v = wp.world_to_local(hit_world[0], hit_world[1], hit_world[2])
             self.guide_cursor_uv = (snap_round(u), snap_round(v))
+        else:
+            self.guide_cursor_world = None
+            self.guide_cursor_uv = None
 
         if self.guide_state == "IDLE":
             cam = (self._mvp, self._vp_size, float(self.devicePixelRatioF()))

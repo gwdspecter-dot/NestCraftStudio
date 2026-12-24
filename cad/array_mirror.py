@@ -342,6 +342,7 @@ def build_mirror_panel(
         z=round(z, 4),
         pos_num=final_pos,
         role="",
+        rebuild=False,
     )
     # Отвязываем от чужих параметрических стыков
     clone.joint_hole_map = {}
@@ -478,6 +479,7 @@ def build_linear_array_panels(
             z=nz,
             pos_num=pos_str,
             role="",
+            rebuild=False,
         )
         clone.joint_hole_map = {}
         clone.holes = [tuple(h[:6]) for h in (getattr(panel, "holes", []) or []) if h and len(h) >= 6]

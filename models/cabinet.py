@@ -465,8 +465,16 @@ class ParametricCabinet(Block):
                 panel.width, panel.height, panel.depth,
             )
 
-        dims = (panel.width, panel.height, panel.depth)
-        panel.thickness_axis = int(min(range(3), key=lambda i: dims[i]))
+        role_key = str(spec.get("role") or getattr(panel, "role", "") or "")
+        if role_key in ("left", "right"):
+            panel.thickness_axis = 0
+        elif role_key == "facade":
+            panel.thickness_axis = 2
+        elif role_key:
+            panel.thickness_axis = 1
+        else:
+            dims = (panel.width, panel.height, panel.depth)
+            panel.thickness_axis = int(min(range(3), key=lambda i: dims[i]))
 
         panel._gl_arrays = None
         panel.rebuild_geometry()

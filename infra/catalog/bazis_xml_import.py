@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -91,13 +92,14 @@ def _utc_now() -> str:
 
 
 def _parse_float(raw: str | None, default: float = 0.0) -> float:
-    text = str(raw or "").strip().replace(",", ".")
+    text = str(raw or "").strip().replace("\xa0", "").replace(" ", "").replace(",", ".")
     if not text:
         return default
     try:
-        return float(text)
+        val = float(text)
     except ValueError:
         return default
+    return val if math.isfinite(val) else default
 
 
 def _parse_bazis_color(hex_raw: str | None, rgb_raw: str | None) -> Tuple[float, float, float]:
@@ -116,9 +118,12 @@ def _parse_bazis_color(hex_raw: str | None, rgb_raw: str | None) -> Tuple[float,
         parts = [p.strip() for p in rgb_text.split(",")]
         if len(parts) == 3:
             try:
-                vals = [max(0, min(255, int(float(p)))) / 255.0 for p in parts]
+                fvals = [float(p) for p in parts]
+                if not all(math.isfinite(v) for v in fvals):
+                    raise ValueError("Non-finite RGB component")
+                vals = [max(0, min(255, int(v))) / 255.0 for v in fvals]
                 return (vals[0], vals[1], vals[2])
-            except ValueError as exc:
+            except (ValueError, OverflowError) as exc:
                 _log.debug("Некорректный Color_RGB=%r: %s", rgb_raw, exc)
 
     return _DEFAULT_COLOR_RGB
@@ -192,8 +197,16 @@ def parse_bazis_xml_items(xml_path: Path | str) -> list[BazisXmlParsedItem]:
     if not path.is_file():
         raise FileNotFoundError(f"XML-файл не найден: {path}")
 
-    tree = ET.parse(path)
-    root = tree.getroot()
+    raw_bytes = path.read_bytes()
+    head_lower = raw_bytes[:4096].lower()
+    if b"<!doctype" in head_lower or b"<!entity" in head_lower:
+        raise ValueError("XML-файл содержит запрещённые конструкции DTD/ENTITY")
+    try:
+        root = ET.fromstring(raw_bytes)
+    except ET.ParseError:
+        # Экспорт БАЗИСа в windows-1251 без явного encoding в XML-заголовке
+        text = raw_bytes.decode("cp1251")
+        root = ET.fromstring(text)
     nodes = root.findall(".//Material")
     items: list[BazisXmlParsedItem] = []
 

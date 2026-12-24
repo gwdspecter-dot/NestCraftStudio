@@ -116,7 +116,9 @@ class MaterialRepository:
         if category_id:
             clauses.append("category_id = ?")
             params.append(category_id)
-        if group_ids:
+        if group_ids is not None:
+            if not group_ids:
+                return []
             placeholders = ",".join("?" * len(group_ids))
             clauses.append(f"group_id IN ({placeholders})")
             params.extend(group_ids)
@@ -209,7 +211,9 @@ class MaterialRepository:
         params: list = []
         if active_only:
             clauses.append("is_active = 1")
-        if group_ids:
+        if group_ids is not None:
+            if not group_ids:
+                return []
             placeholders = ",".join("?" * len(group_ids))
             clauses.append(f"group_id IN ({placeholders})")
             params.extend(group_ids)

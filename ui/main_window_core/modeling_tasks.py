@@ -713,7 +713,8 @@ class MainWindowModelingTasksMixin:
             self._show_status(text, 4000, icon_name="status_busy.svg")
 
     def _on_bg_task_finished(self, task_id: int, kind: str, result: object) -> None:
-        if not self.bg_tasks.is_latest(task_id, kind):
+        # Загрузки нескольких файлов (пакетный Drag&Drop) применяются все, а не только последняя
+        if kind != TASK_PROJECT_LOAD and not self.bg_tasks.is_latest(task_id, kind):
             return
         if kind == TASK_AUTOSAVE:
             if isinstance(result, Path):
