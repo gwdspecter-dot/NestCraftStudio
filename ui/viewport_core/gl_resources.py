@@ -647,6 +647,12 @@ class ViewportGpuMixin:
         glUniformMatrix4fv(self._uniform_loc(self._prog_solid, "uMVP"), 1, GL_TRUE, self._mvp)
         self._apply_studio_light_uniforms(self._prog_solid)
         self._apply_clip_plane_uniform(self._prog_solid)
+        loc = self._uniform_loc(self._prog_solid, "uFlatShading")
+        if loc >= 0:
+            is_flat = gl_render_params.is_drawing_display_mode(
+                getattr(self, "display_mode", "solid"), wireframe_only=bool(getattr(self, "wireframe_only", False))
+            )
+            glUniform1i(loc, 1 if is_flat else 0)
         self._solid_pass_active = True
 
     def _end_solid_pass(self) -> None:
@@ -671,32 +677,20 @@ class ViewportGpuMixin:
             return
         batched = bool(getattr(self, "_solid_pass_active", False))
         if not batched:
-            glEnable(GL_POLYGON_OFFSET_FILL)
-            glPolygonOffset(1.5, 2.0)
-            glUseProgram(self._prog_solid)
-            glUniformMatrix4fv(self._uniform_loc(self._prog_solid, "uMVP"), 1, GL_TRUE, self._mvp)
-            self._apply_studio_light_uniforms(self._prog_solid)
-            self._apply_clip_plane_uniform(self._prog_solid)
+            self._begin_solid_pass()
         is_colliding = self.live_collision_mode and (p in self._live_colliding_panels)
-        if is_colliding:
-            col = (0.98, 0.42, 0.42) if is_selected else (0.96, 0.54, 0.54)
-        elif is_selected:
-            col = (0.95, 0.72, 0.68)
-        elif is_hovered:
-            col = (0.64, 0.82, 0.98)
-        else:
-            col = tuple(p.color)
-        if getattr(p, "geometry_pending", False):
-            col = (col[0] * 0.85 + 0.12, col[1] * 0.85 + 0.12, col[2] * 0.85 + 0.15)
+        col = gl_render_params.compute_panel_fill_color(
+            tuple(p.color), display_mode=getattr(self, "display_mode", "solid"),
+            wireframe_only=bool(getattr(self, "wireframe_only", False)),
+            is_selected=is_selected, is_hovered=is_hovered, is_colliding=is_colliding,
+            geometry_pending=bool(getattr(p, "geometry_pending", False)),
+        )
         glUniform3f(self._uniform_loc(self._prog_solid, "uColor"), *col)
         aloc = self._uniform_loc(self._prog_solid, "uAlpha")
         if aloc >= 0:
             glUniform1f(aloc, float(alpha))
         tex_bound = self._bind_panel_texture_uniforms(
-            p,
-            is_selected=is_selected,
-            is_hovered=is_hovered,
-            is_colliding=is_colliding,
+            p, is_selected=is_selected, is_hovered=is_hovered, is_colliding=is_colliding
         )
         glBindVertexArray(gpu["vao"])
         glDrawElements(GL_TRIANGLES, gpu["count"], GL_UNSIGNED_INT, None)
@@ -704,8 +698,7 @@ class ViewportGpuMixin:
         if tex_bound:
             glBindTexture(GL_TEXTURE_2D, 0)
         if not batched:
-            glUseProgram(0)
-            glDisable(GL_POLYGON_OFFSET_FILL)
+            self._end_solid_pass()
 
     def _bind_panel_texture_uniforms(
         self,
@@ -721,7 +714,10 @@ class ViewportGpuMixin:
             return False
 
         tex_cache = getattr(self, "_gl_texture_cache", None)
-        if not getattr(self, "textures_enabled", True) or tex_cache is None:
+        is_drawing = gl_render_params.is_drawing_display_mode(
+            getattr(self, "display_mode", "solid"), wireframe_only=bool(getattr(self, "wireframe_only", False))
+        )
+        if is_drawing or not getattr(self, "textures_enabled", True) or tex_cache is None:
             glUniform1i(use_loc, 0)
             return False
 

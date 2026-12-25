@@ -8,6 +8,62 @@ from typing import Any
 from cad.math3d import _norm3
 
 
+def is_drawing_display_mode(
+    display_mode: str,
+    *,
+    wireframe_only: bool = False,
+) -> bool:
+    """True, если активен режим «Чертёж (Ч/Б контур)» (белая матовая заливка + чёрные рёбра)."""
+    return (not bool(wireframe_only)) and str(display_mode or "solid").strip().lower() == "drawing"
+
+
+def compute_panel_fill_color(
+    base_color: tuple[float, float, float],
+    *,
+    display_mode: str = "solid",
+    wireframe_only: bool = False,
+    is_selected: bool = False,
+    is_hovered: bool = False,
+    is_colliding: bool = False,
+    geometry_pending: bool = False,
+) -> tuple[float, float, float]:
+    """Вычисляет RGB-цвет заливки панели с учётом режима отображения и состояния."""
+    if is_drawing_display_mode(display_mode, wireframe_only=wireframe_only):
+        if is_colliding:
+            return (0.99, 0.72, 0.72) if is_selected else (0.99, 0.80, 0.80)
+        if is_selected:
+            return (0.99, 0.88, 0.86)
+        if is_hovered:
+            return (0.86, 0.93, 0.99)
+        return (1.0, 1.0, 1.0)
+
+    if is_colliding:
+        col = (0.98, 0.42, 0.42) if is_selected else (0.96, 0.54, 0.54)
+    elif is_selected:
+        col = (0.95, 0.72, 0.68)
+    elif is_hovered:
+        col = (0.64, 0.82, 0.98)
+    else:
+        col = (float(base_color[0]), float(base_color[1]), float(base_color[2]))
+    if geometry_pending:
+        col = (col[0] * 0.85 + 0.12, col[1] * 0.85 + 0.12, col[2] * 0.85 + 0.15)
+    return col
+
+
+def compute_panel_edge_color(
+    *,
+    display_mode: str = "solid",
+    wireframe_only: bool = False,
+    is_ghost: bool = False,
+) -> tuple[float, float, float]:
+    """Вычисляет базовый цвет рёбер панели для текущего режима отображения."""
+    if is_ghost:
+        return (0.72, 0.75, 0.80)
+    if is_drawing_display_mode(display_mode, wireframe_only=wireframe_only):
+        return (0.05, 0.05, 0.05)
+    return (0.15, 0.15, 0.15)
+
+
 def compute_scene_view_depth_bounds(
     panels: list[Any] | tuple[Any, ...],
     view_matrix: Any,

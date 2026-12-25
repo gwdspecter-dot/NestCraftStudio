@@ -31,6 +31,7 @@ _THEMED_ICON_EXACT = {
     "view_back.svg",
     "view_wireframe.svg",
     "view_xray.svg",
+    "view_drawing.svg",
     "view_isolate.svg",
     "view_section.svg",
     "view_collisions.svg",
@@ -112,6 +113,7 @@ def test_toolbar_monochrome_icons_refresh_with_theme() -> None:
     monochrome_icons = (
         "view_wireframe.svg",
         "view_xray.svg",
+        "view_drawing.svg",
         "view_isolate.svg",
         "view_section.svg",
         "view_collisions.svg",

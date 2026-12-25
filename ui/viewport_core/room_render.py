@@ -35,6 +35,7 @@ from OpenGL.GL import (
     glGetUniformLocation,
     glPolygonOffset,
     glUniform1f,
+    glUniform1i,
     glUniform3f,
     glUniformMatrix4fv,
     glUseProgram,
@@ -172,6 +173,16 @@ class ViewportRoomRenderMixin:
         aloc = glGetUniformLocation(self._prog_solid, "uAlpha")
         if aloc >= 0:
             glUniform1f(aloc, float(alpha))
+        use_tex_loc = glGetUniformLocation(self._prog_solid, "uUseTex")
+        if use_tex_loc >= 0:
+            glUniform1i(use_tex_loc, 0)
+        flat_loc = glGetUniformLocation(self._prog_solid, "uFlatShading")
+        if flat_loc >= 0:
+            is_flat = (
+                str(getattr(self, "display_mode", "solid") or "solid").strip().lower() == "drawing"
+                and not bool(getattr(self, "wireframe_only", False))
+            )
+            glUniform1i(flat_loc, 1 if is_flat else 0)
         glDrawElements(GL_TRIANGLES, int(idx.size), GL_UNSIGNED_INT, None)
         glBindVertexArray(0)
         glUseProgram(0)
@@ -491,7 +502,8 @@ class ViewportRoomRenderMixin:
         rf = data["rf"]
         style = room_display_style(self.display_mode, wireframe_only=bool(self.wireframe_only))
 
-        if style == "solid":
+        if style in ("solid", "drawing"):
+            is_drawing = style == "drawing"
             wall_alpha = compute_room_wall_alpha(
                 self.display_mode,
                 wireframe_only=bool(self.wireframe_only),
@@ -502,11 +514,15 @@ class ViewportRoomRenderMixin:
 
             # 1. Непрозрачные объекты (пол, панели размещённой мебели, непрозрачные стены)
             if rf.show_floor and data["floor_mesh"].vertices:
-                self._draw_simple_mesh(data["floor_mesh"], (0.91, 0.90, 0.87), alpha=1.0)
+                floor_col = (0.97, 0.97, 0.97) if is_drawing else (0.91, 0.90, 0.87)
+                self._draw_simple_mesh(data["floor_mesh"], floor_col, alpha=1.0)
             for p_mesh, rgb in data["product_panel_meshes"]:
-                self._draw_simple_mesh(p_mesh, rgb, alpha=1.0)
+                self._draw_simple_mesh(p_mesh, (1.0, 1.0, 1.0) if is_drawing else rgb, alpha=1.0)
             for w_mesh, is_sel in data["wall_meshes"]:
-                w_col = (0.88, 0.78, 0.64) if is_sel else (0.84, 0.86, 0.89)
+                if is_drawing:
+                    w_col = (0.98, 0.91, 0.86) if is_sel else (0.98, 0.98, 0.98)
+                else:
+                    w_col = (0.88, 0.78, 0.64) if is_sel else (0.84, 0.86, 0.89)
                 if wall_alpha >= 0.999:
                     self._draw_simple_mesh(w_mesh, w_col, alpha=1.0)
                 else:
@@ -514,7 +530,10 @@ class ViewportRoomRenderMixin:
 
             # 2. Полупрозрачные объекты (строго после непрозрачных)
             for o_mesh, is_sel in data["obstacle_meshes"]:
-                o_col = (0.94, 0.62, 0.34) if is_sel else (0.76, 0.56, 0.42)
+                if is_drawing:
+                    o_col = (0.99, 0.86, 0.78) if is_sel else (0.96, 0.96, 0.96)
+                else:
+                    o_col = (0.94, 0.62, 0.34) if is_sel else (0.76, 0.56, 0.42)
                 translucent_meshes.append((o_mesh, o_col, 0.92))
             for bf_mesh, is_sel in data["product_empty_meshes"]:
                 fill_col = (0.30, 0.62, 0.90) if is_sel else (0.48, 0.72, 0.86)

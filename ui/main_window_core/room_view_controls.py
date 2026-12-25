@@ -536,9 +536,11 @@ class MainWindowRoomViewControlsMixin:
         if not vp:
             return
         if checked:
-            self.act_xray.blockSignals(True)
-            self.act_xray.setChecked(False)
-            self.act_xray.blockSignals(False)
+            for act in (getattr(self, "act_xray", None), getattr(self, "act_drawing", None)):
+                if act is not None:
+                    act.blockSignals(True)
+                    act.setChecked(False)
+                    act.blockSignals(False)
             vp.display_mode = "wireframe"
             vp.wireframe_only = True
         else:
@@ -551,10 +553,30 @@ class MainWindowRoomViewControlsMixin:
         if not vp:
             return
         if checked:
-            self.act_wireframe.blockSignals(True)
-            self.act_wireframe.setChecked(False)
-            self.act_wireframe.blockSignals(False)
+            for act in (getattr(self, "act_wireframe", None), getattr(self, "act_drawing", None)):
+                if act is not None:
+                    act.blockSignals(True)
+                    act.setChecked(False)
+                    act.blockSignals(False)
             vp.display_mode = "xray"
+            vp.wireframe_only = False
+        else:
+            vp.display_mode = "solid"
+            vp.wireframe_only = False
+        vp.update()
+
+    def _toggle_drawing(self, checked: bool) -> None:
+        """Включает или выключает режим отображения «Чертёж (Ч/Б контур)»."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            return
+        if checked:
+            for act in (getattr(self, "act_wireframe", None), getattr(self, "act_xray", None)):
+                if act is not None:
+                    act.blockSignals(True)
+                    act.setChecked(False)
+                    act.blockSignals(False)
+            vp.display_mode = "drawing"
             vp.wireframe_only = False
         else:
             vp.display_mode = "solid"

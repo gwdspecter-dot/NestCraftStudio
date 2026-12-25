@@ -456,12 +456,14 @@ def room_display_style(
     *,
     wireframe_only: bool = False,
 ) -> str:
-    """Возвращает канонический режим отрисовки стен помещения: ``wireframe`` | ``xray`` | ``solid``."""
+    """Возвращает канонический режим отрисовки стен помещения: ``wireframe`` | ``xray`` | ``drawing`` | ``solid``."""
     mode = str(display_mode or "solid").strip().lower()
     if mode == "wireframe" or wireframe_only:
         return "wireframe"
     if mode == "xray":
         return "xray"
+    if mode == "drawing":
+        return "drawing"
     return "solid"
 
 

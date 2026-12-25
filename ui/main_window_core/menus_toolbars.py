@@ -163,6 +163,19 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         view_menu.addAction(self.act_fit_view)
 
         view_menu.addSeparator()
+        self.act_drawing = QAction(
+            render_svg_icon("view_drawing.svg", size=18) or QIcon(),
+            "Чертёж (Ч/Б контур)",
+            self,
+        )
+        self.act_drawing.setCheckable(True)
+        self.act_drawing.setToolTip(
+            "Чертёж (Ч/Б контур)\n"
+            "Белая матовая заливка без теней и чёткие чёрные рёбра"
+        )
+        self.act_drawing.triggered.connect(self._toggle_drawing)
+        view_menu.addAction(self.act_drawing)
+
         self.act_ghost_others = QAction(
             render_svg_icon("view_isolate.svg", size=18) or QIcon(),
             "Призраки окружения (Isolate)",
@@ -535,6 +548,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         )
         self.act_xray.triggered.connect(self._toggle_xray)
         top_tb1.addAction(self.act_xray)
+        top_tb1.addAction(self.act_drawing)
 
         top_tb1.addAction(self.act_ghost_others)
         top_tb1.addAction(self.act_section)
@@ -544,6 +558,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         for _act in (
             self.act_wireframe,
             self.act_xray,
+            self.act_drawing,
             self.act_ghost_others,
             self.act_section,
             self.act_live_collisions,
@@ -703,6 +718,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
             ("act_face_snap", "tool_magnet.svg", 18),
             ("act_wireframe", "view_wireframe.svg", 18),
             ("act_xray", "view_xray.svg", 18),
+            ("act_drawing", "view_drawing.svg", 18),
             ("act_ghost_others", "view_isolate.svg", 18),
             ("act_section", "view_section.svg", 18),
             ("act_live_collisions", "view_collisions.svg", 18),

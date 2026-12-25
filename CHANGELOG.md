@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 ### Added
+- **Режим отображения «Чертёж (Ч/Б контур)»** (`ui/icons/view_drawing.svg`, `ui/gl_render_params.py`, `ui/viewport_core/shaders.py`, `ui/viewport_core/gl_resources.py`, `ui/viewport_core/scene_render.py`, `ui/viewport_core/room_render.py`, `cad/room_mesh.py`, `ui/main_window_core/menus_toolbars.py`, `ui/main_window_core/room_view_controls.py`, `ui/main_window_core/home_product.py`, `tests/test_drawing_display_mode.py`):
+  - добавлен новый режим отображения `display_mode="drawing"` — белая матовая заливка без теней и текстур (`uFlatShading` в шейдере `_SOLID_FS`) с чёткими чёрными B-Rep рёбрами;
+  - добавлены кнопка на верхней панели инструментов (с тематической SVG-иконкой `view_drawing.svg`) и пункт **«Вид → Чертёж (Ч/Б контур)»**, взаимоисключающие с режимами «Каркас» и «X-Ray», а также синхронизация состояния при переключении вкладок и поддержка режима для объектов помещения `RoomWorkspace`.
 - **Смена пласти установки чашки для эксцентриковых стяжек** (`domain/joint_drilling.py`, `domain/joint_records.py`, `domain/joint.py`, `domain/auto_fastener.py`, `ui/viewport_core/fastener_mode.py`, `ui/viewport_core/fastener_placement.py`, `ui/viewport_core/auto_fastener_mode.py`, `ui/viewport_core/keyboard_events.py`, `ui/viewport_core/mouse_press_move.py`, `ui/panels/auto_fastener_panel.py`, `ui/panels/properties_joint_views.py`, `tests/test_auto_fastener.py`):
   - в `make_joint_eccentric_cam_hole` и 3D-превью добавлен параметр `cam_side` (`-1` — базовая пласть `0`, `+1` — противоположная пласть `t − H2`), сохраняемый в `JointRecord.params["cam_side"]` без изменения формата `.ncs`;
   - клавиша **`R`** переворачивает чашку на противоположную пласть панели для обычной и двухсторонней эксцентриковых стяжек (при одиночной установке, установке схемы по `Ctrl+H` и в режиме авторасстановки);

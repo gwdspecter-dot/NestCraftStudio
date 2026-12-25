@@ -418,15 +418,20 @@ class MainWindowHomeProductMixin:
             self.act_face_snap.blockSignals(True)
             self.act_face_snap.setChecked(bool(getattr(vp, "face_snap_enabled", True)))
             self.act_face_snap.blockSignals(False)
-        render_mode = str(getattr(vp, "render_mode", "solid") or "solid")
+        display_mode = str(getattr(vp, "display_mode", "solid") or "solid")
+        is_wire = display_mode == "wireframe" or bool(getattr(vp, "wireframe_only", False))
         if hasattr(self, "act_wireframe"):
             self.act_wireframe.blockSignals(True)
-            self.act_wireframe.setChecked(render_mode == "wireframe")
+            self.act_wireframe.setChecked(is_wire)
             self.act_wireframe.blockSignals(False)
         if hasattr(self, "act_xray"):
             self.act_xray.blockSignals(True)
-            self.act_xray.setChecked(render_mode == "xray")
+            self.act_xray.setChecked(not is_wire and display_mode == "xray")
             self.act_xray.blockSignals(False)
+        if hasattr(self, "act_drawing"):
+            self.act_drawing.blockSignals(True)
+            self.act_drawing.setChecked(not is_wire and display_mode == "drawing")
+            self.act_drawing.blockSignals(False)
         if hasattr(self, "act_ghost_others"):
             self.act_ghost_others.blockSignals(True)
             self.act_ghost_others.setChecked(bool(getattr(vp, "ghost_others_mode", False)))

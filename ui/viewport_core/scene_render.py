@@ -50,6 +50,7 @@ from OpenGL.GL import (
 from PyQt6.QtGui import QColor
 from models.bounding_frame import BoundingFrame
 from models.panel import Panel
+from ui import gl_render_params
 from ui.theme import current_theme
 
 
@@ -116,7 +117,7 @@ class ViewportSceneRenderMixin:
                 self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
             )
 
-            if self.display_mode == "solid" and not self.wireframe_only:
+            if self.display_mode in ("solid", "drawing") and not self.wireframe_only:
                 glDepthMask(GL_TRUE)
                 glDepthFunc(GL_LESS)
                 glDisable(GL_BLEND)
@@ -170,6 +171,19 @@ class ViewportSceneRenderMixin:
                     glDisable(GL_BLEND)
 
             glDepthFunc(GL_LEQUAL)
+            is_drawing = gl_render_params.is_drawing_display_mode(
+                self.display_mode, wireframe_only=bool(self.wireframe_only)
+            )
+            base_edge_col = gl_render_params.compute_panel_edge_color(
+                display_mode=self.display_mode,
+                wireframe_only=bool(self.wireframe_only),
+                is_ghost=False,
+            )
+            ghost_edge_col = gl_render_params.compute_panel_edge_color(
+                display_mode=self.display_mode,
+                wireframe_only=bool(self.wireframe_only),
+                is_ghost=True,
+            )
             base_edge_items: list[tuple[Panel, tuple[float, ...], bool]] = []
             active_edge_items: list[tuple[Panel, tuple[float, ...], bool]] = []
             colliding_set = self._live_colliding_panels
@@ -177,11 +191,11 @@ class ViewportSceneRenderMixin:
                 for panel in block.panels:
                     is_hovered = panel is hover_panel
                     if has_ghosts and panel not in focus_set:
-                        base_edge_items.append((panel, (0.72, 0.75, 0.80), False))
+                        base_edge_items.append((panel, ghost_edge_col, False))
                         if is_hovered:
                             active_edge_items.append((panel, (0.12, 0.52, 0.96), True))
                     else:
-                        base_edge_items.append((panel, (0.15, 0.15, 0.15), True))
+                        base_edge_items.append((panel, base_edge_col, True))
                         is_selected = panel.selected or block.selected
                         if panel in colliding_set:
                             active_edge_items.append((panel, (0.98, 0.08, 0.16), True))
@@ -189,9 +203,10 @@ class ViewportSceneRenderMixin:
                             active_edge_items.append((panel, (0.95, 0.1, 0.1), True))
                         elif is_hovered:
                             active_edge_items.append((panel, (0.12, 0.52, 0.96), True))
-            self._draw_cached_panel_edges("solid", base_edge_items)
+            cache_prefix = "drawing" if is_drawing else "solid"
+            self._draw_cached_panel_edges(cache_prefix, base_edge_items)
             if active_edge_items:
-                self._draw_cached_panel_edges("solid_active", active_edge_items)
+                self._draw_cached_panel_edges(f"{cache_prefix}_active", active_edge_items)
             glDepthFunc(GL_LESS)
 
         # Отключаем клиппинг для вспомогательных гизмо, габаритной рамки, превью крепежа и размерных линий
@@ -561,15 +576,18 @@ class ViewportSceneRenderMixin:
         if p.mesh_data is None:
             p.rebuild_geometry()
 
-        # 1. Заливка — VBO/VAO + Phong shader
-        if self.display_mode == "solid" and not self.wireframe_only:
+        # 1. Заливка — VBO/VAO + Phong / flat drawing shader
+        if self.display_mode in ("solid", "drawing") and not self.wireframe_only:
             self._draw_panel_solid(p, is_selected, alpha=1.0)
 
         # 2. Контур AABB + пазы + отверстия
         if is_selected:
             color = (0.95, 0.1, 0.1)
         else:
-            color = (0.15, 0.15, 0.15)
+            color = gl_render_params.compute_panel_edge_color(
+                display_mode=self.display_mode,
+                wireframe_only=bool(self.wireframe_only),
+            )
         self._draw_panel_edges(p, color, include_features=True)
 
     def _draw_oriented_box_wireframe(self, corners, color=(0.15, 0.15, 0.15), width=1.2):

@@ -53,6 +53,7 @@ uniform sampler2D uTex;
 uniform int uUseTex;
 uniform int uTexSwap;
 uniform float uTexTint;
+uniform int uFlatShading;
 uniform vec3 uPanelCenter;
 uniform vec3 uTexAxisU;
 uniform vec3 uTexAxisV;
@@ -74,6 +75,13 @@ void main() {
     }
 
     vec3 baseColor = uColor;
+    if (uFlatShading == 1) {
+        if (dot(uClipPlane.xyz, uClipPlane.xyz) > 1e-6 && !gl_FrontFacing) {
+            baseColor = mix(baseColor, vec3(0.86, 0.86, 0.86), 0.5);
+        }
+        fragColor = vec4(clamp(baseColor, 0.0, 1.0), uAlpha);
+        return;
+    }
     if (uUseTex == 1) {
         vec3 rel = vPos - uPanelCenter;
         vec3 ln = vec3(dot(n, uTexAxisU), dot(n, uTexAxisV), dot(n, uTexAxisN));
