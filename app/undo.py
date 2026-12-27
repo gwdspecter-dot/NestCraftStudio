@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from app.undo_base import Command, UndoStack
+from app.undo_base import Command, CompositeCommand, UndoStack
 from app.undo_guide_cmds import (
     AddGuideCommand,
     AddGuidesBatchCommand,
@@ -47,7 +47,7 @@ __all__ = [
     "AddAssocRefCommand", "AddGuideCommand", "AddGuidesBatchCommand",
     "AddJointCommand", "AddMultiplePanelsCommand",
     "AddPanelCommand", "BatchPlaceJointsCommand", "ClearAllGuidesCommand", "ClearPlaneGuidesCommand",
-    "Command", "CreateBlockCommand", "DeleteAssocRefCommand",
+    "Command", "CompositeCommand", "CreateBlockCommand", "DeleteAssocRefCommand",
     "DeleteItemsCommand", "DeleteJointCommand", "EditAssocRefCommand",
     "EditJointCommand", "EditProductParamsCommand", "EditPropertyCommand",
     "EditRoomWorkspaceCommand", "MovePanelCommand", "PasteBlocksCommand",

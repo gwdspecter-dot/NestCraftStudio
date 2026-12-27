@@ -68,7 +68,20 @@ class MainWindowModelingTasksMixin:
         def_y = sel.y if sel else base_y
         def_z = sel.z if sel else base_z
 
-        dlg = CreatePanelDialog(panel_type, def_x, def_y, def_z, self, bounding_frame=bf)
+        active_mat_id = (
+            self._get_active_build_material_id()
+            if hasattr(self, "_get_active_build_material_id")
+            else ""
+        )
+        dlg = CreatePanelDialog(
+            panel_type,
+            def_x,
+            def_y,
+            def_z,
+            self,
+            bounding_frame=bf,
+            material_id=active_mat_id or None,
+        )
         if dlg.exec():
             data = dlg.get_panel_data()
 
@@ -79,6 +92,7 @@ class MainWindowModelingTasksMixin:
                 data["name"], data["x"], data["y"], data["z"],
                 data["width"], data["height"], data["depth"],
                 "",
+                material_id=active_mat_id or None,
             )
             # Ось толщины по типу панели
             if panel_type == "vertical":
@@ -131,7 +145,14 @@ class MainWindowModelingTasksMixin:
             ctx = getattr(self, "app_context", None)
             cat = ctx.catalog if (ctx is not None and getattr(ctx, "catalog", None) is not None) else CatalogService.instance()
             mat = None
-            if isinstance(prev_cfg, PanelPlacementConfig) and prev_cfg.material_id:
+            active_mid = (
+                self._get_active_build_material_id()
+                if hasattr(self, "_get_active_build_material_id")
+                else ""
+            )
+            if active_mid:
+                mat = cat.get_material(active_mid)
+            if mat is None and isinstance(prev_cfg, PanelPlacementConfig) and prev_cfg.material_id:
                 mat = cat.get_material(prev_cfg.material_id)
             if mat is None:
                 mat = cat.default_material()
@@ -208,6 +229,8 @@ class MainWindowModelingTasksMixin:
         if not isinstance(config, PanelPlacementConfig):
             return
         self._last_panel_placement_config = config.clone()
+        if config.material_id and hasattr(self, "_on_active_build_material_selected"):
+            self._on_active_build_material_selected(config.material_id, sync_placement=False)
         vp = self.workspace.current_viewport()
         if vp is not None and getattr(vp, "panel_place_mode", False):
             vp.update_panel_placement_config(config)

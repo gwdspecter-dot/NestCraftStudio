@@ -24,6 +24,22 @@ class Command:
         pass
 
 
+class CompositeCommand(Command):
+    """Групповая команда, объединяющая несколько команд в один шаг Undo/Redo."""
+
+    def __init__(self, commands: list[Command], description: str):
+        super().__init__(description)
+        self.commands: list[Command] = list(commands)
+
+    def redo(self) -> None:
+        for cmd in self.commands:
+            cmd.redo()
+
+    def undo(self) -> None:
+        for cmd in reversed(self.commands):
+            cmd.undo()
+
+
 class UndoStack:
     """Стек undo/redo с ограничением глубины и поддержкой объединения шагов.
 

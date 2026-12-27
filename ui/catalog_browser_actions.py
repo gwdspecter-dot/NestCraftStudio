@@ -48,6 +48,18 @@ class CatalogBrowserActionsMixin:
 
     def _update_assign_button(self) -> None:
         idx = self.tabs.currentIndex()
+        fav_group = getattr(self, "_favorite_group_name", "")
+        if fav_group:
+            if idx == 0:
+                mid = self._selected_material_id()
+                self.assign_btn.setEnabled(bool(mid))
+                self.assign_btn.setText(f"+ Добавить в «{fav_group}»")
+                self.assign_btn.setToolTip("Двойной клик по материалу добавляет его в группу избранного")
+            else:
+                self.assign_btn.setEnabled(False)
+                self.assign_btn.setText("Перейдите на вкладку «Материалы»")
+                self.assign_btn.setToolTip("В группы избранного добавляются листовые/площадные материалы")
+            return
         has_target = bool(self._target_panel_name)
         if idx == 0:
             mid = self._selected_material_id()
@@ -95,6 +107,12 @@ class CatalogBrowserActionsMixin:
 
     def _on_assign_clicked(self) -> None:
         idx = self.tabs.currentIndex()
+        if getattr(self, "_favorite_group_name", ""):
+            if idx == 0:
+                mid = self._selected_material_id()
+                if mid:
+                    self.favorite_material_picked.emit(mid)
+            return
         if idx == 0:
             mid = self._selected_material_id()
             if not mid:

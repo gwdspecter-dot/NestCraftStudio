@@ -94,10 +94,22 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
 
     material_assign_requested = pyqtSignal(str)  # material_id
     edge_assign_requested = pyqtSignal(str, str)  # edge_id, side ("all", "top", "bottom", "left", "right")
+    favorite_material_picked = pyqtSignal(str)  # material_id (режим массового добавления в избранное)
 
-    def __init__(self, parent=None, target_panel_name: str = "", catalog=None):
+    def __init__(
+        self,
+        parent=None,
+        target_panel_name: str = "",
+        catalog=None,
+        *,
+        favorite_group_name: str = "",
+    ):
         super().__init__(parent)
-        self.setWindowTitle("Библиотека материалов и крепежа")
+        self._favorite_group_name = str(favorite_group_name or "").strip()
+        if self._favorite_group_name:
+            self.setWindowTitle(f"Добавить материалы в «{self._favorite_group_name}» — Библиотека")
+        else:
+            self.setWindowTitle("Библиотека материалов и крепежа")
         self.setMinimumSize(1100, 620)
         self.resize(1180, 680)
         self._target_panel_name = target_panel_name or ""
@@ -210,10 +222,13 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
         self.assign_btn.clicked.connect(self._on_assign_clicked)
         bottom.addWidget(self.assign_btn)
 
-        close_btn = QPushButton("Закрыть")
+        close_btn = QPushButton("Готово" if self._favorite_group_name else "Закрыть")
         close_btn.clicked.connect(self.accept)
         bottom.addWidget(close_btn)
         root.addLayout(bottom, stretch=0)
+
+        if self._favorite_group_name:
+            self.tabs.setCurrentIndex(0)
 
         self._refresh_stats()
         self.refresh_theme()
@@ -222,6 +237,11 @@ class CatalogBrowserDialog(CatalogBrowserActionsMixin, QDialog):
         self._update_material_action_buttons()
         self._update_edge_action_buttons()
         self._update_group_action_buttons()
+
+    def set_favorite_feedback(self, text: str) -> None:
+        """Показывает статус массового добавления в избранное в нижней строке окна."""
+        if hasattr(self, "path_label"):
+            self.path_label.setText(text)
 
     # ══════════════════════════════════════════════════════════
     #  Materials tab

@@ -73,6 +73,7 @@ class CreatePanelDialog(QDialog):
         parent=None,
         *,
         bounding_frame=None,
+        material_id: str | None = None,
     ):
         super().__init__(parent)
         self.panel_type = panel_type
@@ -95,7 +96,10 @@ class CreatePanelDialog(QDialog):
         default_t = 16.0
         try:
             from infra.catalog import CatalogService
-            mat = CatalogService.instance().default_material()
+            cat = CatalogService.instance()
+            mat = cat.get_material(material_id) if material_id else None
+            if mat is None:
+                mat = cat.default_material()
             if mat is not None and float(mat.thickness_mm) > 0:
                 default_t = float(mat.thickness_mm)
         except Exception:

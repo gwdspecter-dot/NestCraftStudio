@@ -260,6 +260,10 @@ class MainWindow(
             self.browser_dock.refresh_theme()
         if hasattr(self, "analysis_dock") and self.analysis_dock is not None:
             self.analysis_dock.refresh_theme()
+        if hasattr(self, "_active_material_btn") and self._active_material_btn is not None:
+            self._active_material_btn.refresh_theme()
+        if hasattr(self, "_favorite_materials_popup") and self._favorite_materials_popup is not None:
+            self._favorite_materials_popup.refresh_theme()
         self._refresh_ui_icons()
         self._refresh_room_toolbar_icons()
 

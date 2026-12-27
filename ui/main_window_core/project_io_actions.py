@@ -648,4 +648,6 @@ class MainWindowProjectIOMixin:
                 vp_tab = self.workspace.widget(idx)
                 if vp_tab is not None and hasattr(vp_tab, "invalidate_texture_cache"):
                     vp_tab.invalidate_texture_cache(clear_loaded=True)
+            if hasattr(self, "_reload_favorite_materials_store"):
+                self._reload_favorite_materials_store()
             self.statusBar().showMessage(f"Рабочая папка: {result.new_dir}", 6000)

@@ -46,6 +46,8 @@ class MainWindowHomeProductMixin:
             self.act_home_page.setChecked(True)
             self.act_home_page.blockSignals(False)
         self._update_window_title()
+        if hasattr(self, "_refresh_active_material_button"):
+            self._refresh_active_material_button()
         self.statusBar().showMessage("Домашняя страница — выберите действие или откройте недавний файл")
 
     def show_workspace(self) -> None:
@@ -61,6 +63,8 @@ class MainWindowHomeProductMixin:
             self.act_home_page.blockSignals(False)
         self._sync_room_mode_ui()
         self._update_window_title()
+        if hasattr(self, "_refresh_active_material_button"):
+            self._refresh_active_material_button()
 
     def _toggle_home_page(self, checked: bool) -> None:
         if checked or self.workspace.count() == 0:
@@ -139,6 +143,8 @@ class MainWindowHomeProductMixin:
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()
         self._update_window_title()
+        if hasattr(self, "_refresh_active_material_button"):
+            self._refresh_active_material_button()
         self._refresh_structure()
         self._refresh_history_dock()
         self.properties_dock.show_room_object_properties(ws)
@@ -190,6 +196,8 @@ class MainWindowHomeProductMixin:
         self._sync_bounding_frame_action(vp)
         self._sync_room_mode_ui()
         self._update_window_title()
+        if hasattr(self, "_refresh_active_material_button"):
+            self._refresh_active_material_button()
         self._refresh_structure()
         self._refresh_history_dock()
         self.properties_dock.show_object_properties(None)
@@ -482,6 +490,8 @@ class MainWindowHomeProductMixin:
         self._bind_viewport_signals(vp)
         self._sync_room_mode_ui()
         self._update_window_title()
+        if hasattr(self, "_refresh_active_material_button"):
+            self._refresh_active_material_button()
         self._refresh_structure()
         self._refresh_history_dock()
         if vp:
