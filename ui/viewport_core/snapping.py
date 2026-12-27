@@ -149,9 +149,16 @@ class ViewportSnappingMixin:
         best_desc = ""
         min_d = snap_radius
 
+        excluded_ids: set[int] = set()
+        if exclude_panel is not None:
+            if isinstance(exclude_panel, (list, tuple, set, frozenset)):
+                excluded_ids = {id(ep) for ep in exclude_panel if ep is not None}
+            else:
+                excluded_ids = {id(exclude_panel)}
+
         for block in self.blocks:
             for other in block.panels:
-                if other is exclude_panel:
+                if id(other) in excluded_ids:
                     continue
                 if not self._panel_within_screen_radius(other, mx, my, snap_radius, mvp, vp, dpr):
                     continue
@@ -226,19 +233,32 @@ class ViewportSnappingMixin:
 
     def _check_panel_collisions(self, panel: Panel, vol_eps: float = 0.1) -> list[tuple]:
         """Список (other_panel, volume_mm3) пересечений с panel."""
-        hits = []
-        for b in self.blocks:
-            for p in b.panels:
-                if p is panel:
-                    continue
-                try:
-                    vol = CADKernel.check_collision(panel, p)
-                except Exception:
-                    _log.exception("Ошибка проверки коллизии панелей %s и %s", panel.name, p.name)
-                    vol = 0.0
-                if vol > vol_eps:
-                    hits.append((p, float(vol)))
-        return hits
+        return self._check_panels_collisions([panel], vol_eps=vol_eps)
+
+    def _check_panels_collisions(
+        self,
+        panels: list[Panel],
+        vol_eps: float = 0.1,
+    ) -> list[tuple]:
+        """Список (other_panel, volume_mm3) пересечений группы панелей с остальной сценой."""
+        moved_ids = {id(p) for p in panels}
+        hits_by_id: dict[int, tuple] = {}
+        for moved in panels:
+            for b in self.blocks:
+                for p in b.panels:
+                    if id(p) in moved_ids:
+                        continue
+                    try:
+                        vol = CADKernel.check_collision(moved, p)
+                    except Exception:
+                        _log.exception("Ошибка проверки коллизии панелей %s и %s", moved.name, p.name)
+                        vol = 0.0
+                    if vol > vol_eps:
+                        pid = id(p)
+                        prev = hits_by_id.get(pid)
+                        if prev is None or float(vol) > prev[1]:
+                            hits_by_id[pid] = (p, float(vol))
+        return list(hits_by_id.values())
 
     def _collect_panel_snap_points(self, p: Panel, label_prefix: str = "") -> list[tuple]:
         token = p.snap_cache_token(label_prefix) if hasattr(p, "snap_cache_token") else None
@@ -548,42 +568,73 @@ class ViewportSnappingMixin:
         return sp_pt, "Пространство", "space", None, False, 0.0, None
 
     def _find_base_snap_point(self, mx: int, my: int) -> tuple[np.ndarray, str]:
-        if self.drag_panel is None:
+        drag_panels = (
+            self._active_drag_panels()
+            if hasattr(self, "_active_drag_panels")
+            else ([self.drag_panel] if getattr(self, "drag_panel", None) is not None else [])
+        )
+        if not drag_panels:
             return np.zeros(3, dtype=float), "Точка"
-        p = self.drag_panel
-        candidates = self._collect_panel_snap_points(p)
         dpr = float(self.devicePixelRatioF())
         vp = self._vp_size
         mvp = self._mvp
+        multi = len(drag_panels) > 1
 
         best_pt = None
         best_desc = ""
         min_screen_dist = 24.0
 
-        for item in candidates:
-            pt, desc = item[0], item[1]
-            try:
-                wx, wy, wz = math3d.project(pt[0], pt[1], pt[2], mvp, vp)
-                if wz < 0.0 or wz > 1.0:
-                    continue
-                sx = wx / dpr
-                sy = (vp[3] - wy) / dpr
-                dist = math.hypot(sx - mx, sy - my)
-                if dist < min_screen_dist:
-                    min_screen_dist = dist
-                    best_pt = pt
-                    best_desc = desc
-            except Exception as exc:
-                _log.debug("Ошибка проекции базовой точки захвата панели: %s", exc)
+        for p in drag_panels:
+            candidates = self._collect_panel_snap_points(p, label_prefix=p.name if multi else "")
+            for item in candidates:
+                pt, desc = item[0], item[1]
+                try:
+                    wx, wy, wz = math3d.project(pt[0], pt[1], pt[2], mvp, vp)
+                    if wz < 0.0 or wz > 1.0:
+                        continue
+                    sx = wx / dpr
+                    sy = (vp[3] - wy) / dpr
+                    dist = math.hypot(sx - mx, sy - my)
+                    if dist < min_screen_dist:
+                        min_screen_dist = dist
+                        best_pt = pt
+                        best_desc = desc
+                except Exception as exc:
+                    _log.debug("Ошибка проекции базовой точки захвата панели: %s", exc)
 
         if best_pt is not None:
             return best_pt, best_desc
 
         origin, ray_dir = self._mouse_ray(mx, my)
-        t_hit = self._intersect_ray_panel(origin, ray_dir, p)
-        if t_hit is not None:
-            return origin + t_hit * ray_dir, "Поверхность детали"
+        best_t = float("inf")
+        best_hit_panel: Panel | None = None
+        for p in drag_panels:
+            t_hit = self._intersect_ray_panel(origin, ray_dir, p)
+            if t_hit is not None and t_hit < best_t:
+                best_t = t_hit
+                best_hit_panel = p
+        if best_hit_panel is not None:
+            label = f"{best_hit_panel.name}: Поверхность детали" if multi else "Поверхность детали"
+            return origin + best_t * ray_dir, label
 
+        if multi:
+            xs, ys, zs = [], [], []
+            for p in drag_panels:
+                if hasattr(p, "world_aabb"):
+                    mn, mx_pt = p.world_aabb()
+                    xs.extend((float(mn[0]), float(mx_pt[0])))
+                    ys.extend((float(mn[1]), float(mx_pt[1])))
+                    zs.extend((float(mn[2]), float(mx_pt[2])))
+                else:
+                    xs.extend((float(p.x), float(p.x + p.width)))
+                    ys.extend((float(p.y), float(p.y + p.height)))
+                    zs.extend((float(p.z), float(p.z + p.depth)))
+            return (
+                np.array([(min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5, (min(zs) + max(zs)) * 0.5], dtype=float),
+                "Центр выделения",
+            )
+
+        p = drag_panels[0]
         if hasattr(p, "world_center"):
             wc = p.world_center()
             return np.array([wc[0], wc[1], wc[2]], dtype=float), "Центр детали"
@@ -630,8 +681,20 @@ class ViewportSnappingMixin:
                             out_pt = out_pt - float(np.dot(out_pt - ref_pt, cam_fwd)) * cam_fwd
                     return out_pt, f"Привязка: {guide_snap.label}"
 
+        drag_panels = (
+            self._active_drag_panels()
+            if hasattr(self, "_active_drag_panels")
+            else ([self.drag_panel] if getattr(self, "drag_panel", None) is not None else [])
+        )
+        excluded_arg = (
+            None
+            if not drag_panels
+            else (drag_panels[0] if len(drag_panels) == 1 else tuple(drag_panels))
+        )
+        excluded_ids = {id(dp) for dp in drag_panels}
+
         best_pt, best_label = self._find_magnetic_snap_point(
-            mx, my, exclude_panel=self.drag_panel, base_radius=24.0
+            mx, my, exclude_panel=excluded_arg, base_radius=24.0
         )
         if best_pt is not None:
             sx_r, sy_r, sz_r = snap_round_vec3((float(best_pt[0]), float(best_pt[1]), float(best_pt[2])))
@@ -665,7 +728,7 @@ class ViewportSnappingMixin:
             hit_desc = ""
             for block in self.blocks:
                 for p in block.panels:
-                    if p is self.drag_panel:
+                    if id(p) in excluded_ids:
                         continue
                     if not self._panel_within_screen_radius(p, mx, my, 4.0, mvp, vp, dpr):
                         continue

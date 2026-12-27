@@ -6,7 +6,13 @@ import math
 import numpy as np
 from PyQt6.QtCore import QRect, Qt
 from PyQt6.QtWidgets import QMenu
-from app.undo import EditJointCommand, MovePanelCommand, ResizePanelCommand, _reapply_panel_block_joints
+from app.undo import (
+    EditJointCommand,
+    MovePanelCommand,
+    MovePanelsCommand,
+    ResizePanelCommand,
+    _reapply_panel_block_joints,
+)
 from cad import math3d
 from domain.joint import update_joint_fastener_slot_state
 from infra.logging_setup import get_logger
@@ -248,8 +254,9 @@ class ViewportMouseReleasePickMixin:
                 return
 
             if self.drag_mode:
+                drag_panels = self._active_drag_panels()
                 if self.drag_stage == 1 and is_click:
-                    # ОДНОКРАТНЫЙ КЛИК ЛКМ по точке за которую тащим деталь:
+                    # ОДНОКРАТНЫЙ КЛИК ЛКМ по точке за которую тащим детали:
                     if self.drag_hover_point is not None:
                         self.drag_base_point = np.copy(self.drag_hover_point)
                         self.drag_base_desc = self.drag_hover_desc
@@ -260,34 +267,78 @@ class ViewportMouseReleasePickMixin:
 
                     self.drag_target_point = np.copy(self.drag_base_point)
                     self.drag_target_desc = "Начальное положение"
-                    self.drag_stage = 2  # ПОСЛЕ ОДНОКРАТНОГО КЛИКА ПАНЕЛЬ СРАЗУ СЛЕДУЕТ ЗА КУРСОРОМ!
+                    self.drag_stage = 2  # ПОСЛЕ ОДНОКРАТНОГО КЛИКА ДЕТАЛИ СРАЗУ СЛЕДУЮТ ЗА КУРСОРОМ!
 
-                    msg = f"[{self.drag_panel.name}] перемещение (зацеп: {self.drag_base_desc}) | ЛКМ — зафиксировать | [Ctrl] — магнит | Esc/ПКМ — отмена"
+                    if len(drag_panels) == 1:
+                        label = f"[{drag_panels[0].name}]"
+                    else:
+                        label = f"[Деталей: {len(drag_panels)}]"
+                    msg = (
+                        f"{label} перемещение (зацеп: {self.drag_base_desc}) | "
+                        "ЛКМ — зафиксировать | [Ctrl] — магнит | Esc/ПКМ — отмена"
+                    )
                     self.fastener_message.emit(msg)
                     self.update()
                     self.is_dragging = False
                     return
                 elif self.drag_stage == 2 and is_click:
                     # ВТОРОЙ ОДНОКРАТНЫЙ КЛИК ЛКМ: фиксируем с учётом оси + проверка коллизий
-                    if self.drag_base_point is not None and self.drag_target_point is not None and self.drag_panel is not None:
+                    if self.drag_base_point is not None and self.drag_target_point is not None and drag_panels:
                         delta = self._apply_axis_lock(self.drag_target_point - self.drag_base_point)
-                        old_xyz = self.drag_orig_pos
-                        new_xyz = (old_xyz[0] + float(delta[0]), old_xyz[1] + float(delta[1]), old_xyz[2] + float(delta[2]))
-                        moved = self.drag_panel
-                        cmd = MovePanelCommand(moved, old_xyz, new_xyz)
-                        self.undo_stack.push(cmd, execute=True)
-                        self.coordinates_changed.emit(moved.x, moved.y, moved.z)
-                        self.scene_structure_changed.emit()
-                        self.panel_clicked.emit(moved)
-                        hits = self._check_panel_collisions(moved)
-                        if hits:
-                            names = ", ".join(f"{p.name} ({int(v)} мм³)" for p, v in hits[:4])
-                            msg = f"'{moved.name}' на ({new_xyz[0]:.1f}, {new_xyz[1]:.1f}, {new_xyz[2]:.1f}) — пересечение: {names}"
-                            for p, _v in hits:
-                                p.selected = True
-                            moved.selected = True
+                        dx, dy, dz = float(delta[0]), float(delta[1]), float(delta[2])
+                        drag_blocks = list(getattr(self, "drag_blocks", []) or [])
+                        orig_positions = list(getattr(self, "drag_orig_positions", []) or [])
+                        if len(orig_positions) != len(drag_panels):
+                            orig_positions = [
+                                (float(p.x), float(p.y), float(p.z)) for p in drag_panels
+                            ]
+                        if len(drag_panels) == 1 and not drag_blocks:
+                            moved = drag_panels[0]
+                            old_xyz = orig_positions[0]
+                            new_xyz = (old_xyz[0] + dx, old_xyz[1] + dy, old_xyz[2] + dz)
+                            cmd = MovePanelCommand(moved, old_xyz, new_xyz)
+                            self.undo_stack.push(cmd, execute=True)
+                            self.coordinates_changed.emit(moved.x, moved.y, moved.z)
+                            self.scene_structure_changed.emit()
+                            self.panel_clicked.emit(moved)
+                            hits = self._check_panel_collisions(moved)
+                            if hits:
+                                names = ", ".join(f"{p.name} ({int(v)} мм³)" for p, v in hits[:4])
+                                msg = f"'{moved.name}' на ({new_xyz[0]:.1f}, {new_xyz[1]:.1f}, {new_xyz[2]:.1f}) — пересечение: {names}"
+                                for p, _v in hits:
+                                    p.selected = True
+                                moved.selected = True
+                            else:
+                                msg = f"'{moved.name}' зафиксирована: ({new_xyz[0]:.1f}, {new_xyz[1]:.1f}, {new_xyz[2]:.1f})"
                         else:
-                            msg = f"'{moved.name}' зафиксирована: ({new_xyz[0]:.1f}, {new_xyz[1]:.1f}, {new_xyz[2]:.1f})"
+                            new_positions = [
+                                (ox + dx, oy + dy, oz + dz) for ox, oy, oz in orig_positions
+                            ]
+                            cmd = MovePanelsCommand(
+                                drag_panels,
+                                orig_positions,
+                                new_positions,
+                                moved_blocks=drag_blocks,
+                            )
+                            self.undo_stack.push(cmd, execute=True)
+                            primary = drag_panels[0]
+                            self.coordinates_changed.emit(primary.x, primary.y, primary.z)
+                            self.scene_structure_changed.emit()
+                            self.panel_clicked.emit(primary)
+                            hits = self._check_panels_collisions(drag_panels)
+                            if hits:
+                                names = ", ".join(f"{p.name} ({int(v)} мм³)" for p, v in hits[:4])
+                                msg = (
+                                    f"Перемещено деталей: {len(drag_panels)} "
+                                    f"(ΔX={dx:+.1f}, ΔY={dy:+.1f}, ΔZ={dz:+.1f}) — пересечение: {names}"
+                                )
+                                for p, _v in hits:
+                                    p.selected = True
+                            else:
+                                msg = (
+                                    f"Перемещено деталей: {len(drag_panels)} "
+                                    f"(ΔX={dx:+.1f}, ΔY={dy:+.1f}, ΔZ={dz:+.1f})"
+                                )
                         self.fastener_message.emit(msg)
                         self.cancel_drag_mode(quiet=True)
                         self.update()

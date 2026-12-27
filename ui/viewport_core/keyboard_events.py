@@ -7,7 +7,7 @@ import numpy as np
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPainter, QPen
 from app.geometry_service import GeometryService
-from app.undo import DeleteItemsCommand, MovePanelCommand
+from app.undo import DeleteItemsCommand, MovePanelCommand, MovePanelsCommand
 from domain.joint import SINGLE_FASTENER_PRESET_ID
 from infra.logging_setup import get_logger
 
@@ -357,8 +357,13 @@ class ViewportKeyboardEventsMixin:
                 self.delete_selected()
                 return
 
-        sel = self.get_selected_panel()
-        if sel:
+        movable_panels, movable_blocks = (
+            self._collect_movable_selection()
+            if hasattr(self, "_collect_movable_selection")
+            else (self.get_selected_panels(), [])
+        )
+        if movable_panels:
+            sel = movable_panels[0]
             use_grid = self.grid_enabled and self.is_ortho
             dx = dy = dz = 0.0
 
@@ -384,16 +389,36 @@ class ViewportKeyboardEventsMixin:
                 dz = _nudge(sel.z, -1)
 
             if dx or dy or dz:
-                old_xyz = (sel.x, sel.y, sel.z)
-                new_xyz = (sel.x + dx, sel.y + dy, sel.z + dz)
-                # merge=True объединяет серию мелких смещений стрелками в одну операцию отмены
-                self.undo_stack.push(MovePanelCommand(sel, old_xyz, new_xyz), execute=True, merge=True)
+                if len(movable_panels) == 1 and not movable_blocks:
+                    old_xyz = (sel.x, sel.y, sel.z)
+                    new_xyz = (sel.x + dx, sel.y + dy, sel.z + dz)
+                    # merge=True объединяет серию мелких смещений стрелками в одну операцию отмены
+                    self.undo_stack.push(MovePanelCommand(sel, old_xyz, new_xyz), execute=True, merge=True)
+                    hits = self._check_panel_collisions(sel)
+                    if hits:
+                        names = ", ".join(p.name for p, _ in hits[:3])
+                        self.fastener_message.emit(f"Пересечение после сдвига: {sel.name} ↔ {names}")
+                else:
+                    old_positions = [(float(p.x), float(p.y), float(p.z)) for p in movable_panels]
+                    new_positions = [(ox + dx, oy + dy, oz + dz) for ox, oy, oz in old_positions]
+                    self.undo_stack.push(
+                        MovePanelsCommand(
+                            movable_panels,
+                            old_positions,
+                            new_positions,
+                            moved_blocks=movable_blocks,
+                        ),
+                        execute=True,
+                        merge=True,
+                    )
+                    hits = self._check_panels_collisions(movable_panels)
+                    if hits:
+                        names = ", ".join(p.name for p, _ in hits[:3])
+                        self.fastener_message.emit(
+                            f"Пересечение после сдвига ({len(movable_panels)} дет.) ↔ {names}"
+                        )
                 self.coordinates_changed.emit(sel.x, sel.y, sel.z)
                 self.panel_clicked.emit(sel)
-                hits = self._check_panel_collisions(sel)
-                if hits:
-                    names = ", ".join(p.name for p, _ in hits[:3])
-                    self.fastener_message.emit(f"Пересечение после сдвига: {sel.name} ↔ {names}")
                 self.update()
                 return
 

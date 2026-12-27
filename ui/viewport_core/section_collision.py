@@ -110,8 +110,13 @@ class ViewportSectionCollisionMixin:
                 focus.add(self.fastener_joint.panel_a)
             if getattr(self.fastener_joint, "panel_b", None) is not None:
                 focus.add(self.fastener_joint.panel_b)
-        if self.drag_panel is not None:
-            focus.add(self.drag_panel)
+        drag_panels = (
+            self._active_drag_panels()
+            if hasattr(self, "_active_drag_panels")
+            else ([self.drag_panel] if getattr(self, "drag_panel", None) is not None else [])
+        )
+        for dp in drag_panels:
+            focus.add(dp)
         return focus
 
     def _is_panel_ghosted(self, p: Panel, focus_set: set[Panel] | None = None) -> bool:

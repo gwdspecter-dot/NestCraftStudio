@@ -12,6 +12,7 @@ from app.undo import (
     EditJointCommand,
     EditPropertyCommand,
     MovePanelCommand,
+    MovePanelsCommand,
     SetPanelModifiersCommand,
 )
 from cad.guide_math import snap_round
@@ -35,9 +36,14 @@ class MainWindowSelectionPropsMixin:
         vp = self.workspace.current_viewport()
         if not vp:
             return
-        sel = vp.get_selected_panel()
-        if not sel:
+        movable_panels, movable_blocks = (
+            vp._collect_movable_selection()
+            if hasattr(vp, "_collect_movable_selection")
+            else (vp.get_selected_panels(), [])
+        )
+        if not movable_panels:
             return
+        sel = movable_panels[0]
         import math
         try:
             def _coord(s: str, cur_val: float) -> float:
@@ -50,9 +56,23 @@ class MainWindowSelectionPropsMixin:
             nx = _coord(self.coord_edits["X"].text(), float(sel.x))
             ny = _coord(self.coord_edits["Y"].text(), float(sel.y))
             nz = _coord(self.coord_edits["Z"].text(), float(sel.z))
-            old_xyz = (sel.x, sel.y, sel.z)
+            old_xyz = (float(sel.x), float(sel.y), float(sel.z))
             if (nx, ny, nz) != old_xyz:
-                vp.undo_stack.push(MovePanelCommand(sel, old_xyz, (nx, ny, nz)), execute=True)
+                dx, dy, dz = nx - old_xyz[0], ny - old_xyz[1], nz - old_xyz[2]
+                if len(movable_panels) == 1 and not movable_blocks:
+                    vp.undo_stack.push(MovePanelCommand(sel, old_xyz, (nx, ny, nz)), execute=True)
+                else:
+                    old_positions = [(float(p.x), float(p.y), float(p.z)) for p in movable_panels]
+                    new_positions = [(ox + dx, oy + dy, oz + dz) for ox, oy, oz in old_positions]
+                    vp.undo_stack.push(
+                        MovePanelsCommand(
+                            movable_panels,
+                            old_positions,
+                            new_positions,
+                            moved_blocks=movable_blocks,
+                        ),
+                        execute=True,
+                    )
             self._update_coord_boxes(sel.x, sel.y, sel.z)
             self.properties_dock.show_object_properties(sel)
             vp.update()

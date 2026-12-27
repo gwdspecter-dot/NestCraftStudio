@@ -446,7 +446,7 @@ class ViewportMousePressMoveMixin:
                 self.update()
             elif self.drag_stage == 2:
                 raw_target, self.drag_target_desc = self._find_target_snap_point(event.pos().x(), event.pos().y())
-                if self.drag_base_point is not None and raw_target is not None and self.drag_panel is not None:
+                if self.drag_base_point is not None and raw_target is not None and self._active_drag_panels():
                     delta = self._apply_axis_lock(raw_target - self.drag_base_point)
                     is_mag_snap = bool(self.drag_target_desc and self.drag_target_desc.startswith("Магнит"))
                     self.drag_face_snap_desc = self.drag_target_desc if is_mag_snap else ""

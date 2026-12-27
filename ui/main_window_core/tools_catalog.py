@@ -274,12 +274,11 @@ class MainWindowToolsCatalogMixin:
             vp.clear_active_plane_guides()
 
     def start_drag_move_tool(self):
-        """Запускает режим перемещения детали мышкой кликом (G)."""
+        """Запускает режим перемещения выделенных деталей/блоков мышкой кликом (G)."""
         vp = self.workspace.current_viewport()
         if not vp:
             return
-        sel = vp.get_selected_panel()
-        vp.start_drag_mode(sel)
+        vp.start_drag_mode()
 
     def add_hole_manual(self):
         """Старый диалог присадки по координатам на одной панели."""

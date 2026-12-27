@@ -51,19 +51,78 @@ class ViewportDragPasteMixin:
         if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
             self.stop_guide_mode(quiet=True)
 
-    def start_drag_mode(self, panel: Panel | None = None):
-        """Активирует режим перемещения детали по клавише G:
+    def _collect_movable_selection(self) -> tuple[list[Panel], list]:
+        """Возвращает (выделенные_панели, целые_выделенные_блоки) для группового перемещения.
+
+        Учитывает как отдельные выделенные панели (Shift+клик / рамка), так и целиком
+        выделенные блоки/корпуса в дереве структуры (аналогично Ctrl+C).
+        """
+        panels: list[Panel] = []
+        seen_ids: set[int] = set()
+        whole_blocks: list = []
+
+        for b in self.blocks:
+            is_root = bool(getattr(b, "is_root", False))
+            if not is_root and getattr(b, "selected", False):
+                whole_blocks.append(b)
+                for p in getattr(b, "panels", []) or []:
+                    pid = id(p)
+                    if pid not in seen_ids:
+                        seen_ids.add(pid)
+                        panels.append(p)
+
+        for b in self.blocks:
+            for p in getattr(b, "panels", []) or []:
+                if getattr(p, "selected", False):
+                    pid = id(p)
+                    if pid not in seen_ids:
+                        seen_ids.add(pid)
+                        panels.append(p)
+
+        # Если все панели не-корневого блока вошли в выборку, двигаем и origin блока (ParametricCabinet)
+        whole_ids = {id(b) for b in whole_blocks}
+        for b in self.blocks:
+            if bool(getattr(b, "is_root", False)) or id(b) in whole_ids:
+                continue
+            b_panels = getattr(b, "panels", None) or []
+            if b_panels and all(id(p) in seen_ids for p in b_panels):
+                whole_blocks.append(b)
+                whole_ids.add(id(b))
+
+        return panels, whole_blocks
+
+    def _active_drag_panels(self) -> list[Panel]:
+        """Возвращает список панелей, участвующих в текущем интерактивном перемещении (G)."""
+        panels = getattr(self, "drag_panels", None)
+        if panels:
+            return list(panels)
+        dp = getattr(self, "drag_panel", None)
+        return [dp] if dp is not None else []
+
+    def start_drag_mode(
+        self,
+        panel: Panel | None = None,
+        panels: list[Panel] | None = None,
+    ):
+        """Активирует режим перемещения выделенных деталей/блоков по клавише G:
         Порядок:
         1) Нажали G
         2) Однократный клик ЛКМ по точке за которую тащим (угол, ребро, центр)
-        3) Деталь сразу следует за курсором (без зажатия кнопок!)
-        4) Клик ЛКМ по целевой точке — деталь зафиксирована
+        3) Выделенные детали сразу следуют за курсором (без зажатия кнопок!)
+        4) Клик ЛКМ по целевой точке — детали зафиксированы
         """
-        if panel is None:
-            panel = self.get_selected_panel()
+        drag_blocks: list = []
+        if panels is not None:
+            drag_panels = [p for p in panels if p is not None]
+        elif panel is not None:
+            drag_panels = [panel]
+        else:
+            drag_panels, drag_blocks = self._collect_movable_selection()
 
-        if panel is None:
-            self.fastener_message.emit("Перемещение (G): сначала выберите деталь (ЛКМ), затем нажмите G")
+        if not drag_panels:
+            self.fastener_message.emit(
+                "Перемещение (G): сначала выберите деталь или блок (ЛКМ), затем нажмите G"
+            )
             return
 
         self.stop_measure_mode()
@@ -71,10 +130,16 @@ class ViewportDragPasteMixin:
         self._stop_machining_and_placement_modes()
         self.setMouseTracking(True)
 
+        primary = drag_panels[0]
         self.drag_mode = True
         self.drag_stage = 1  # ЭТАП 1: ожидание клика по точке зацепа!
-        self.drag_panel = panel
-        self.drag_orig_pos = (float(panel.x), float(panel.y), float(panel.z))
+        self.drag_panel = primary
+        self.drag_panels = list(drag_panels)
+        self.drag_blocks = list(drag_blocks)
+        self.drag_orig_pos = (float(primary.x), float(primary.y), float(primary.z))
+        self.drag_orig_positions = [
+            (float(p.x), float(p.y), float(p.z)) for p in drag_panels
+        ]
         self.drag_base_point = None
         self.drag_base_desc = ""
         self.drag_target_point = None
@@ -85,16 +150,25 @@ class ViewportDragPasteMixin:
         my = self.last_mouse_pos.y() if hasattr(self, "last_mouse_pos") and not self.last_mouse_pos.isNull() else self.height() // 2
         self.drag_hover_point, self.drag_hover_desc = self._find_base_snap_point(mx, my)
 
-        msg = f"[G] Выберите базовую точку [{panel.name}] (ЛКМ) | Esc — отмена"
+        if len(drag_panels) == 1:
+            msg = f"[G] Выберите базовую точку [{primary.name}] (ЛКМ) | Esc — отмена"
+        else:
+            msg = (
+                f"[G] Выберите базовую точку (выбрано деталей: {len(drag_panels)}) "
+                "(ЛКМ) | Esc — отмена"
+            )
         self.fastener_message.emit(msg)
         self.update()
 
     def cancel_drag_mode(self, quiet: bool = False):
-        """Отменяет режим перемещения без изменения положения детали."""
+        """Отменяет режим перемещения без изменения положения деталей."""
         self.drag_mode = False
         self.drag_stage = 0
         self.drag_panel = None
+        self.drag_panels = []
+        self.drag_blocks = []
         self.drag_orig_pos = None
+        self.drag_orig_positions = []
         self.drag_base_point = None
         self.drag_base_desc = ""
         self.drag_target_point = None
@@ -245,8 +319,9 @@ class ViewportDragPasteMixin:
             self._draw_panel_hole_wire(p, hx, hy, hz, radius, length, axis, color=color, dx=dx, dy=dy, dz=dz)
 
     def _draw_drag_preview(self):
-        """Отрисовывает 3D вектор перемещения и полупрозрачный фантом панели."""
-        if not self.drag_mode or self.drag_panel is None:
+        """Отрисовывает 3D вектор перемещения и полупрозрачные фантомы перетаскиваемых панелей."""
+        drag_panels = self._active_drag_panels()
+        if not self.drag_mode or not drag_panels:
             return
 
         if self.drag_stage == 2 and self.drag_base_point is not None and self.drag_target_point is not None:
@@ -260,8 +335,9 @@ class ViewportDragPasteMixin:
             ], dtype=np.float32)
             self._draw_lines(line_pts, (0.05, 0.85, 1.0), 1.5)
 
-            # 2. Фантомное тело панели
-            self._draw_ghost_panel(self.drag_panel, dx, dy, dz)
+            # 2. Фантомные тела всех перетаскиваемых панелей
+            for dp in drag_panels:
+                self._draw_ghost_panel(dp, dx, dy, dz)
 
     def _draw_paste_preview(self):
         """Фантомы копируемых панелей со сдвигом anchor→target."""

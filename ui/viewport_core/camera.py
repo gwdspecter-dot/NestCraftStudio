@@ -576,23 +576,28 @@ class ViewportCameraMixin:
         if is_ortho and getattr(self, "grid_enabled", False):
             extra_aabbs.append(((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
 
-        # Активный предпросмотр перемещения (G) — включаем смещённый бокс фантома
+        # Активный предпросмотр перемещения (G) — включаем смещённые боксы всех фантомов
+        drag_panels = (
+            self._active_drag_panels()
+            if hasattr(self, "_active_drag_panels")
+            else ([self.drag_panel] if getattr(self, "drag_panel", None) is not None else [])
+        )
         if (
             getattr(self, "drag_mode", False)
             and getattr(self, "drag_stage", 0) == 2
-            and getattr(self, "drag_panel", None) is not None
+            and drag_panels
             and getattr(self, "drag_base_point", None) is not None
             and getattr(self, "drag_target_point", None) is not None
         ):
-            dp = self.drag_panel
             delta = self.drag_target_point - self.drag_base_point
             ddx, ddy, ddz = float(delta[0]), float(delta[1]), float(delta[2])
-            if hasattr(dp, "world_aabb"):
-                dmn, dmx = dp.world_aabb()
-                extra_aabbs.append((
-                    (float(dmn[0]) + ddx, float(dmn[1]) + ddy, float(dmn[2]) + ddz),
-                    (float(dmx[0]) + ddx, float(dmx[1]) + ddy, float(dmx[2]) + ddz),
-                ))
+            for dp in drag_panels:
+                if hasattr(dp, "world_aabb"):
+                    dmn, dmx = dp.world_aabb()
+                    extra_aabbs.append((
+                        (float(dmn[0]) + ddx, float(dmn[1]) + ddy, float(dmn[2]) + ddz),
+                        (float(dmx[0]) + ddx, float(dmx[1]) + ddy, float(dmx[2]) + ddz),
+                    ))
 
         # Активный предпросмотр вставки (Ctrl+V) и ассоциативной точки
         pt_paste = getattr(self, "paste_target_point", None) if getattr(self, "paste_mode", False) else None

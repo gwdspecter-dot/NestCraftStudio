@@ -277,7 +277,10 @@ class Viewport3D(
         self.paste_mode = False  # после Ctrl+V: превью и клик размещения
         self.paste_target_point: np.ndarray | None = None
         self.drag_panel: Panel | None = None
+        self.drag_panels: list[Panel] = []
+        self.drag_blocks: list = []
         self.drag_orig_pos: tuple[float, float, float] | None = None
+        self.drag_orig_positions: list[tuple[float, float, float]] = []
         self.drag_base_point: np.ndarray | None = None
         self.drag_base_desc: str = ""
         self.drag_target_point: np.ndarray | None = None

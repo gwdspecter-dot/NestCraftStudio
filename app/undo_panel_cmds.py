@@ -204,6 +204,120 @@ class MovePanelCommand(Command):
         _reapply_panel_block_joints(self.panel)
 
 
+class MovePanelsCommand(Command):
+    """Групповое перемещение нескольких панелей (и целых блоков) одной операцией Undo/Redo."""
+
+    def __init__(
+        self,
+        panels: list[Any],
+        old_positions: list[tuple[float, float, float]],
+        new_positions: list[tuple[float, float, float]],
+        *,
+        moved_blocks: list[Any] | None = None,
+        description: str | None = None,
+    ):
+        if len(panels) != len(old_positions) or len(panels) != len(new_positions):
+            raise ValueError(
+                "MovePanelsCommand: lengths of panels, old_positions and new_positions must match"
+            )
+        if description is None:
+            if len(panels) == 1:
+                description = f"Сдвиг: {panels[0].name}"
+            else:
+                description = f"Сдвиг деталей ({len(panels)} шт.)"
+        super().__init__(description)
+        self.panels = list(panels)
+        self.old_positions = [
+            (float(pos[0]), float(pos[1]), float(pos[2])) for pos in old_positions
+        ]
+        self.new_positions = [
+            (float(pos[0]), float(pos[1]), float(pos[2])) for pos in new_positions
+        ]
+        # Сохраняем исходные/новые координаты целых параметрических блоков (ParametricCabinet),
+        # чтобы последующий rebuild() не возвращал корпус на старую позицию.
+        self._block_moves: list[
+            tuple[Any, tuple[float, float, float], tuple[float, float, float]]
+        ] = []
+        if moved_blocks and self.panels:
+            dx = self.new_positions[0][0] - self.old_positions[0][0]
+            dy = self.new_positions[0][1] - self.old_positions[0][1]
+            dz = self.new_positions[0][2] - self.old_positions[0][2]
+            seen_blk: set[int] = set()
+            for blk in moved_blocks:
+                if blk is None or id(blk) in seen_blk:
+                    continue
+                if all(hasattr(blk, attr) for attr in ("x", "y", "z")):
+                    seen_blk.add(id(blk))
+                    bx, by, bz = float(blk.x), float(blk.y), float(blk.z)
+                    self._block_moves.append((blk, (bx, by, bz), (bx + dx, by + dy, bz + dz)))
+
+    def can_merge_with(self, next_cmd: Command) -> bool:
+        if not isinstance(next_cmd, MovePanelsCommand):
+            return False
+        if len(self.panels) != len(next_cmd.panels):
+            return False
+        if any(a is not b for a, b in zip(self.panels, next_cmd.panels, strict=True)):
+            return False
+        if len(self._block_moves) != len(next_cmd._block_moves):
+            return False
+        return all(
+            a[0] is b[0] for a, b in zip(self._block_moves, next_cmd._block_moves, strict=True)
+        )
+
+    def merge_with(self, next_cmd: Command) -> None:
+        if isinstance(next_cmd, MovePanelsCommand):
+            self.new_positions = list(next_cmd.new_positions)
+            if len(self._block_moves) == len(next_cmd._block_moves):
+                self._block_moves = [
+                    (blk, old_bxyz, nb[2])
+                    for (blk, old_bxyz, _old_new), nb in zip(
+                        self._block_moves, next_cmd._block_moves, strict=True
+                    )
+                ]
+
+    def _apply(
+        self,
+        target_positions: list[tuple[float, float, float]],
+        *,
+        use_new_blocks: bool,
+    ) -> None:
+        for blk, old_bxyz, new_bxyz in self._block_moves:
+            bx, by, bz = new_bxyz if use_new_blocks else old_bxyz
+            blk.x, blk.y, blk.z = bx, by, bz
+
+        for panel, (nx, ny, nz) in zip(self.panels, target_positions, strict=True):
+            ox = float(panel.x)
+            oy = float(panel.y)
+            oz = float(panel.z)
+            panel.x, panel.y, panel.z = nx, ny, nz
+            MovePanelCommand._shift_mesh(panel, nx - ox, ny - oy, nz - oz)
+            panel.rebuild_geometry()
+
+        # Пересчитываем стыки и ассоциации один раз для всех затронутых блоков,
+        # чтобы внутренние стыки между совместно перемещёнными панелями не рвались.
+        blocks_scope: list[Any] = []
+        seen_blocks: set[int] = set()
+        for panel in self.panels:
+            blk = getattr(panel, "_block", None)
+            if blk is None:
+                continue
+            scene_blocks = getattr(blk, "_scene_blocks", None)
+            candidates = [b for b in scene_blocks if b is not None] if scene_blocks else [blk]
+            for cand in candidates:
+                cid = id(cand)
+                if cid not in seen_blocks:
+                    seen_blocks.add(cid)
+                    blocks_scope.append(cand)
+        if blocks_scope:
+            reapply_blocks_relations(blocks_scope)
+
+    def redo(self) -> None:
+        self._apply(self.new_positions, use_new_blocks=True)
+
+    def undo(self) -> None:
+        self._apply(self.old_positions, use_new_blocks=False)
+
+
 
 class ResizePanelCommand(Command):
     """Изменение габаритов и позиции панели (растягивание за угол)."""
