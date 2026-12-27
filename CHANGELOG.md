@@ -25,6 +25,8 @@
   - добавлен выбор **«Пласть чашки»** (`Базовая (−)` / `Противоположная (+)`) в панели «Свойства» для режима авторасстановки и для уже установленных стыков со стяжками (с поддержкой Undo/Redo).
 
 ### Changed
+- **Читаемость скрытых панелей в режиме X-Ray поверх координатной сетки** (`ui/gl_render_params.py`, `ui/viewport_core/scene_render.py`, `ui/viewport_core/room_render.py`, `tests/test_xray_visibility.py`):
+  - скрытые рёбра деталей (проходящие за передними панелями) теперь рисуются сплошным средне-серым цветом, а координатная сетка в режиме X-Ray приглушается — благодаря этому скрытые панели чётко читаются поверх сетки на ортогональных видах и сохраняют объём в 3D-изометрии.
 - **Оптимизация 3D-рендера OpenGL и отклика при клике по панели** (`ui/viewport.py`, `ui/viewport_core/gl_line_cache.py`, `ui/viewport_core/gl_resources.py`, `ui/viewport_core/scene_render.py`, `ui/viewport_core/section_collision.py`, `ui/panels/properties_panel.py`, `infra/catalog/catalog_service.py`, `tests/test_gl_render_optimizations.py`):
   - добавлено кэширование позиций uniform-переменных (`_uniform_loc`) по `(prog, name)` и пакетный проход заливки (`_begin_solid_pass` / `_end_solid_pass`) с однократной настройкой шейдера, `uMVP`, студийного света и плоскости сечения на проход;
   - добавлен кэш статических VBO линий рёбер и каркаса отверстий (`StaticLineBatchCache`) с разделением базового слоя сцены (`solid`, `xray_hidden`, `xray_visible`) и слоя выделенных/наведённых деталей (`*_active`), чтобы вращение камеры и смена выделения не пересобирали геометрию линий всей сцены;

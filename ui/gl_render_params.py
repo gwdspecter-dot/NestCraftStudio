@@ -64,6 +64,43 @@ def compute_panel_edge_color(
     return (0.15, 0.15, 0.15)
 
 
+def compute_grid_colors(
+    display_mode: str = "solid",
+) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Возвращает `(minor_rgb, major_rgb)` для координатной сетки ортогонального вида.
+
+    В режиме X-Ray сетка приглушается до очень светлого фона, чтобы не конкурировать
+    со скрытыми рёбрами деталей за передними панелями.
+    """
+    if str(display_mode or "solid").strip().lower() == "xray":
+        return ((0.95, 0.95, 0.96), (0.89, 0.90, 0.92))
+    return ((0.88, 0.89, 0.91), (0.72, 0.74, 0.78))
+
+
+def compute_xray_edge_color(
+    *,
+    hidden: bool,
+    is_selected: bool = False,
+    is_hovered: bool = False,
+) -> tuple[float, float, float]:
+    """Вычисляет RGB-цвет сплошного ребра панели в режиме X-Ray.
+
+    Баланс яркости между видимыми (~0.08), скрытыми (~0.59) и сеткой (~0.90/0.95)
+    сохраняет объём в 3D-изометрии и не даёт скрытым панелям сливаться с сеткой.
+    """
+    if hidden:
+        if is_selected:
+            return (0.88, 0.48, 0.46)
+        if is_hovered:
+            return (0.44, 0.68, 0.95)
+        return (0.58, 0.59, 0.62)
+    if is_selected:
+        return (0.85, 0.15, 0.12)
+    if is_hovered:
+        return (0.12, 0.52, 0.96)
+    return (0.08, 0.08, 0.10)
+
+
 def compute_scene_view_depth_bounds(
     panels: list[Any] | tuple[Any, ...],
     view_matrix: Any,

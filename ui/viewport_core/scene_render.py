@@ -415,11 +415,12 @@ class ViewportSceneRenderMixin:
         minor, major = self._build_view_grid_pts()
         if minor is None and major is None:
             return
+        minor_col, major_col = gl_render_params.compute_grid_colors(self.display_mode)
         glDisable(GL_DEPTH_TEST)
         if minor is not None and len(minor) >= 2:
-            self._draw_lines(minor, (0.88, 0.89, 0.91), 1.0)
+            self._draw_lines(minor, minor_col, 1.0)
         if major is not None and len(major) >= 2:
-            self._draw_lines(major, (0.72, 0.74, 0.78), 1.0)
+            self._draw_lines(major, major_col, 1.0)
         glEnable(GL_DEPTH_TEST)
 
     def _overlay_palette(self) -> tuple[QColor, QColor, QColor, QColor, QColor, QColor]:
@@ -526,17 +527,20 @@ class ViewportSceneRenderMixin:
                 self._fastener_hover_panel if self.fastener_pick_stage in (1, 2) else None
             )
 
-            # --- 2. Hidden edges (behind surface) — light grey ---
+            # --- 2. Hidden edges (behind surface) — контрастный сплошной контур ---
             glDepthFunc(GL_GREATER)
             glDepthMask(GL_FALSE)
+            hid_base_col = gl_render_params.compute_xray_edge_color(hidden=True)
+            hid_sel_col = gl_render_params.compute_xray_edge_color(hidden=True, is_selected=True)
+            hid_hov_col = gl_render_params.compute_xray_edge_color(hidden=True, is_hovered=True)
             hidden_base: list[tuple[Panel, tuple[float, ...], bool]] = []
             hidden_active: list[tuple[Panel, tuple[float, ...], bool]] = []
             for p, sel in panels:
-                hidden_base.append((p, (0.72, 0.72, 0.74), True))
+                hidden_base.append((p, hid_base_col, True))
                 if sel:
-                    hidden_active.append((p, (0.90, 0.55, 0.52), True))
+                    hidden_active.append((p, hid_sel_col, True))
                 elif p is hover_panel:
-                    hidden_active.append((p, (0.50, 0.72, 0.96), True))
+                    hidden_active.append((p, hid_hov_col, True))
             self._draw_cached_panel_edges("xray_hidden", hidden_base)
             if hidden_active:
                 self._draw_cached_panel_edges("xray_hidden_active", hidden_active)
@@ -549,14 +553,17 @@ class ViewportSceneRenderMixin:
 
             # --- 3. Visible edges — dark ---
             glDepthFunc(GL_LEQUAL)
+            vis_base_col = gl_render_params.compute_xray_edge_color(hidden=False)
+            vis_sel_col = gl_render_params.compute_xray_edge_color(hidden=False, is_selected=True)
+            vis_hov_col = gl_render_params.compute_xray_edge_color(hidden=False, is_hovered=True)
             vis_base: list[tuple[Panel, tuple[float, ...], bool]] = []
             vis_active: list[tuple[Panel, tuple[float, ...], bool]] = []
             for p, sel in panels:
-                vis_base.append((p, (0.12, 0.12, 0.14), True))
+                vis_base.append((p, vis_base_col, True))
                 if sel:
-                    vis_active.append((p, (0.85, 0.15, 0.12), True))
+                    vis_active.append((p, vis_sel_col, True))
                 elif p is hover_panel:
-                    vis_active.append((p, (0.12, 0.52, 0.96), True))
+                    vis_active.append((p, vis_hov_col, True))
             self._draw_cached_panel_edges("xray_visible", vis_base)
             if vis_active:
                 self._draw_cached_panel_edges("xray_visible_active", vis_active)

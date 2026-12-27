@@ -58,6 +58,7 @@ from cad.room_geometry import (
 )
 from infra.logging_setup import get_logger
 from models.room_frame import RoomWorkspace
+from ui import gl_render_params
 from ui.theme import current_theme
 
 _log = get_logger("viewport")
@@ -429,25 +430,26 @@ class ViewportRoomRenderMixin:
     def _draw_room_edge_batches(self, data: dict, *, hidden_pass: bool = False) -> None:
         """Рисует пакет контуров помещения внутри активного ``_begin_line_batch()``."""
         if hidden_pass:
-            # Скрытые рёбра в режиме X-Ray — светло-серые (как у панелей)
-            hid_norm = (0.74, 0.75, 0.78)
-            hid_sel = (0.92, 0.66, 0.50)
+            # Скрытые рёбра в режиме X-Ray — мягкие средне-серые, заметно темнее сетки и светлее видимых
+            hid_norm = (0.62, 0.64, 0.68)
+            hid_sel = (0.90, 0.54, 0.44)
+            hid_panel = gl_render_params.compute_xray_edge_color(hidden=True)
             if data["floor_edges"]:
-                self._draw_lines(np.asarray(data["floor_edges"], dtype=np.float32), (0.80, 0.81, 0.84))
+                self._draw_lines(np.asarray(data["floor_edges"], dtype=np.float32), (0.72, 0.74, 0.78))
             if data["wall_edges_normal"]:
                 self._draw_lines(np.asarray(data["wall_edges_normal"], dtype=np.float32), hid_norm)
             if data["wall_edges_sel"]:
                 self._draw_lines(np.asarray(data["wall_edges_sel"], dtype=np.float32), hid_sel)
             if data["opening_edges_all"]:
-                self._draw_lines(np.asarray(data["opening_edges_all"], dtype=np.float32), (0.64, 0.78, 0.88))
+                self._draw_lines(np.asarray(data["opening_edges_all"], dtype=np.float32), (0.44, 0.62, 0.78))
             if data["obs_edges_norm"]:
-                self._draw_lines(np.asarray(data["obs_edges_norm"], dtype=np.float32), (0.80, 0.72, 0.66))
+                self._draw_lines(np.asarray(data["obs_edges_norm"], dtype=np.float32), (0.68, 0.56, 0.48))
             if data["obs_edges_sel"]:
                 self._draw_lines(np.asarray(data["obs_edges_sel"], dtype=np.float32), hid_sel)
             if data["prod_panel_edges"]:
-                self._draw_lines(np.asarray(data["prod_panel_edges"], dtype=np.float32), (0.72, 0.72, 0.74))
+                self._draw_lines(np.asarray(data["prod_panel_edges"], dtype=np.float32), hid_panel)
             if data["prod_edges_norm"]:
-                self._draw_lines(np.asarray(data["prod_edges_norm"], dtype=np.float32), (0.64, 0.80, 0.86))
+                self._draw_lines(np.asarray(data["prod_edges_norm"], dtype=np.float32), (0.42, 0.64, 0.74))
             if data["prod_edges_sel"]:
                 self._draw_lines(np.asarray(data["prod_edges_sel"], dtype=np.float32), hid_sel)
             return
