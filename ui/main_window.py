@@ -111,6 +111,7 @@ class MainWindow(
         self.structure_dock.room_action_requested.connect(self._on_room_tree_action)
         self.structure_dock.modifier_selected.connect(self._on_structure_modifier_selected)
         self.structure_dock.modifier_delete_requested.connect(self._on_structure_modifier_deleted)
+        self.structure_dock.visibility_action_requested.connect(self._on_structure_visibility_action)
 
         self.properties_dock.property_changed.connect(self._on_property_changed)
         self.properties_dock.property_applied.connect(self._on_property_applied)

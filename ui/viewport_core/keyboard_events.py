@@ -28,6 +28,7 @@ class ViewportKeyboardEventsMixin:
         )
         has_dims = bool(self.dimensions) or self.measure_mode
         has_drag = self.drag_mode
+        has_stretch = bool(getattr(self, "stretch_mode", False))
         has_place = bool(getattr(self, "panel_place_mode", False))
         has_machining = bool(getattr(self, "machining_mode", False))
         has_guide = bool(getattr(self, "guide_mode", False))
@@ -36,6 +37,7 @@ class ViewportKeyboardEventsMixin:
         has_handles = (
             bool(self.get_selected_panels())
             and not self.drag_mode
+            and not has_stretch
             and not has_place
             and not has_machining
             and not has_guide
@@ -51,6 +53,9 @@ class ViewportKeyboardEventsMixin:
 
         if has_drag:
             self._draw_drag_overlay(painter)
+
+        if has_stretch and hasattr(self, "_draw_stretch_overlay"):
+            self._draw_stretch_overlay(painter)
 
         if has_place:
             self._draw_panel_place_overlay(painter)
@@ -140,6 +145,8 @@ class ViewportKeyboardEventsMixin:
         return True
 
     def keyPressEvent(self, event):
+        if getattr(self, "stretch_mode", False) and self._handle_stretch_key(event):
+            return
         if event.key() == Qt.Key.Key_Escape:
             if self.resize_mode and self.resize_panel is not None and self.resize_orig_box is not None:
                 box = self.resize_orig_box
@@ -268,6 +275,11 @@ class ViewportKeyboardEventsMixin:
                 return
             if event.key() == Qt.Key.Key_G:
                 self.start_drag_mode()
+                return
+            if event.key() == Qt.Key.Key_S and not (
+                event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            ):
+                self.start_stretch_mode()
                 return
         # Grab: фиксация оси X / Y / Z, Shift — снять
         if self.drag_mode and self.drag_stage == 2:

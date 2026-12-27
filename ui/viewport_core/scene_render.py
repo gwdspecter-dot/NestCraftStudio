@@ -127,6 +127,8 @@ class ViewportSceneRenderMixin:
                 try:
                     for block in self.blocks:
                         for panel in block.panels:
+                            if not getattr(panel, "visible", True):
+                                continue
                             if has_ghosts and panel not in focus_set:
                                 continue
                             is_selected = panel.selected or block.selected
@@ -156,6 +158,8 @@ class ViewportSceneRenderMixin:
                     try:
                         for block in self.blocks:
                             for panel in block.panels:
+                                if not getattr(panel, "visible", True):
+                                    continue
                                 if panel in focus_set:
                                     continue
                                 is_hovered = panel is hover_panel
@@ -189,6 +193,8 @@ class ViewportSceneRenderMixin:
             colliding_set = self._live_colliding_panels
             for block in self.blocks:
                 for panel in block.panels:
+                    if not getattr(panel, "visible", True):
+                        continue
                     is_hovered = panel is hover_panel
                     if has_ghosts and panel not in focus_set:
                         base_edge_items.append((panel, ghost_edge_col, False))
@@ -489,6 +495,8 @@ class ViewportSceneRenderMixin:
         panels = []
         for block in self.blocks:
             for panel in block.panels:
+                if not getattr(panel, "visible", True):
+                    continue
                 panels.append((panel, panel.selected or block.selected))
 
         room_data = (

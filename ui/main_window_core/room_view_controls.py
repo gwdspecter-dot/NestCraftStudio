@@ -623,6 +623,34 @@ class MainWindowRoomViewControlsMixin:
         self.act_ghost_others.setChecked(state)
         self.act_ghost_others.blockSignals(False)
 
+    def _hide_selected_panels_action(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and hasattr(vp, "hide_selected_panels"):
+            vp.hide_selected_panels()
+
+    def _hide_unselected_panels_action(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and hasattr(vp, "hide_unselected_panels"):
+            vp.hide_unselected_panels()
+
+    def _show_all_hidden_panels_action(self) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is not None and hasattr(vp, "show_all_hidden_panels"):
+            vp.show_all_hidden_panels()
+
+    def _on_structure_visibility_action(self, action: str, panels: list) -> None:
+        vp = self.workspace.current_viewport()
+        if vp is None:
+            return
+        if action == "hide_selected":
+            vp.hide_selected_panels(panels)
+        elif action == "hide_unselected":
+            vp.hide_unselected_panels(panels)
+        elif action == "show_selected":
+            vp.show_panels(panels)
+        elif action == "show_all":
+            vp.show_all_hidden_panels()
+
     def _toggle_section_mode(self, checked: bool):
         vp = self.workspace.current_viewport()
         if not vp:

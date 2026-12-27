@@ -280,6 +280,25 @@ class MainWindowToolsCatalogMixin:
             return
         vp.start_drag_mode()
 
+    def toggle_stretch_tool(self, checked: bool | None = None) -> None:
+        """Включает или выключает инструмент «Резиновая нить» (Stretch, S)."""
+        vp = self.workspace.current_viewport()
+        if not vp:
+            if hasattr(self, "act_stretch"):
+                self.act_stretch.setChecked(False)
+            return
+        want = (not bool(getattr(vp, "stretch_mode", False))) if checked is None else bool(checked)
+        if want:
+            vp.start_stretch_mode()
+        else:
+            vp.cancel_stretch_mode()
+
+    def _on_stretch_mode_changed(self, active: bool) -> None:
+        if hasattr(self, "act_stretch"):
+            self.act_stretch.blockSignals(True)
+            self.act_stretch.setChecked(bool(active))
+            self.act_stretch.blockSignals(False)
+
     def add_hole_manual(self):
         """Старый диалог присадки по координатам на одной панели."""
         vp = self.workspace.current_viewport()

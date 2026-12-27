@@ -139,6 +139,21 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         self.act_drag.triggered.connect(self.start_drag_move_tool)
         edit_menu.addAction(self.act_drag)
 
+        self.act_stretch = QAction(
+            render_svg_icon("tool_stretch.svg", size=24) or QIcon(),
+            "Резиновая нить (Stretch)",
+            self,
+        )
+        self.act_stretch.setCheckable(True)
+        self.act_stretch.setShortcut(QKeySequence("S"))
+        self.act_stretch.setToolTip(
+            "Резиновая нить (Stretch) (S)\n"
+            "Выделите рамкой часть изделия и сдвиньте: пересечённые панели растянутся, "
+            "а попавшие целиком — перенесутся вместе со стыками и присадкой"
+        )
+        self.act_stretch.triggered.connect(self.toggle_stretch_tool)
+        edit_menu.addAction(self.act_stretch)
+
         view_menu = menubar.addMenu("Вид")
         for title, code, shortcut in [
             ("3D Изометрия", "iso", "F5"),
@@ -189,6 +204,22 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         )
         self.act_ghost_others.triggered.connect(self._toggle_ghost_others)
         view_menu.addAction(self.act_ghost_others)
+
+        self.act_hide_selected = QAction("Скрыть выделенное", self)
+        self.act_hide_selected.setToolTip("Скрыть выделенные детали в 3D-вьюпорте")
+        self.act_hide_selected.triggered.connect(self._hide_selected_panels_action)
+        view_menu.addAction(self.act_hide_selected)
+
+        self.act_hide_unselected = QAction("Скрыть невыделенное", self)
+        self.act_hide_unselected.setToolTip("Скрыть все детали, кроме выделенных")
+        self.act_hide_unselected.triggered.connect(self._hide_unselected_panels_action)
+        view_menu.addAction(self.act_hide_unselected)
+
+        self.act_show_all_hidden = QAction("Показать все скрытые (Alt+H)", self)
+        self.act_show_all_hidden.setShortcut(QKeySequence("Alt+H"))
+        self.act_show_all_hidden.setToolTip("Восстановить видимость всех скрытых деталей (Alt+H)")
+        self.act_show_all_hidden.triggered.connect(self._show_all_hidden_panels_action)
+        view_menu.addAction(self.act_show_all_hidden)
 
         self.act_section = QAction(
             render_svg_icon("view_section.svg", size=18) or QIcon(),
@@ -462,7 +493,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         self._room_vis_menu.addAction(self.act_room_toggle_wall)
 
         build_params_menu(self, menubar)
-        register_and_apply_shortcuts(self, {"file.new": self.act_create_model, "file.open": act_open, "file.close_tab": self.act_close_tab, "file.next_tab": self.act_next_tab, "file.prev_tab": self.act_prev_tab, "file.save": act_save, "file.save_as": act_save_as, "edit.undo": act_undo, "edit.redo": act_redo, "edit.copy": self.act_copy, "edit.paste": self.act_paste, "edit.duplicate": act_dup, "edit.mirror": self.act_mirror, "edit.array": self.act_array, "edit.delete": act_del, "edit.drag_move": self.act_drag, "view.fit": self.act_fit_view, "view.isolate": self.act_ghost_others, "view.section": self.act_section, "view.collisions": self.act_live_collisions, "tools.measure": self.act_measure, "tools.guide": self.act_guide, "tools.fastener": self.act_hole, "tools.assoc_hole": act_assoc, "tools.machining": self.act_machining, "tools.catalog": self.act_catalog})
+        register_and_apply_shortcuts(self, {"file.new": self.act_create_model, "file.open": act_open, "file.close_tab": self.act_close_tab, "file.next_tab": self.act_next_tab, "file.prev_tab": self.act_prev_tab, "file.save": act_save, "file.save_as": act_save_as, "edit.undo": act_undo, "edit.redo": act_redo, "edit.copy": self.act_copy, "edit.paste": self.act_paste, "edit.duplicate": act_dup, "edit.mirror": self.act_mirror, "edit.array": self.act_array, "edit.delete": act_del, "edit.drag_move": self.act_drag, "edit.stretch": self.act_stretch, "view.fit": self.act_fit_view, "view.isolate": self.act_ghost_others, "view.show_all_hidden": self.act_show_all_hidden, "view.section": self.act_section, "view.collisions": self.act_live_collisions, "tools.measure": self.act_measure, "tools.guide": self.act_guide, "tools.fastener": self.act_hole, "tools.assoc_hole": act_assoc, "tools.machining": self.act_machining, "tools.catalog": self.act_catalog})
 
         menubar.addMenu("Скрипты")
 
@@ -672,6 +703,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         left_tb.addAction(self.act_dup_btn)
 
         left_tb.addAction(self.act_drag)
+        left_tb.addAction(self.act_stretch)
 
         left_tb.addSeparator()
         left_tb.addAction(self.act_measure)
@@ -728,6 +760,7 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
             ("act_guides_visible", "tool_guides_visible.svg", 24),
             ("act_guides_clear", "tool_guides_clear.svg", 24),
             ("act_drag", "tool_move.svg", 24),
+            ("act_stretch", "tool_stretch.svg", 24),
             ("act_dup_btn", "tool_duplicate.svg", 24),
             ("act_auto_fastener", "tool_auto_fastener.svg", 24),
             ("act_machining", "tool_machining.svg", 24),

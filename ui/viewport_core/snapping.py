@@ -158,6 +158,8 @@ class ViewportSnappingMixin:
 
         for block in self.blocks:
             for other in block.panels:
+                if not getattr(other, "visible", True):
+                    continue
                 if id(other) in excluded_ids:
                     continue
                 if not self._panel_within_screen_radius(other, mx, my, snap_radius, mvp, vp, dpr):
@@ -420,6 +422,8 @@ class ViewportSnappingMixin:
         plane = self.current_section_plane()
         for block in self.blocks:
             for p in block.panels:
+                if not getattr(p, "visible", True):
+                    continue
                 if use_cull and not self._panel_within_screen_radius(
                     p, float(mx), float(my), radius_px, mvp, vp, dpr
                 ):
@@ -523,6 +527,8 @@ class ViewportSnappingMixin:
         hit_panel = None
         for block in self.blocks:
             for p in block.panels:
+                if not getattr(p, "visible", True):
+                    continue
                 if not self._panel_within_screen_radius(p, mx, my, 4.0, mvp, vp, dpr):
                     continue
                 t_hit = self._intersect_ray_panel(origin, ray_dir, p)
@@ -728,6 +734,8 @@ class ViewportSnappingMixin:
             hit_desc = ""
             for block in self.blocks:
                 for p in block.panels:
+                    if not getattr(p, "visible", True):
+                        continue
                     if id(p) in excluded_ids:
                         continue
                     if not self._panel_within_screen_radius(p, mx, my, 4.0, mvp, vp, dpr):

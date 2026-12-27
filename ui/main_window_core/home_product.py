@@ -337,6 +337,7 @@ class MainWindowHomeProductMixin:
             ("panel_placement_state_changed", self._on_panel_placement_state_changed),
             ("auto_fastener_state_changed", self._on_auto_fastener_state_changed),
             ("guide_mode_changed", self._on_guide_mode_changed),
+            ("stretch_mode_changed", self._on_stretch_mode_changed),
             ("panel_texture_direction_requested", self._on_panel_texture_direction_requested),
         ):
             sig = getattr(vp, sig_name, None)
@@ -380,6 +381,7 @@ class MainWindowHomeProductMixin:
             ("panel_placement_state_changed", self._on_panel_placement_state_changed),
             ("auto_fastener_state_changed", self._on_auto_fastener_state_changed),
             ("guide_mode_changed", self._on_guide_mode_changed),
+            ("stretch_mode_changed", self._on_stretch_mode_changed),
             ("panel_texture_direction_requested", self._on_panel_texture_direction_requested),
         ):
             sig = getattr(vp, sig_name, None)
@@ -392,6 +394,10 @@ class MainWindowHomeProductMixin:
             sig.connect(slot)
         if hasattr(self, "act_measure"):
             self.act_measure.setChecked(vp.measure_mode)
+        if hasattr(self, "act_stretch"):
+            self.act_stretch.blockSignals(True)
+            self.act_stretch.setChecked(bool(getattr(vp, "stretch_mode", False)))
+            self.act_stretch.blockSignals(False)
         if hasattr(self, "act_guide"):
             self.act_guide.blockSignals(True)
             self.act_guide.setChecked(bool(getattr(vp, "guide_mode", False)))

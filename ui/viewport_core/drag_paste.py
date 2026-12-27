@@ -50,6 +50,8 @@ class ViewportDragPasteMixin:
             self.cancel_auto_fastener_mode(quiet=True)
         if getattr(self, "guide_mode", False) and hasattr(self, "stop_guide_mode"):
             self.stop_guide_mode(quiet=True)
+        if getattr(self, "stretch_mode", False) and hasattr(self, "cancel_stretch_mode"):
+            self.cancel_stretch_mode(quiet=True)
 
     def _collect_movable_selection(self) -> tuple[list[Panel], list]:
         """Возвращает (выделенные_панели, целые_выделенные_блоки) для группового перемещения.

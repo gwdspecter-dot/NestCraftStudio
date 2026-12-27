@@ -34,6 +34,7 @@ from app.undo_panel_cmds import (
     SetHolesCommand,
     SetPanelModifiersCommand,
 )
+from app.undo_stretch_cmd import StretchPanelsCommand
 from domain.assoc import apply_assoc_refs_in_blocks
 from domain.joint import apply_joints_in_blocks
 from domain.relations import (
@@ -53,7 +54,7 @@ __all__ = [
     "EditJointCommand", "EditProductParamsCommand", "EditPropertyCommand",
     "EditRoomWorkspaceCommand", "MovePanelCommand", "MovePanelsCommand", "PasteBlocksCommand",
     "PlaceJointFastenerCommand", "RemoveGuideCommand", "ReplaceBlocksCommand",
-    "ResizePanelCommand", "SetHolesCommand", "SetPanelModifiersCommand",
+    "ResizePanelCommand", "SetHolesCommand", "SetPanelModifiersCommand", "StretchPanelsCommand",
     "UndoStack", "UpdateGuideCommand", "_clone_product_state",
     "_clone_room_workspace_state", "_reapply_panel_block_joints",
 ]

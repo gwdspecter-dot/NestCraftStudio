@@ -68,6 +68,7 @@ class Panel:
     missing_material_id: str = ""
     missing_edges: dict[str, str] = field(default_factory=dict)
     selected: bool = False
+    visible: bool = True
     grooves: list[tuple] = field(default_factory=list)
     holes: list[tuple] = field(default_factory=list)
     modifiers: list[PanelModifier] = field(default_factory=list)

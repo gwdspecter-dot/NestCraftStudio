@@ -42,6 +42,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("edit.array", "Правка", "Линейный массив…", "Ctrl+Shift+A", show_in_text=True),
     ShortcutSpec("edit.delete", "Правка", "Удалить", "Del"),
     ShortcutSpec("edit.drag_move", "Правка", "Переместить мышкой", "G"),
+    ShortcutSpec("edit.stretch", "Правка", "Резиновая нить (Stretch)", "S"),
     # Вид
     ShortcutSpec("view.iso", "Вид", "3D Изометрия", "F5", show_in_text=True),
     ShortcutSpec("view.front", "Вид", "Вид спереди (XY)", "F1", show_in_text=True),
@@ -50,6 +51,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("view.right", "Вид", "Вид справа (ZY)", "F4", show_in_text=True),
     ShortcutSpec("view.fit", "Вид", "Показать всё / вписать выделение", "F", show_in_text=True),
     ShortcutSpec("view.isolate", "Вид", "Призраки окружения (Isolate)", "I"),
+    ShortcutSpec("view.show_all_hidden", "Вид", "Показать все скрытые", "Alt+H", show_in_text=True),
     ShortcutSpec("view.section", "Вид", "Сечение 3D-вида (GL Clip)", "Alt+S"),
     ShortcutSpec("view.collisions", "Вид", "Живые коллизии 3D", "Alt+C"),
     # Инструменты

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import QByteArray, QPoint, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -23,6 +23,7 @@ from domain.joint import (
     get_single_fastener_info,
     is_single_joint_record,
 )
+from domain.visibility import count_hidden_panels, panel_is_visible
 from infra.logging_setup import get_logger
 from models.panel import Block, Panel
 from ui.panels.panel_modifiers_widget import format_modifier_summary
@@ -110,6 +111,8 @@ class StructureDock(QDockWidget):
     # Выбор и удаление обработки панели: (panel, mod_uid)
     modifier_selected = pyqtSignal(object, str)
     modifier_delete_requested = pyqtSignal(object, str)
+    # Управление видимостью панелей из ПКМ-меню дерева: (action, list[Panel])
+    visibility_action_requested = pyqtSignal(str, list)
 
     def __init__(self, parent=None):
         super().__init__("Структура модели", parent)
@@ -200,6 +203,7 @@ class StructureDock(QDockWidget):
                 p_item = QTreeWidgetItem(parent_root, [panel.name, "", panel.code])
                 p_item.setIcon(0, self._icons["panel"])
                 p_item.setData(0, Qt.ItemDataRole.UserRole, panel)
+                self._style_panel_visibility_item(p_item, panel)
                 self._append_panel_modifiers(p_item, panel)
 
         # 2. Пользовательские блоки (is_root=False) и их панели
@@ -218,6 +222,7 @@ class StructureDock(QDockWidget):
                 p_item = QTreeWidgetItem(b_item, [panel.name, p_pos, panel.code])
                 p_item.setIcon(0, self._icons["panel"])
                 p_item.setData(0, Qt.ItemDataRole.UserRole, panel)
+                self._style_panel_visibility_item(p_item, panel)
                 self._append_panel_modifiers(p_item, panel)
 
         # 3. Одиночная фурнитура (прямые листовые элементы) и стыки (узлы-контейнеры) без позиций
@@ -654,14 +659,58 @@ class StructureDock(QDockWidget):
                     return
 
         panels = self._collect_selected_panels()
-        if not panels:
+        hidden_total = count_hidden_panels(self.blocks_ref)
+        if not panels and hidden_total == 0:
             return
 
         menu = QMenu(self)
-        act_create_block = menu.addAction(self._icons["block"], "Создать блок…")
+        act_create_block = None
+        act_hide_sel = None
+        act_hide_unsel = None
+        act_show_sel = None
+        act_show_all = None
+
+        if panels:
+            act_create_block = menu.addAction(self._icons["block"], "Создать блок…")
+            menu.addSeparator()
+            has_visible = any(panel_is_visible(p) for p in panels)
+            has_hidden = any(not panel_is_visible(p) for p in panels)
+            if has_visible:
+                act_hide_sel = menu.addAction("Скрыть выделенное")
+            act_hide_unsel = menu.addAction("Скрыть невыделенное")
+            if has_hidden:
+                act_show_sel = menu.addAction("Показать выделенное")
+        if hidden_total > 0:
+            if panels:
+                menu.addSeparator()
+            act_show_all = menu.addAction(f"Показать все скрытые ({hidden_total})")
+
         chosen = menu.exec(self.tree.viewport().mapToGlobal(pos))
+        if chosen is None:
+            return
         if chosen is act_create_block:
             self.create_block_requested.emit(panels)
+        elif chosen is act_hide_sel:
+            self.visibility_action_requested.emit("hide_selected", panels)
+        elif chosen is act_hide_unsel:
+            self.visibility_action_requested.emit("hide_unselected", panels)
+        elif chosen is act_show_sel:
+            self.visibility_action_requested.emit("show_selected", panels)
+        elif chosen is act_show_all:
+            self.visibility_action_requested.emit("show_all", [])
+
+    @staticmethod
+    def _style_panel_visibility_item(item: QTreeWidgetItem, panel: Panel) -> None:
+        """Приглушает текст скрытой панели в дереве структуры."""
+        if panel_is_visible(panel):
+            return
+        dim_brush = QBrush(QColor(current_theme().text_dim))
+        font = item.font(0)
+        font.setItalic(True)
+        for col in range(3):
+            item.setForeground(col, dim_brush)
+            item.setFont(col, font)
+        item.setText(0, f"{panel.name} (скрыта)")
 
     def _on_selection_changed(self) -> None:
         selected_items = self.tree.selectedItems()

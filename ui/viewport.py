@@ -60,12 +60,14 @@ from ui.viewport_core import (
     ViewportHoleNavMixin,
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
+    ViewportStretchModeMixin,
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
     ViewportMachiningModeMixin,
     ViewportGuideToolMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
+    ViewportVisibilityMenuMixin,
     ViewportKeyboardEventsMixin,
     _GL_ARRAYS_SEQ,
     _GPU_ID_SEQ,
@@ -97,12 +99,14 @@ class Viewport3D(
     ViewportHoleNavMixin,
     ViewportMeasureMixin,
     ViewportDragPasteMixin,
+    ViewportStretchModeMixin,
     ViewportResizeHandlesMixin,
     ViewportPanelPlacementMixin,
     ViewportMachiningModeMixin,
     ViewportGuideToolMixin,
     ViewportMousePressMoveMixin,
     ViewportMouseReleasePickMixin,
+    ViewportVisibilityMenuMixin,
     ViewportKeyboardEventsMixin,
     QOpenGLWidget,
 ):
@@ -121,6 +125,7 @@ class Viewport3D(
     auto_fastener_state_changed = pyqtSignal(bool, object)  # (active, AutoFastenerSession | None)
     guide_mode_changed = pyqtSignal(bool)
     guides_changed = pyqtSignal()
+    stretch_mode_changed = pyqtSignal(bool)
     panel_texture_direction_requested = pyqtSignal(object, str)  # (panel, new_direction)
 
 
@@ -289,6 +294,19 @@ class Viewport3D(
         self.drag_hover_desc: str = ""
         # Фиксация оси при Grab: None | "X" | "Y" | "Z"
         self.drag_axis_lock: str | None = None
+
+        # Инструмент «Резиновая нить» (Stretch, S)
+        self.stretch_mode: bool = False
+        self.stretch_stage: int = 0
+        self.stretch_rect: QRect | None = None
+        self.stretch_plan = None
+        self.stretch_base_point: np.ndarray | None = None
+        self.stretch_target_point: np.ndarray | None = None
+        self.stretch_hover_point: np.ndarray | None = None
+        self.stretch_hover_desc: str = ""
+        self.stretch_target_desc: str = ""
+        self.stretch_axis_lock: str | None = None
+        self.stretch_input_buffer: str = ""
 
         # Растягивание за углы и вытягивание торцов в 3D (Direct Face Push-Pull)
         self.resize_mode = False

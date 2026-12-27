@@ -14,12 +14,14 @@ from ui.viewport_core.auto_fastener_mode import ViewportAutoFastenerMixin
 from ui.viewport_core.hole_nav import ViewportHoleNavMixin
 from ui.viewport_core.measure_tool import ViewportMeasureMixin
 from ui.viewport_core.drag_paste import ViewportDragPasteMixin
+from ui.viewport_core.stretch_mode import ViewportStretchModeMixin
 from ui.viewport_core.resize_handles import ViewportResizeHandlesMixin
 from ui.viewport_core.panel_placement import ViewportPanelPlacementMixin
 from ui.viewport_core.machining_mode import ViewportMachiningModeMixin
 from ui.viewport_core.guide_tool import ViewportGuideToolMixin
 from ui.viewport_core.mouse_press_move import ViewportMousePressMoveMixin
 from ui.viewport_core.mouse_release_pick import ViewportMouseReleasePickMixin
+from ui.viewport_core.visibility_menu import ViewportVisibilityMenuMixin
 from ui.viewport_core.keyboard_events import ViewportKeyboardEventsMixin
 from ui.viewport_core.shaders import (
     _GL_ARRAYS_SEQ,
@@ -49,12 +51,14 @@ __all__ = [
     "ViewportHoleNavMixin",
     "ViewportMeasureMixin",
     "ViewportDragPasteMixin",
+    "ViewportStretchModeMixin",
     "ViewportResizeHandlesMixin",
     "ViewportPanelPlacementMixin",
     "ViewportMachiningModeMixin",
     "ViewportGuideToolMixin",
     "ViewportMousePressMoveMixin",
     "ViewportMouseReleasePickMixin",
+    "ViewportVisibilityMenuMixin",
     "ViewportKeyboardEventsMixin",
     "_GL_ARRAYS_SEQ",
     "_GPU_ID_SEQ",

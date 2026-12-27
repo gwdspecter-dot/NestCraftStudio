@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import numpy as np
 from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtWidgets import QMenu
 from app.undo import (
     EditJointCommand,
     MovePanelCommand,
@@ -16,12 +15,7 @@ from app.undo import (
 from cad import math3d
 from domain.joint import update_joint_fastener_slot_state
 from infra.logging_setup import get_logger
-from models.panel import Panel, normalize_texture_direction
-from ui.viewport_core.gl_textures import (
-    next_rotated_texture_direction,
-    resolve_panel_material_texture,
-    texture_direction_options_for_panel,
-)
+from models.panel import Panel
 
 _log = get_logger("viewport")
 
@@ -91,6 +85,9 @@ class ViewportMouseReleasePickMixin:
                     )
             self.is_dragging = False
             self.update()
+            return
+
+        if getattr(self, "stretch_mode", False) and self._handle_stretch_mouse_release(event):
             return
 
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -189,6 +186,12 @@ class ViewportMouseReleasePickMixin:
                         self._right_did_drag = False
                         self.is_dragging = False
                         self._show_panel_context_menu(picked_panel, event.globalPosition().toPoint())
+                        return
+                    if self._has_visibility_context_actions():
+                        self._right_press_pos = None
+                        self._right_did_drag = False
+                        self.is_dragging = False
+                        self._show_visibility_context_menu(event.globalPosition().toPoint())
                         return
             self._right_press_pos = None
             self._right_did_drag = False
@@ -552,6 +555,8 @@ class ViewportMouseReleasePickMixin:
         found_any = None
         for block in self.blocks:
             for p in block.panels:
+                if not getattr(p, "visible", True):
+                    continue
                 if hasattr(p, "world_corners"):
                     corners = p.world_corners()
                 else:
@@ -582,46 +587,6 @@ class ViewportMouseReleasePickMixin:
                     found_any = p
 
         self.panel_clicked.emit(found_any)
-
-    def _show_panel_context_menu(self, panel: Panel, global_pos) -> None:
-        """Контекстное меню по короткому ПКМ на панели в 3D (поворот/направление текстуры)."""
-        if not getattr(panel, "selected", False):
-            for blk in self.blocks:
-                blk.selected = False
-                for p in blk.panels:
-                    p.selected = (p is panel)
-            self.panel_clicked.emit(panel)
-            self.update()
-
-        menu = QMenu(self)
-        title_act = menu.addAction(f"Деталь: {panel.name}")
-        title_act.setEnabled(False)
-        menu.addSeparator()
-
-        ctx = getattr(self, "app_context", None)
-        catalog = getattr(ctx, "catalog", None) if ctx is not None else None
-        _tex_path, grain_dir = resolve_panel_material_texture(panel, catalog)
-        next_dir = next_rotated_texture_direction(panel, grain_dir)
-        act_rotate = menu.addAction("Повернуть текстуру на 90°")
-
-        dir_menu = menu.addMenu("Направление текстуры")
-        cur_dir = normalize_texture_direction(getattr(panel, "texture_direction", "auto"))
-        dir_actions: dict = {}
-        for label, code in texture_direction_options_for_panel(panel):
-            act = dir_menu.addAction(label)
-            act.setCheckable(True)
-            act.setChecked(cur_dir == code)
-            dir_actions[act] = code
-
-        chosen = menu.exec(global_pos)
-        if chosen is None:
-            return
-        if chosen is act_rotate:
-            self.panel_texture_direction_requested.emit(panel, next_dir)
-        elif chosen in dir_actions:
-            new_code = dir_actions[chosen]
-            if new_code != cur_dir:
-                self.panel_texture_direction_requested.emit(panel, new_code)
 
     def _is_transparent_pick_mode(self) -> bool:
         """True в режимах X-Ray / Каркас, где нужно выбирать детали внутри корпуса по рёбрам."""

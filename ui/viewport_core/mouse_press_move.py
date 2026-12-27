@@ -42,6 +42,8 @@ class ViewportMousePressMoveMixin:
             # ViewCube: захват для клика (грань/ребро/угол/Home) или вращения перетаскиванием куба
             if self._begin_viewcube_interaction(event.pos().x(), event.pos().y()):
                 return
+            if getattr(self, "stretch_mode", False) and self._handle_stretch_mouse_press(event):
+                return
             # Точка привязки после Ctrl+C
             if self.clipboard_await_anchor and self.clipboard is not None:
                 pt, desc = self._find_target_snap_point(event.pos().x(), event.pos().y())
@@ -258,6 +260,9 @@ class ViewportMousePressMoveMixin:
                     _log.debug("Cursor update failed: %s", exc)
                 self.update()
             self.last_mouse_pos = event.pos()
+            return
+
+        if getattr(self, "stretch_mode", False) and self._handle_stretch_mouse_move(event):
             return
 
         # Активное перетаскивание крепежа вдоль оси стыка (одиночного или элемента стыка)
