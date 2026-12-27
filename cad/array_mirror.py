@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -116,7 +117,7 @@ def _mirror_panel_holes(holes: list[tuple], axis: str, dims: tuple[float, float,
             float(hole[2]),
             float(hole[3]),
             float(hole[4]),
-            str(hole[5] or "X").upper(),
+            str(hole[5] or "X").strip().upper(),
         )
         if ax == "X":
             hx = (w - hx - depth) if h_axis == "X" else (w - hx)
@@ -175,8 +176,18 @@ def _mirror_panel_grooves(grooves: list[Any], axis: str, dims: tuple[float, floa
     return out
 
 
-def _mirror_panel_edges(edges: dict[str, str] | None, axis: str) -> dict[str, str]:
-    """Меняет местами противоположные кромки при зеркальном отражении."""
+def _mirror_panel_edges(
+    edges: dict[str, str] | None,
+    axis: str,
+    dims: tuple[float, float, float] | None = None,
+) -> dict[str, str]:
+    """Меняет местами противоположные кромки при зеркальном отражении.
+
+    Согласовано с `Panel.get_saw_dimensions()`:
+    - `left` / `right` соответствуют торцам вдоль оси длины `length_axis` (наибольший габарит);
+    - `top` / `bottom` соответствуют торцам вдоль оси ширины `width_axis` (второй габарит);
+    - отражение вдоль оси толщины не меняет расположение кромок по периметру.
+    """
     base: dict[str, str] = {
         "top": "",
         "bottom": "",
@@ -187,6 +198,15 @@ def _mirror_panel_edges(edges: dict[str, str] | None, axis: str) -> dict[str, st
         for k, v in edges.items():
             base[k] = str(v or "")
     ax = str(axis or "X").upper()
+    if dims is not None and len(dims) == 3:
+        dim_map = {"X": float(dims[0]), "Y": float(dims[1]), "Z": float(dims[2])}
+        sorted_axes = sorted(dim_map.keys(), key=lambda a: dim_map[a], reverse=True)
+        length_axis, width_axis = sorted_axes[0], sorted_axes[1]
+        if ax == length_axis:
+            base["left"], base["right"] = base.get("right", ""), base.get("left", "")
+        elif ax == width_axis:
+            base["top"], base["bottom"] = base.get("bottom", ""), base.get("top", "")
+        return base
     if ax == "X":
         base["left"], base["right"] = base.get("right", ""), base.get("left", "")
     elif ax == "Y":
@@ -291,6 +311,53 @@ def _mirror_panel_modifiers(
     return out
 
 
+def _mirror_euler_xyz(rx_deg: float, ry_deg: float, rz_deg: float, axis: str) -> tuple[float, float, float]:
+    """Отражает составной поворот `Extrinsic.XYZ` (`R = Rz @ Ry @ Rx`) относительно плоскости `axis`.
+
+    Собственное вращение отражённой панели с уже отражёнными локальными фичами:
+    `R' = M @ R @ M`, где `M = diag(sx, sy, sz)` имеет `-1` по оси отражения (`det(R') = +1`).
+    """
+    if abs(rx_deg) < 1e-9 and abs(ry_deg) < 1e-9 and abs(rz_deg) < 1e-9:
+        return (0.0, 0.0, 0.0)
+    rx = math.radians(rx_deg)
+    ry = math.radians(ry_deg)
+    rz = math.radians(rz_deg)
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+
+    # R = Rz @ Ry @ Rx
+    r00 = cz * cy
+    r01 = cz * sy * sx - sz * cx
+    r02 = cz * sy * cx + sz * sx
+    r10 = sz * cy
+    r11 = sz * sy * sx + cz * cx
+    r12 = sz * sy * cx - cz * sx
+    r20 = -sy
+    r21 = cy * sx
+    r22 = cy * cx
+
+    s = (-1.0, 1.0, 1.0) if axis == "X" else ((1.0, -1.0, 1.0) if axis == "Y" else (1.0, 1.0, -1.0))
+    # R'[i, j] = s[i] * R[i, j] * s[j]
+    m00, m01, _m02 = s[0] * r00 * s[0], s[0] * r01 * s[1], s[0] * r02 * s[2]
+    m10, m11, _m12 = s[1] * r10 * s[0], s[1] * r11 * s[1], s[1] * r12 * s[2]
+    m20, m21, m22 = s[2] * r20 * s[0], s[2] * r21 * s[1], s[2] * r22 * s[2]
+
+    sin_y = max(-1.0, min(1.0, -m20))
+    new_ry = math.asin(sin_y)
+    if abs(math.cos(new_ry)) > 1e-7:
+        new_rx = math.atan2(m21, m22)
+        new_rz = math.atan2(m10, m00)
+    else:
+        new_rx = 0.0
+        new_rz = math.atan2(-m01, m11)
+    return (
+        round(math.degrees(new_rx), 6),
+        round(math.degrees(new_ry), 6),
+        round(math.degrees(new_rz), 6),
+    )
+
+
 def build_mirror_panel(
     panel: Panel,
     *,
@@ -357,20 +424,12 @@ def build_mirror_panel(
             dims,
             int(getattr(panel, "thickness_axis", 0)),
         )
-        clone.edges = _mirror_panel_edges(getattr(panel, "edges", None), ax)
-        # Отражение углов Эйлера для наклонной детали
+        clone.edges = _mirror_panel_edges(getattr(panel, "edges", None), ax, dims=dims)
+        # Матричное отражение углов Эйлера Extrinsic.XYZ (R' = M @ R @ M) для наклонной детали
         rx = float(getattr(panel, "rx", 0.0))
         ry = float(getattr(panel, "ry", 0.0))
         rz = float(getattr(panel, "rz", 0.0))
-        if ax == "X":
-            clone.ry = -ry
-            clone.rz = -rz
-        elif ax == "Y":
-            clone.rx = -rx
-            clone.rz = -rz
-        else:
-            clone.rx = -rx
-            clone.ry = -ry
+        clone.rx, clone.ry, clone.rz = _mirror_euler_xyz(rx, ry, rz, ax)
     else:
         clone.holes = [tuple(h[:6]) for h in (getattr(panel, "holes", []) or []) if h and len(h) >= 6]
 

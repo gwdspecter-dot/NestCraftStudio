@@ -583,6 +583,30 @@ def load_autosave(
     return res, meta_out
 
 
+def quarantine_autosave(autosave_path: str | Path) -> str | None:
+    """Переименовывает повреждённый файл автосохранения в `.broken` вместо удаления.
+
+    Возвращает путь к сохранённому карантинному файлу или `None`, если исходный файл
+    отсутствует либо переименование не удалось.
+    """
+    src = Path(autosave_path)
+    if not src.exists():
+        return None
+    base_dst = Path(f"{src}.broken")
+    dst = base_dst
+    idx = 1
+    while dst.exists():
+        dst = Path(f"{src}.broken.{idx}")
+        idx += 1
+    try:
+        os.replace(src, dst)
+        _log.warning("Damaged autosave quarantined: %s -> %s", src, dst)
+        return str(dst)
+    except OSError:
+        _log.exception("Failed to quarantine autosave file %s", src)
+        return None
+
+
 def clear_autosave(
     *,
     autosave_path: str | Path | None = None,

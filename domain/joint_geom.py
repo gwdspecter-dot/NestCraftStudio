@@ -108,8 +108,16 @@ def _find_joint_obb(panel_a, panel_b, tol: float = 2.5) -> Joint | None:
     ca, ua, ha = _panel_obb_arrays(panel_a)
     cb, ub, hb = _panel_obb_arrays(panel_b)
 
-    # Быстрая проверка по разделяющим осям (6 нормалей граней OBB)
-    for u in (ua[0], ua[1], ua[2], ub[0], ub[1], ub[2]):
+    # Полная 15-осевая SAT-проверка: 6 нормалей граней + 9 перекрёстных осей (ua[i] × ub[j])
+    sat_axes: list[np.ndarray] = [ua[0], ua[1], ua[2], ub[0], ub[1], ub[2]]
+    for i in range(3):
+        for j in range(3):
+            cross = np.cross(ua[i], ub[j])
+            norm = float(np.linalg.norm(cross))
+            if norm > 1e-6:
+                sat_axes.append(cross / norm)
+
+    for u in sat_axes:
         a0, a1 = _obb_interval(ca, ua, ha, u)
         b0, b1 = _obb_interval(cb, ub, hb, u)
         if a1 < b0 - tol or b1 < a0 - tol:

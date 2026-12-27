@@ -1,4 +1,4 @@
-"""B-Rep rebuild: фоновый QThreadPool (1 поток) для пустых плит и синхронная пересборка для плит с вырезами."""
+"""B-Rep rebuild: фоновый QThreadPool (1 поток) для асинхронной пересборки геометрии панелей."""
 
 from __future__ import annotations
 
@@ -351,11 +351,11 @@ class GeometryService(QObject):
         )
 
         has_features = bool(snap.grooves or snap.holes or snap.modifiers)
-        # Панели с пазами/отверстиями/обработками пересобираются синхронно в вызывающем потоке,
-        # чтобы сразу получать точный solid и сетку с вырезами (вызовы OCC всё равно
-        # сериализуются глобальным _OCC_LOCK и однопоточным пулом).
-        # Пустые плиты без вырезов перестраиваются асинхронно в QThreadPool.
-        if sync or has_features or self._pool is None:
+        # При наличии пула все панели (включая детали с пазами/отверстиями/обработками)
+        # пересобираются асинхронно в однопоточном QThreadPool под _OCC_LOCK,
+        # не блокируя UI-поток; синхронный путь остаётся для явного sync=True
+        # или headless-режима без Qt (self._pool is None).
+        if sync or self._pool is None:
             try:
                 _log.info(
                     "B-Rep rebuild sync panel_id=%s gen=%s grooves=%s holes=%s mods=%s",

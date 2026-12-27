@@ -88,7 +88,10 @@ class UndoStack:
         else:
             self._undo.append(command)
             if len(self._undo) > self._limit:
-                self._undo.pop(0)
+                evicted = self._undo.pop(0)
+                if self._clean_top is None or self._clean_top is evicted:
+                    # Точка сохранения ушла за пределы лимита истории — откатом её не достичь
+                    self._clean_top = object()
         self._redo.clear()
         self._notify()
 
@@ -102,7 +105,11 @@ class UndoStack:
         if not self._undo:
             return None
         cmd = self._undo.pop()
-        cmd.undo()
+        try:
+            cmd.undo()
+        except Exception:
+            self._undo.append(cmd)
+            raise
         self._redo.append(cmd)
         self._notify()
         return cmd.description
@@ -111,7 +118,11 @@ class UndoStack:
         if not self._redo:
             return None
         cmd = self._redo.pop()
-        cmd.redo()
+        try:
+            cmd.redo()
+        except Exception:
+            self._redo.append(cmd)
+            raise
         self._undo.append(cmd)
         self._notify()
         return cmd.description

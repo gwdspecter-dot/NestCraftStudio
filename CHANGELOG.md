@@ -38,6 +38,31 @@
   - добавлен кэш статических VBO линий рёбер и каркаса отверстий (`StaticLineBatchCache`) с разделением базового слоя сцены (`solid`, `xray_hidden`, `xray_visible`) и слоя выделенных/наведённых деталей (`*_active`), чтобы вращение камеры и смена выделения не пересобирали геометрию линий всей сцены;
   - сверка осиротевших GPU-записей `_reconcile_panel_gpu()` выполняется только при изменении структуры сцены (флаг `_gpu_reconcile_dirty`);
   - в `CatalogService` добавлен счётчик ревизии `revision`, а `PropertiesDock` кэширует списки материалов/кромок и переиспользует таблицу и комбобоксы при переключении между панелями вместо повторных запросов к SQLite и пересоздания виджетов.
+- **Батчевое булево вычитание пазов и отверстий в B-Rep ядре и нагрузочный B-Rep-бенчмарк** (`cad/cad_kernel.py`, `tests/test_brep_benchmark_slow.py`, `tests/test_due_diligence_fixes.py`):
+  - в `CADKernel.build_panel_solid_data` пазы и цилиндры отверстий вычитаются одной батчевой операцией `solid.cut(*cutters)` вместо последовательного вычитания в цикле (с логированием и автоматическим откатом на поштучное вычитание при сбое OpenCASCADE), что ускорило пересборку сцены из 10 шкафов (80 панелей, 680 отверстий, 30 пазов) на ~30% по суммарному времени воркера и на ~37% по p95 на панель;
+  - добавлен `@pytest.mark.slow` нагрузочный бенчмарк `tests/test_brep_benchmark_slow.py` на реальном `build123d` с замером `apply_joints`, `UI-thread dispatch`, `worker B-Rep` и `find_scene_collisions`.
+
+### Fixed
+- **Асинхронная B-Rep пересборка панелей с отверстиями, пазами и обработками** (`app/geometry_service.py`, `tests/test_due_diligence_fixes.py`):
+  - убрано принудительное выполнение B-Rep в UI-потоке для панелей с отверстиями, пазами и модификаторами (`has_features`) — теперь все панели пересобираются асинхронно в однопоточном `QThreadPool` под `OCC_LOCK` с удержанием предыдущего меша, без блокировки интерфейса при массовой присадке (`apply_joints`), изменении размеров и зеркалировании.
+- **Поддержка знаковых осей отверстий в B-Rep ядре и валидация габаритов панели** (`cad/cad_kernel.py`, `cad/array_mirror.py`, `models/panel_core.py`, `tests/test_due_diligence_fixes.py`):
+  - добавлен разбор знаковых осей отверстий (`parse_hole_axis` → `('X'|'Y'|'Z', ±1)`) в `CADKernel.build_panel_solid_data`: знаковые оси (`+X`/`-X`/`+Y`/`-Y`, в том числе после зеркалирования `build_mirror_panel`) больше не проваливаются в ветку `Z` и корректно сверлятся в нужном направлении;
+  - добавлена валидация конечных и строго положительных габаритов (`width`, `height`, `depth > 0`) на границе создания `Panel` и в `CADKernel.build_panel_solid_data` до вызова OpenCASCADE `Box`.
+- **Защита данных в Undo/Redo, автосохранении и загрузке пустого корпуса** (`app/undo_base.py`, `infra/project_io.py`, `ui/main_window_core/project_io_actions.py`, `infra/project_serializer.py`, `tests/test_data_safety_fixes.py`):
+  - в `UndoStack.push` при вытеснении самой старой команды по лимиту истории точка сохранения сбрасывается в недостижимую (`mark_dirty`), если она была на пустом стеке или совпала с вытесненной командой — документ больше не считается «чистым» после >50 правок и полного отката;
+  - в `UndoStack.undo()` и `redo()` при исключении внутри команды она возвращается в исходный стек вместо потери;
+  - повреждённый файл автосохранения при ошибке восстановления переименовывается в `.broken` (`quarantine_autosave`) вместо удаления;
+  - пустой `ParametricCabinet` с явно сохранённым `panels: []` после загрузки проекта больше не пересоздаёт 7 панелей по умолчанию.
+- **Геометрия, присадка, драйверы и контроль технологичности отверстий** (`app/undo_panel_cmds.py`, `domain/issue_holes.py`, `domain/issues.py`, `domain/drivers.py`, `cad/array_mirror.py`, `domain/joint_geom.py`, `domain/joint_records.py`, `tests/test_geometry_and_tech_fixes.py`):
+  - `ResizePanelCommand` теперь пересчитывает ручные отверстия относительно краёв при изменении габаритов панели и точно восстанавливает исходные отверстия при Undo;
+  - добавлена проверка `check_hole_bounds_and_depth_in_blocks` в реестр `ISSUE_CHECKS`: фиксирует выход отверстий за пределы панели (`hole_out_of_bounds`), глубину сверления больше толщины/габарита (`hole_depth_exceeds_panel`) и превышение лимитов материала из каталога `max_drill_depth_face` / `max_drill_depth_edge` (`hole_depth_exceeds_material_limit`);
+  - в `domain/drivers.py` запрещены прямые самоссылки в персистентных драйверах (`width = w + 10`, `cur`) — повторный пересчёт больше не накапливает смещение;
+  - в `cad/array_mirror.py` зеркалирование поворота `rx`/`ry`/`rz` выполняется через матричное отражение `R' = M @ R @ M` с извлечением `Extrinsic.XYZ`, корректно сохраняя геометрию составных поворотов;
+  - в `domain/joint_geom.py:_find_joint_obb` добавлены 9 перекрёстных осей (полный 15-осевой SAT) для исключения ложных контактов повёрнутых OBB;
+  - в `JointRecord` неизвестный `preset_id` логируется и отмечается флагом `unknown_preset` с выводом предупреждения `joint_unknown_preset` в панель «Проблемы».
+- **Согласование отражения кромок с осями панели и стабилизация CI** (`cad/array_mirror.py`, `pyproject.toml`, `tests/test_high_priority_batch3.py`, `tests/test_render_engine_v019.py`, `tests/test_geometry_and_tech_fixes.py`):
+  - `_mirror_panel_edges` учитывает оси длины и ширины панели (`Panel.get_saw_dimensions()`), поэтому при зеркале вдоль оси толщины (например, по `X` для боковины `16×720×560`) кромки не переворачиваются, а при зеркале по `Z` корректно меняются `top ↔ bottom`;
+  - исправлен GUI-тест `test_tab_switch_syncs_view_actions_and_disconnects_previous_viewport` (переведён с устаревшего `render_mode` на `display_mode`) и добавлено `ui.favorite_materials_popup` в `[[tool.mypy.overrides]]` для совместимости с `mypy 2.5+` в CI.
 
 ## [0.0.28] - 2026-12-24
 

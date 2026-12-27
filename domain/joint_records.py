@@ -44,6 +44,7 @@ class JointRecord:
     preset_id: str = "confirmat_3"
     fastener_id: str = ""
     params: dict[str, Any] = field(default_factory=dict)
+    unknown_preset: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.uid = str(self.uid or "").strip() or str(uuid4())
@@ -53,6 +54,16 @@ class JointRecord:
 
         raw_params = dict(self.params) if isinstance(self.params, dict) else {}
         preset = get_fastener_preset(self.preset_id) or FASTENER_PRESETS.get(self.preset_id, {})
+        is_special_preset = self.preset_id in (JOINT_SCHEME_PRESET_ID, SINGLE_FASTENER_PRESET_ID)
+        if not preset and not is_special_preset:
+            self.unknown_preset = True
+            _log.warning(
+                "Unknown fastener preset_id=%r on JointRecord uid=%s; fallback defaults applied",
+                self.preset_id,
+                self.uid,
+            )
+        else:
+            self.unknown_preset = False
 
         if not self.fastener_id:
             self.fastener_id = str(

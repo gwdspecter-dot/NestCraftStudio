@@ -25,7 +25,7 @@ from domain.validation import (
 )
 from infra.logging_setup import get_logger
 from infra.project_io import _panel_to_dict
-from models.panel import assign_block_positions, bind_scene_blocks
+from models.panel import ParametricCabinet, assign_block_positions, bind_scene_blocks
 from models.panel_modifiers import normalize_modifiers_list
 
 _log = get_logger("undo")
@@ -328,6 +328,11 @@ class ResizePanelCommand(Command):
         self.panel = panel
         self.old_box = tuple(float(v) for v in old_box)
         self.new_box = tuple(float(v) for v in new_box)
+        self._old_holes = [tuple(h) for h in (getattr(panel, "holes", None) or [])]
+        self._old_joint_hole_map = {
+            k: [tuple(h) for h in v]
+            for k, v in (getattr(panel, "joint_hole_map", None) or {}).items()
+        }
 
     def can_merge_with(self, next_cmd: Command) -> bool:
         return isinstance(next_cmd, ResizePanelCommand) and next_cmd.panel is self.panel
@@ -336,9 +341,27 @@ class ResizePanelCommand(Command):
         if isinstance(next_cmd, ResizePanelCommand):
             self.new_box = next_cmd.new_box
 
-    def _apply(self, box: tuple) -> None:
+    def _remap_manual_holes_for_box(self, target_box: tuple) -> None:
+        """Пересчитывает ручные отверстия от исходных габаритов к целевым."""
+        if not self._old_holes:
+            return
+        ow, oh, od = self.old_box[3], self.old_box[4], self.old_box[5]
+        nw, nh, nd = target_box[3], target_box[4], target_box[5]
+        manual_holes = [h for h in self._old_holes if len(h) < 7 or not h[6]]
+        tagged_holes = [h for h in self._old_holes if len(h) >= 7 and h[6]]
+        remapped_manual = ParametricCabinet._remap_holes(manual_holes, ow, oh, od, nw, nh, nd)
+        self.panel.holes = [*remapped_manual, *tagged_holes]
+
+    def _apply(self, box: tuple, *, restoring_old: bool) -> None:
         self.panel.x, self.panel.y, self.panel.z = box[0], box[1], box[2]
         self.panel.width, self.panel.height, self.panel.depth = box[3], box[4], box[5]
+        if restoring_old:
+            self.panel.holes = [tuple(h) for h in self._old_holes]
+            self.panel.joint_hole_map = {
+                k: [tuple(h) for h in v] for k, v in self._old_joint_hole_map.items()
+            }
+        else:
+            self._remap_manual_holes_for_box(box)
         if hasattr(self.panel, "lock_thickness_to_material"):
             self.panel.lock_thickness_to_material()
         self.panel._gl_arrays = None
@@ -346,10 +369,10 @@ class ResizePanelCommand(Command):
         _reapply_panel_block_joints(self.panel)
 
     def redo(self) -> None:
-        self._apply(self.new_box)
+        self._apply(self.new_box, restoring_old=False)
 
     def undo(self) -> None:
-        self._apply(self.old_box)
+        self._apply(self.old_box, restoring_old=True)
 
 
 class EditPropertyCommand(Command):

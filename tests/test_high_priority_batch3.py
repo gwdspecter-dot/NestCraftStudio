@@ -92,12 +92,12 @@ def test_tab_switch_syncs_view_actions_and_disconnects_previous_viewport(
         win = MainWindow(context=ctx)
         try:
             vp_a = win._create_workspace_viewport("Вкладка A")
-            vp_a.render_mode = "wireframe"
+            vp_a.display_mode = "wireframe"
             vp_a.section_enabled = True
             vp_a.ghost_others_mode = True
 
             vp_b = win._create_workspace_viewport("Вкладка B")
-            vp_b.render_mode = "solid"
+            vp_b.display_mode = "solid"
             vp_b.section_enabled = False
             vp_b.ghost_others_mode = False
 

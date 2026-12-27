@@ -19,6 +19,23 @@ from cad.panel_modifiers_brep import apply_panel_modifiers_brep
 OCC_LOCK = threading.Lock()
 
 
+def parse_hole_axis(axis: object) -> tuple[str, int]:
+    """Разбирает ось отверстия в каноническую пару `(ось, направление)`: `('X'|'Y'|'Z', +1|-1)`."""
+    raw = str(axis or "Z").strip().upper()
+    sign = -1 if raw.startswith("-") else 1
+    if raw.startswith(("+", "-")):
+        raw = raw[1:].strip()
+    if raw in ("X", "Y", "Z"):
+        return raw, sign
+    return "Z", 1
+
+
+def normalize_hole_axis(axis: object) -> str:
+    """Приводит ось отверстия к каноническому виду `'X'`, `'Y'` или `'Z'`."""
+    ax, _ = parse_hole_axis(axis)
+    return ax
+
+
 class CADKernel:
     """
     Промышленное твердотельное B-Rep ядро на базе OpenCASCADE (build123d).
@@ -45,48 +62,63 @@ class CADKernel:
         modifier_errors_out=None,
     ):
         """B-Rep из plain-данных (безопасно вызывать из worker-потока)."""
+        fw, fh, fd = float(width), float(height), float(depth)
+        if not (math.isfinite(fw) and math.isfinite(fh) and math.isfinite(fd)):
+            raise ValueError(
+                f"Габариты панели должны быть конечными числами: ({width!r}, {height!r}, {depth!r})"
+            )
+        if fw <= 0.0 or fh <= 0.0 or fd <= 0.0:
+            raise ValueError(
+                f"Габариты панели должны быть строго положительными (> 0 мм): ({fw}, {fh}, {fd})"
+            )
         solid = Box(
-            float(width), float(height), float(depth),
+            fw, fh, fd,
             align=(Align.MIN, Align.MIN, Align.MIN)
         )
         if modifiers:
-            dims = (float(width), float(height), float(depth))
+            dims = (fw, fh, fd)
             t_ax = (
                 int(thickness_axis) % 3
                 if thickness_axis is not None
                 else int(min(range(3), key=lambda i: dims[i]))
             )
             solid, mod_errors = apply_panel_modifiers_brep(
-                solid, float(width), float(height), float(depth), t_ax, modifiers
+                solid, fw, fh, fd, t_ax, modifiers
             )
             if modifier_errors_out is not None and mod_errors:
                 modifier_errors_out.extend(mod_errors)
 
+        cutters: list[Any] = []
         for groove in grooves or []:
             gx, gy, gz, gw, gh, gd = groove
-            cutter = Pos(gx, gy, gz) * Box(
-                gw, gh, gd,
-                align=(Align.MIN, Align.MIN, Align.MIN)
+            cutters.append(
+                Pos(gx, gy, gz)
+                * Box(gw, gh, gd, align=(Align.MIN, Align.MIN, Align.MIN))
             )
-            solid = solid - cutter
 
         # Overshoot только там, где конец цилиндра лежит НА ГРАНИ панели.
         # Сквозное: вылет с обоих концов (анти-копланарность OCC).
         # Глухое: вылет только у входа — слепой конец не углубляется на 0.5 мм (план §1.6).
         overshoot = 0.5
         face_tol = 1e-3
-        fw, fh, fd = float(width), float(height), float(depth)
         for hole in holes or []:
-            hx, hy, hz, radius, length, axis = hole[:6]
+            hx, hy, hz, radius, length, raw_axis = hole[:6]
+            axis, axis_sign = parse_hole_axis(raw_axis)
             length = float(length)
             hx, hy, hz = float(hx), float(hy), float(hz)
 
             if axis == "X":
-                start, end, dim = hx, hx + length, fw
+                start, end, dim = (
+                    (hx - length, hx, fw) if axis_sign < 0 else (hx, hx + length, fw)
+                )
             elif axis == "Y":
-                start, end, dim = hy, hy + length, fh
+                start, end, dim = (
+                    (hy - length, hy, fh) if axis_sign < 0 else (hy, hy + length, fh)
+                )
             else:
-                start, end, dim = hz, hz + length, fd
+                start, end, dim = (
+                    (hz - length, hz, fd) if axis_sign < 0 else (hz, hz + length, fd)
+                )
 
             start_on_face = start <= face_tol
             end_on_face = end >= (dim - face_tol)
@@ -98,17 +130,43 @@ class CADKernel:
                 radius=float(radius), height=cyl_len,
                 align=(Align.CENTER, Align.CENTER, Align.MIN)
             )
-            shift_x, shift_y, shift_z = 0.0, 0.0, 0.0
+            px, py, pz = hx, hy, hz
             if axis == "X":
                 cyl = Rot(0, 90, 0) * cyl
-                shift_x = -start_o
+                px = start - start_o
             elif axis == "Y":
                 cyl = Rot(-90, 0, 0) * cyl
-                shift_y = -start_o
+                py = start - start_o
             else:
-                shift_z = -start_o
+                pz = start - start_o
 
-            solid = solid - (Pos(hx + shift_x, hy + shift_y, hz + shift_z) * cyl)
+            cutters.append(Pos(px, py, pz) * cyl)
+
+        if len(cutters) == 1:
+            solid = solid - cutters[0]
+        elif len(cutters) >= 2:
+            # Батчевое булево вычитание в OCC за один вызов вместо N последовательных cut
+            # ускоряет панели с присадкой в несколько раз; при сбое OCC — откат на поштучное.
+            cut_fn = getattr(solid, "cut", None)
+            batch_ok = False
+            if callable(cut_fn):
+                try:
+                    batch_solid = cut_fn(*cutters)
+                    is_valid = getattr(batch_solid, "is_valid", True)
+                    if callable(is_valid):
+                        is_valid = is_valid()
+                    if batch_solid is not None and bool(is_valid):
+                        solid = batch_solid
+                        batch_ok = True
+                except Exception:  # noqa: BLE001 — граница OpenCASCADE boolean cut
+                    logging.getLogger("nestcraft.cad_kernel").warning(
+                        "Batch B-Rep cut failed for %d cutters; falling back to sequential cut",
+                        len(cutters),
+                        exc_info=True,
+                    )
+            if not batch_ok:
+                for cutter in cutters:
+                    solid = solid - cutter
 
         # Поворот вокруг геометрического центра панели (не min-corner).
         # Порядок углов: Extrinsic.XYZ ≡ R = Rz @ Ry @ Rx (градусы).

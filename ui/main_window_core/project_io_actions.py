@@ -23,6 +23,7 @@ from infra.project_io import (
     find_all_recoverable_autosaves,
     is_supported_project_path,
     load_autosave,
+    quarantine_autosave,
     load_project,
     load_recent_files,
     remove_recent_file,
@@ -150,7 +151,12 @@ class MainWindowProjectIOMixin:
                 res, meta = load_autosave(autosave_path=cand)
             except Exception:
                 _log.exception("Failed to read autosave recovery file %s", cand)
-                clear_autosave(autosave_path=cand)
+                broken_path = quarantine_autosave(cand)
+                if broken_path and hasattr(self, "statusBar"):
+                    self.statusBar().showMessage(
+                        f"Повреждённое автосохранение сохранено как {Path(broken_path).name}",
+                        8000,
+                    )
                 continue
 
             proj_label = str(meta.get("project_name") or res.name or DEFAULT_PROJECT_NAME)

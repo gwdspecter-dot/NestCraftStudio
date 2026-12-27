@@ -97,6 +97,7 @@ module = [
     "ui.room_layout_tabs",
     "ui.catalog_browser",
     "ui.catalog_browser_actions",
+    "ui.favorite_materials_popup",
     "ui.bazis_import_dialog",
     "ui.fastener_constructor_dialog",
     "ui.fastener_constructor_table",

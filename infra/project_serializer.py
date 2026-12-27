@@ -174,7 +174,8 @@ def _block_to_dict(b: Block) -> dict:
 
 def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
     btype = d.get("type", "block")
-    panels_data = d.get("panels", [])
+    has_explicit_panels = "panels" in d and isinstance(d.get("panels"), list)
+    panels_data = d.get("panels", []) if has_explicit_panels else []
     is_assembly = bool(d.get("is_assembly", True))
     is_root = bool(d.get("is_root", False))
     raw_joints = d.get("joints") or []
@@ -209,7 +210,7 @@ def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
             code=d.get("code", "01.00"),
             uid=str(d.get("uid") or ""),
             joints=joints,
-            rebuild_on_init=not bool(panels_data),
+            rebuild_on_init=not has_explicit_panels,
             is_assembly=is_assembly,
         )
         cab.assoc_refs = assoc_refs

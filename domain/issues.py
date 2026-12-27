@@ -7,6 +7,7 @@ import math
 from typing import Callable
 
 from domain.assoc import AssocRef, evaluate_assoc_ref
+from domain.issue_holes import check_hole_bounds_and_depth_in_blocks
 from domain.issue_utils import (
     _panel_thickness_axis_name,
     _panel_thickness_mm,
@@ -657,6 +658,21 @@ def check_broken_joints_in_blocks(blocks) -> list[Issue]:
                 )
                 continue
 
+            if getattr(jr, "unknown_preset", False):
+                na = str(getattr(pa, "name", "") or "A")
+                nb = str(getattr(pb, "name", "") or "B")
+                issues.append(
+                    Issue(
+                        severity="warning",
+                        panel_uid=str(getattr(pa, "uid", "") or ""),
+                        code="joint_unknown_preset",
+                        message=(
+                            f"Стык «{na}» — «{nb}»: неизвестный пресет крепежа "
+                            f"«{getattr(jr, 'preset_id', '')}», применены параметры по умолчанию"
+                        ),
+                    )
+                )
+
             joint = find_joint_for_record(pa, pb, jr, all_panels=all_panels)
             if joint is None:
                 na = str(getattr(pa, "name", "") or "A")
@@ -720,6 +736,7 @@ ISSUE_CHECKS: list[Callable[[list], list[Issue]]] = [
     check_edge_width_in_blocks,
     check_fastener_issues_in_blocks,
     check_hole_edge_distance_in_blocks,
+    check_hole_bounds_and_depth_in_blocks,
     check_holes_in_grooves_in_blocks,
     check_panel_modifiers_in_blocks,
     check_holes_intersection_in_blocks,
@@ -773,6 +790,7 @@ __all__ = [
     "check_edge_width_in_blocks",
     "check_fastener_issues_in_blocks",
     "check_fastener_thickness_issue",
+    "check_hole_bounds_and_depth_in_blocks",
     "check_hole_edge_distance_in_blocks",
     "check_holes_in_grooves_in_blocks",
     "check_holes_intersection_in_blocks",

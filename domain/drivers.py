@@ -7,15 +7,44 @@
 
 from __future__ import annotations
 
+import ast
+import logging
 from typing import Any
 
 from domain.formula import context_vars_from_object, eval_math_expression, is_formula_text
-import logging
 
 _log = logging.getLogger("nestcraft.drivers")
 
 # Свойства, для которых разрешены drivers
 DRIVABLE_ATTRS = frozenset({"width", "height", "depth", "x", "y", "z"})
+
+# Переменные контекста, ссылающиеся на само вычисляемое свойство (запрещены в персистентном driver)
+_ATTR_SELF_VARS: dict[str, frozenset[str]] = {
+    "width": frozenset({"w", "width", "cur"}),
+    "height": frozenset({"h", "height", "cur"}),
+    "depth": frozenset({"d", "depth", "cur"}),
+    "x": frozenset({"x", "cur"}),
+    "y": frozenset({"y", "cur"}),
+    "z": frozenset({"z", "cur"}),
+}
+
+
+def driver_has_self_reference(attr: str, expr: str) -> bool:
+    """True, если выражение driver ссылается на само свойство `attr` (риск накопления при пересчёте)."""
+    forbidden = _ATTR_SELF_VARS.get(str(attr or "").strip().lower())
+    if not forbidden:
+        return False
+    norm = normalize_driver_expr(expr).replace("×", "*").replace("÷", "/")
+    if not norm:
+        return False
+    try:
+        tree = ast.parse(norm, mode="eval")
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id.lower() in forbidden:
+            return True
+    return False
 
 
 def should_persist_formula(raw: str) -> bool:
@@ -50,6 +79,10 @@ def parent_context_object(panel) -> Any | None:
 
 def evaluate_driver(expr: str, panel, *, attr: str | None = None) -> float:
     """Вычисляет выражение driver в контексте панели и родителя."""
+    if attr and driver_has_self_reference(attr, str(expr)):
+        raise ValueError(
+            f"Формула драйвера для '{attr}' не может ссылаться на само свойство: {expr!r}"
+        )
     parent = parent_context_object(panel)
     cur = None
     if attr and hasattr(panel, attr):
@@ -139,6 +172,10 @@ def set_driver(panel, attr: str, expr: str | None) -> None:
     if not should_persist_formula(str(expr)):
         panel.drivers.pop(attr, None)
         return
+    if driver_has_self_reference(attr, str(expr)):
+        raise ValueError(
+            f"Формула драйвера для '{attr}' не может ссылаться на само свойство: {expr!r}"
+        )
     panel.drivers[attr] = normalize_driver_expr(str(expr))
 
 

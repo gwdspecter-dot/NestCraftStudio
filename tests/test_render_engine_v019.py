@@ -480,10 +480,11 @@ class TestRenderEngineV019(unittest.TestCase):
                 new_pos_num="1.2",
                 mirror_features=True,
             )
-            # X: 2*300 - (0 + 16) = 584 мм
+            # X: 2*300 - (0 + 16) = 584 мм; для боковины 16×720×560 ось X — толщина,
+            # поэтому кромки по периметру Y/Z (left/right, top/bottom) не переворачиваются
             self.assertAlmostEqual(right_side.x, 584.0)
-            self.assertEqual(right_side.edges.get("left"), "ПВХ 0.4 мм")
-            self.assertEqual(right_side.edges.get("right"), "ПВХ 2 мм")
+            self.assertEqual(right_side.edges.get("left"), "ПВХ 2 мм")
+            self.assertEqual(right_side.edges.get("right"), "ПВХ 0.4 мм")
             # Отверстие на x=16 со стороны -X отражается в x=0 со стороны +X
             self.assertEqual(right_side.holes[0][0], 0.0)
             self.assertEqual(right_side.holes[0][5], "+X")

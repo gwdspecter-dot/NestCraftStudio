@@ -140,6 +140,16 @@ class Panel:
         self.width = float(self.width)
         self.height = float(self.height)
         self.depth = float(self.depth)
+        for dim_name, dim_val in (
+            ("width", self.width),
+            ("height", self.height),
+            ("depth", self.depth),
+        ):
+            if not math.isfinite(dim_val) or dim_val <= 0.0:
+                raise ValueError(
+                    f"Габарит панели '{self.name}' ({dim_name}={dim_val!r}) "
+                    "должен быть конечным положительным числом (> 0 мм)"
+                )
 
         raw_edges = self.edges if isinstance(self.edges, dict) else None
         norm_edges: dict[str, str] = {
