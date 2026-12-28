@@ -16,6 +16,12 @@ from infra._qt_compat import (
     pyqtSlot,
 )
 from cad.cad_kernel import CADKernel, OCC_LOCK as _OCC_LOCK
+from cad.mesh_cache import (
+    LocalMeshCache,
+    make_local_geometry_key,
+    transform_local_edges,
+    transform_local_mesh,
+)
 from infra.logging_setup import get_logger
 
 _log = get_logger("geometry")
@@ -103,24 +109,58 @@ class RebuildRunnable(QRunnable):
             return
         try:
             # Весь OCC (solid + tessellate) только в этом потоке; в UI уходит копия mesh.
-            mod_errors: list[str] = []
             has_features = bool(s.grooves or s.holes or s.modifiers)
-            with _OCC_LOCK:
-                solid = CADKernel.build_panel_solid_data(
-                    s.x, s.y, s.z, s.width, s.height, s.depth, s.grooves, s.holes,
-                    s.rx, s.ry, s.rz,
-                    modifiers=s.modifiers,
-                    thickness_axis=s.thickness_axis,
-                    modifier_errors_out=mod_errors,
+            cache_key = make_local_geometry_key(
+                s.width,
+                s.height,
+                s.depth,
+                s.thickness_axis,
+                s.grooves,
+                s.holes,
+                s.modifiers,
+            )
+            cached = self._service._mesh_cache.get(cache_key)
+            if cached is not None:
+                local_mesh, local_edges, mod_errors = cached
+            else:
+                mod_errors = []
+                with _OCC_LOCK:
+                    solid = CADKernel.build_panel_solid_data(
+                        0.0,
+                        0.0,
+                        0.0,
+                        s.width,
+                        s.height,
+                        s.depth,
+                        s.grooves,
+                        s.holes,
+                        0.0,
+                        0.0,
+                        0.0,
+                        modifiers=s.modifiers,
+                        thickness_axis=s.thickness_axis,
+                        modifier_errors_out=mod_errors,
+                    )
+                    local_mesh = _detach_mesh(CADKernel.get_render_mesh(solid))
+                    local_edges = (
+                        _detach_edge_data(CADKernel.get_edge_segments(solid))
+                        if has_features
+                        else None
+                    )
+                    # solid не передаём между потоками — OCC thread-affine
+                if GeometryService._is_non_empty_mesh(local_mesh):
+                    self._service._mesh_cache.put(cache_key, local_mesh, local_edges, mod_errors)
+
+            mesh = transform_local_mesh(
+                local_mesh, s.x, s.y, s.z, s.width, s.height, s.depth, s.rx, s.ry, s.rz
+            )
+            edge_data = (
+                transform_local_edges(
+                    local_edges, s.x, s.y, s.z, s.width, s.height, s.depth, s.rx, s.ry, s.rz
                 )
-                mesh = CADKernel.get_render_mesh(solid)
-                mesh = _detach_mesh(mesh)
-                edge_data = (
-                    _detach_edge_data(CADKernel.get_edge_segments(solid))
-                    if has_features
-                    else None
-                )
-                # solid не передаём между потоками — OCC thread-affine
+                if has_features
+                else None
+            )
             self._service.store_rebuild_result(
                 s.panel_id, s.generation, mesh, None, mod_errors, edge_data=edge_data
             )
@@ -182,6 +222,7 @@ class GeometryService(QObject):
         self._next_panel_token: int = 1
         self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str], Any]] = {}
         self._result_lock = threading.Lock()
+        self._mesh_cache = LocalMeshCache(max_entries=256)
 
         self.worker_finished.connect(self._on_finished)
         self.worker_failed.connect(self._on_failed)
@@ -246,6 +287,7 @@ class GeometryService(QObject):
             try:
                 if _qt_obj_alive(inst):
                     inst._panel_refs.clear()
+                    inst._mesh_cache.clear()
                     with inst._result_lock:
                         inst._result_store.clear()
             except Exception as exc:

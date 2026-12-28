@@ -41,6 +41,8 @@
 - **Батчевое булево вычитание пазов и отверстий в B-Rep ядре и нагрузочный B-Rep-бенчмарк** (`cad/cad_kernel.py`, `tests/test_brep_benchmark_slow.py`, `tests/test_due_diligence_fixes.py`):
   - в `CADKernel.build_panel_solid_data` пазы и цилиндры отверстий вычитаются одной батчевой операцией `solid.cut(*cutters)` вместо последовательного вычитания в цикле (с логированием и автоматическим откатом на поштучное вычитание при сбое OpenCASCADE), что ускорило пересборку сцены из 10 шкафов (80 панелей, 680 отверстий, 30 пазов) на ~30% по суммарному времени воркера и на ~37% по p95 на панель;
   - добавлен `@pytest.mark.slow` нагрузочный бенчмарк `tests/test_brep_benchmark_slow.py` на реальном `build123d` с замером `apply_joints`, `UI-thread dispatch`, `worker B-Rep` и `find_scene_collisions`.
+- **Потокобезопасный LRU-кэш локальных B-Rep сеток и рёбер** (`cad/mesh_cache.py`, `app/geometry_service.py`, `tests/test_mesh_cache.py`):
+  - в `GeometryService` добавлен `LocalMeshCache` (до 256 уникальных локальных форм по габаритам, `thickness_axis`, пазам, отверстиям без `joint_uid` и модификаторам); при попадании в кэш (одинаковые детали в разных корпусах, перемещение или поворот панели) OpenCASCADE не вызывается — к локальному мешу и рёбрам применяется векторная трансформация `numpy` (`Extrinsic.XYZ`).
 
 ### Fixed
 - **Асинхронная B-Rep пересборка панелей с отверстиями, пазами и обработками** (`app/geometry_service.py`, `tests/test_due_diligence_fixes.py`):
