@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from domain.assoc import AssocRef, apply_assoc_refs
 from infra.logging_setup import get_logger
 from infra.project_io import _block_to_dict, _panel_to_dict
 from models.panel import Block, Panel, ParametricCabinet, new_uid
@@ -90,6 +91,7 @@ def _remap_hole_joint_uids(
     holes: list,
     uid_map: dict[str, str],
     valid_joint_uids: set[str] | None = None,
+    valid_assoc_uids: set[str] | None = None,
 ) -> list:
     out = []
     for h in holes or []:
@@ -98,6 +100,12 @@ def _remap_hole_joint_uids(
             continue
         if len(h) >= 7 and h[6]:
             old = str(h[6]).strip()
+            if old.startswith("a:"):
+                if valid_assoc_uids is not None and old[2:] in valid_assoc_uids:
+                    # Ассоциативное отверстие будет пересоздано через apply_assoc_refs с новым uid
+                    continue
+                out.append(tuple(h[:6]))
+                continue
             if valid_joint_uids is not None and old not in valid_joint_uids:
                 # Стык не вошёл в копируемый набор — оставляем отверстие как ручное (6 полей)
                 out.append(tuple(h[:6]))
@@ -116,6 +124,7 @@ def _clone_panel_dict(
     dy: float,
     dz: float,
     valid_joint_uids: set[str] | None = None,
+    valid_assoc_uids: set[str] | None = None,
 ) -> Panel:
     from domain.joint import holes_equal
 
@@ -155,7 +164,12 @@ def _clone_panel_dict(
     # holes: remap joint_uid labels (и проставить метку для legacy 6-элементных дырок из joint_hole_map)
     raw_holes = d.get("holes") or []
     remapped_holes = []
-    for h in _remap_hole_joint_uids(raw_holes, uid_map, valid_joint_uids=valid_joint_uids):
+    for h in _remap_hole_joint_uids(
+        raw_holes,
+        uid_map,
+        valid_joint_uids=valid_joint_uids,
+        valid_assoc_uids=valid_assoc_uids,
+    ):
         if not h or len(h) < 6:
             remapped_holes.append(list(h) if isinstance(h, (list, tuple)) else h)
             continue
@@ -221,17 +235,37 @@ def _clone_block_dict(bd: dict, dx: float, dy: float, dz: float) -> Block:
     uid_map: dict[str, str] = {}
     raw_panel_dicts = list(bd.get("panels") or [])
     raw_joint_dicts = list(bd.get("joints") or [])
+    raw_assoc_dicts = list(bd.get("assoc_refs") or [])
     src_panel_uids = {
         str(pd.get("uid") or "")
         for pd in raw_panel_dicts
         if isinstance(pd, dict) and str(pd.get("uid") or "")
     }
     valid_joint_uids = _prepopulate_joint_uids(raw_joint_dicts, src_panel_uids, uid_map)
+    valid_assoc_uids = {
+        str(ad.get("uid") or "").strip()
+        for ad in raw_assoc_dicts
+        if isinstance(ad, dict)
+        and str(ad.get("uid") or "").strip()
+        and str(ad.get("target_uid") or "").strip() in src_panel_uids
+        and (
+            bool(ad.get("fixed", False))
+            or str(ad.get("source_uid") or "").strip() in src_panel_uids
+        )
+    }
 
     panels = []
     for pd in raw_panel_dicts:
         panels.append(
-            _clone_panel_dict(pd, uid_map, dx, dy, dz, valid_joint_uids=valid_joint_uids)
+            _clone_panel_dict(
+                pd,
+                uid_map,
+                dx,
+                dy,
+                dz,
+                valid_joint_uids=valid_joint_uids,
+                valid_assoc_uids=valid_assoc_uids,
+            )
         )
 
     btype = bd.get("type") or "block"
@@ -319,6 +353,48 @@ def _clone_block_dict(bd: dict, dx: float, dy: float, dz: float) -> Block:
             apply_joints(block)
         except Exception:  # noqa: BLE001 — граница apply_joints
             _log.exception("apply_joints after clone failed")
+
+    # AssocRef с перенацеленными target_uid/source_uid и очисткой устаревших ключей
+    if raw_assoc_dicts:
+        new_assocs = []
+        old_assoc_uids: set[str] = set()
+        for ad in raw_assoc_dicts:
+            if not isinstance(ad, dict):
+                continue
+            old_a_uid = str(ad.get("uid") or "").strip()
+            if old_a_uid:
+                old_assoc_uids.add(old_a_uid)
+            t_old = str(ad.get("target_uid") or "").strip()
+            s_old = str(ad.get("source_uid") or "").strip()
+            nt = uid_map.get(t_old)
+            ns = uid_map.get(s_old)
+            if not nt or (s_old and not ns and not bool(ad.get("fixed", False))):
+                continue
+            ad_copy = dict(ad)
+            ad_copy["uid"] = new_uid()
+            ad_copy["target_uid"] = nt
+            ad_copy["source_uid"] = ns or ""
+            new_assocs.append(AssocRef.from_dict(ad_copy))
+        for p in panels:
+            if getattr(p, "assoc_hole_map", None):
+                p.assoc_hole_map = {}
+            if old_assoc_uids and getattr(p, "holes", None):
+                # Удаляем старые отверстия с меткой a:<old_uid>, чтобы apply_assoc_refs поставил свежие
+                p.holes = [
+                    h
+                    for h in p.holes
+                    if not (
+                        len(h) >= 7
+                        and str(h[6] or "").strip().startswith("a:")
+                        and str(h[6] or "").strip()[2:] in old_assoc_uids
+                    )
+                ]
+        block.assoc_refs = new_assocs
+        if new_assocs:
+            try:
+                apply_assoc_refs(block)
+            except Exception:  # noqa: BLE001 — граница apply_assoc_refs
+                _log.exception("apply_assoc_refs after clone failed")
     return block
 
 

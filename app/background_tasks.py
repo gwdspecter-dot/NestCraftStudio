@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import threading
 from typing import Any, Callable, Optional
 
 from infra._qt_compat import (
@@ -229,6 +230,8 @@ class BackgroundTaskManager(QObject):
         self._seq: int = 0
         self._latest_by_kind: dict[str, int] = {}
         self._active_runnables: dict[int, BackgroundTaskRunnable] = {}
+        self._autosave_lock = threading.Lock()
+        self._autosave_latest_rev: dict[str, int] = {}
 
         self.task_finished.connect(self._cleanup_runnable)
         self.task_failed.connect(self._cleanup_runnable)
@@ -303,7 +306,11 @@ class BackgroundTaskManager(QObject):
         sync: bool = False,
     ) -> int:
         """Создаёт снимок сцены на вызывающем потоке и записывает файл автосохранения в фоне."""
-        from infra.project_io import create_autosave_snapshot, write_autosave_snapshot
+        from infra.project_io import (
+            autosave_file_path,
+            create_autosave_snapshot,
+            write_autosave_snapshot,
+        )
 
         if isinstance(blocks_or_snapshot, dict) and "autosave_meta" in blocks_or_snapshot:
             snapshot = blocks_or_snapshot
@@ -317,9 +324,28 @@ class BackgroundTaskManager(QObject):
                 pid=pid,
             )
 
+        meta = snapshot.get("autosave_meta") if isinstance(snapshot, dict) else None
+        raw_target = autosave_path
+        if raw_target is None and isinstance(meta, dict):
+            raw_target = meta.get("autosave_file")
+        resolved_target = (
+            Path(raw_target)
+            if raw_target is not None
+            else autosave_file_path(base_dir, pid=pid)
+        )
+        path_key = str(resolved_target.resolve())
+        with self._autosave_lock:
+            rev = self._autosave_latest_rev.get(path_key, 0) + 1
+            self._autosave_latest_rev[path_key] = rev
+
         def _work(snap: dict, progress_cb: Callable[[int, int, str], None]) -> Path:
             progress_cb(1, 2, "Автосохранение: сериализация снимка…")
-            written_path = write_autosave_snapshot(snap, autosave_path=autosave_path)
+            with self._autosave_lock:
+                if rev < self._autosave_latest_rev.get(path_key, 0):
+                    # Более новый снимок уже поставлен/записан — не перезаписываем его устаревшим
+                    progress_cb(2, 2, f"Автосохранение пропущено (устаревший снимок {resolved_target.name})")
+                    return resolved_target
+                written_path = write_autosave_snapshot(snap, autosave_path=autosave_path)
             progress_cb(2, 2, f"Автосохранение выполнено ({written_path.name})")
             return written_path
 

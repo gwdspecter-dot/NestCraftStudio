@@ -181,6 +181,9 @@ def test_cad_kernel_raises_importerror_without_build123d():
             sys.modules["build123d"] = saved_b123d
         if saved_ck is not None:
             sys.modules["cad.cad_kernel"] = saved_ck
+            cad_pkg = sys.modules.get("cad")
+            if cad_pkg is not None:
+                cad_pkg.cad_kernel = saved_ck
 
 
 def test_collision_error_not_cached_and_reported_as_unverified():

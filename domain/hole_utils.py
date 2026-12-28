@@ -58,8 +58,15 @@ def extract_manual_holes(panel) -> list[tuple]:
     raw_holes = list(getattr(panel, "holes", []) or [])
     jmap = getattr(panel, "joint_hole_map", None) or {}
 
+    # Стыки, у которых уже есть явно помеченные 7-м элементом отверстия (формат ≥0.0.8),
+    # не нуждаются в legacy-fallback по joint_hole_map — иначе совпавшее ручное отверстие
+    # может быть ошибочно поглощено записью из карты.
+    tagged_joint_uids = {uid for h in raw_holes if (uid := hole_joint_uid(h))}
+
     remaining_joint_holes: list[tuple] = []
-    for hlist in jmap.values():
+    for juid, hlist in jmap.items():
+        if str(juid or "").strip() in tagged_joint_uids:
+            continue
         for jh in hlist or []:
             if len(jh) >= 6:
                 remaining_joint_holes.append(hole_geometry(jh))
@@ -68,7 +75,6 @@ def extract_manual_holes(panel) -> list[tuple]:
     for h in raw_holes:
         if len(h) < 6:
             continue
-        # Явная метка стыка — не ручное
         if hole_joint_uid(h):
             continue
         # Метка ассоциативной ссылки (a:<uid>) — не ручное

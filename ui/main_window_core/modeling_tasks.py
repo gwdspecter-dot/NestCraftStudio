@@ -839,6 +839,13 @@ class MainWindowModelingTasksMixin:
         if not target_vp:
             return
         all_panels = [p for b in target_vp.blocks for p in b.panels]
+        current_sig = CollisionAnalysisSnapshot.from_panels(all_panels).scene_sig
+        if result.scene_sig != current_sig:
+            _log.debug(
+                "Discard stale collision result (task_id=%s): scene changed during analysis",
+                task_id,
+            )
+            return
         live_hits = result.resolve_for_panels(all_panels)
         has_errors = any(vol is None for _, _, vol in live_hits)
         if hasattr(target_vp, "doc_state"):

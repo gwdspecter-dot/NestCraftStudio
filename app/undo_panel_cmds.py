@@ -12,6 +12,7 @@ from domain.drivers import (
     apply_panel_drivers,
     clear_driver,
     set_driver,
+    validate_driver,
 )
 from domain.joint import apply_joints
 from domain.relations import (
@@ -731,6 +732,13 @@ class EditPropertyCommand(Command):
                 clear_driver(self.obj, self.attr_name)
 
     def redo(self) -> None:
+        # Валидируем формулу драйвера ДО мутации свойства, чтобы при ошибке модель осталась нетронутой
+        if (
+            self.formula_expr
+            and hasattr(self.obj, "drivers")
+            and self.attr_name in DRIVABLE_ATTRS
+        ):
+            validate_driver(self.obj, self.attr_name, self.formula_expr)
         self._apply_value(self.new_val)
         # material extras применяются внутри _after_change, чтобы не дублировать
         if self.attr_name == "material" and self._new_material_id is not None:

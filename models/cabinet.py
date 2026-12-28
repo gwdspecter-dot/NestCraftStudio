@@ -6,7 +6,7 @@ import re
 from typing import Optional
 
 from models import hooks as _hooks
-from models.panel_core import Panel, new_uid
+from models.panel_core import Panel, new_uid, parse_hole_axis
 
 
 class Block:
@@ -396,12 +396,14 @@ class ParametricCabinet(Block):
                 radius = float(rest[0])
                 depth = float(rest[1])
                 axis = rest[2] if len(rest) >= 3 else "Z"
-                ax = str(axis).upper()
-                if ax == "X" and abs(depth - old_w) < 1.5:
+                ax, _ = parse_hole_axis(axis)
+                # Строгий допуск 0.25 мм: глухое отверстие со стенкой 1 мм не должно становиться сквозным
+                through_tol = 0.25
+                if ax == "X" and abs(depth - old_w) < through_tol:
                     depth = float(new_w)
-                elif ax == "Y" and abs(depth - old_h) < 1.5:
+                elif ax == "Y" and abs(depth - old_h) < through_tol:
                     depth = float(new_h)
-                elif ax == "Z" and abs(depth - old_d) < 1.5:
+                elif ax == "Z" and abs(depth - old_d) < through_tol:
                     depth = float(new_d)
                 lx = max(0.0, min(lx, max(0.0, new_w)))
                 ly = max(0.0, min(ly, max(0.0, new_h)))

@@ -51,6 +51,9 @@ def _real_build123d_cad_kernel():
             sys.modules["build123d"] = saved_b123d
         if saved_cad_kernel is not None:
             sys.modules["cad.cad_kernel"] = saved_cad_kernel
+            cad_pkg = sys.modules.get("cad")
+            if cad_pkg is not None:
+                cad_pkg.cad_kernel = saved_cad_kernel
 
 
 @pytest.mark.slow

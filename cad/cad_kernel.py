@@ -13,21 +13,11 @@ except ImportError:  # pragma: no cover
 from build123d import Box, Cylinder, Pos, Rot, Align, Rotation, Extrinsic
 import logging
 from cad.panel_modifiers_brep import apply_panel_modifiers_brep
+from models.panel_core import parse_hole_axis as parse_hole_axis
 
 
 # Глобальный замок B-Rep: OCC/build123d не потокобезопасны
 OCC_LOCK = threading.Lock()
-
-
-def parse_hole_axis(axis: object) -> tuple[str, int]:
-    """Разбирает ось отверстия в каноническую пару `(ось, направление)`: `('X'|'Y'|'Z', +1|-1)`."""
-    raw = str(axis or "Z").strip().upper()
-    sign = -1 if raw.startswith("-") else 1
-    if raw.startswith(("+", "-")):
-        raw = raw[1:].strip()
-    if raw in ("X", "Y", "Z"):
-        return raw, sign
-    return "Z", 1
 
 
 def normalize_hole_axis(axis: object) -> str:

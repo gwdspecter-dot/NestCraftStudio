@@ -63,6 +63,12 @@ def _real_b123d_kernel():
             sys.modules["cad.panel_modifiers_brep"] = saved_mods
         if saved_kernel is not None:
             sys.modules["cad.cad_kernel"] = saved_kernel
+        cad_pkg = sys.modules.get("cad")
+        if cad_pkg is not None:
+            if saved_mods is not None:
+                cad_pkg.panel_modifiers_brep = saved_mods
+            if saved_kernel is not None:
+                cad_pkg.cad_kernel = saved_kernel
 
 
 class _CapturingPool:

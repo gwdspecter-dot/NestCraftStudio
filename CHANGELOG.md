@@ -63,6 +63,19 @@
 - **Согласование отражения кромок с осями панели и стабилизация CI** (`cad/array_mirror.py`, `pyproject.toml`, `tests/test_high_priority_batch3.py`, `tests/test_render_engine_v019.py`, `tests/test_geometry_and_tech_fixes.py`):
   - `_mirror_panel_edges` учитывает оси длины и ширины панели (`Panel.get_saw_dimensions()`), поэтому при зеркале вдоль оси толщины (например, по `X` для боковины `16×720×560`) кромки не переворачиваются, а при зеркале по `Z` корректно меняются `top ↔ bottom`;
   - исправлен GUI-тест `test_tab_switch_syncs_view_actions_and_disconnects_previous_viewport` (переведён с устаревшего `render_mode` на `display_mode`) и добавлено `ui.favorite_materials_popup` в `[[tool.mypy.overrides]]` для совместимости с `mypy 2.5+` в CI.
+- **Точность пильных размеров, знаковых осей, владения отверстиями и буфера обмена** (`models/panel_core.py`, `models/cabinet.py`, `cad/cad_kernel.py`, `cad/array_mirror.py`, `domain/issues.py`, `domain/issue_holes.py`, `domain/hole_utils.py`, `app/clipboard.py`, `tests/test_audit_pass1_fixes.py`):
+  - `Panel.get_saw_dimensions()` и `_mirror_panel_edges()` используют единую функцию `panel_length_width_axes()`, исключающую `thickness_axis` до сортировки осей — на узких планках (например, `16×10×500`) кромка больше не уменьшает толщину плиты;
+  - единый разбор знаковых осей `parse_hole_axis()` вынесен в `models/panel_core.py` и подключён во всех проверках (`check_hole_groove_collision`, `_hole_segment_and_aabb`, `check_hole_edge_distance_in_blocks`, `_remap_holes`);
+  - в `check_hole_bounds_and_depth_in_blocks` добавлена проверка частичного выхода сверления за плиту вдоль оси сверления;
+  - в `ParametricCabinet._remap_holes` допуск определения сквозного отверстия сужен с `1.5` мм до `0.25` мм (глухое отверстие `99/100` больше не становится сквозным при растяжении);
+  - в `extract_manual_holes` помеченные `joint_uid` отверстия вычитаются из legacy-карты `joint_hole_map`, чтобы совпавшее по координатам ручное отверстие не исчезало при пересчёте;
+  - при копировании и вставке целого блока (`app/clipboard.py`) ассоциативные ссылки `AssocRef` перенацеливаются на новые `uid` панелей и пересчитываются;
+  - в slow-тестах восстановление `sys.modules["cad.cad_kernel"]` синхронизировано с атрибутом пакета `cad.cad_kernel`, устраняя зависимость от порядка запуска в общем процессе `pytest`.
+- **Граф зависимостей драйверов, атомарность `EditPropertyCommand` и версионирование фоновых задач** (`domain/drivers.py`, `app/undo_panel_cmds.py`, `app/background_tasks.py`, `ui/main_window_core/modeling_tasks.py`, `tests/test_audit_pass2_fixes.py`):
+  - в `domain/drivers.py` добавлены обнаружение взаимных циклов (`find_driver_cycle`, `validate_driver`) и топологический порядок пересчёта `apply_panel_drivers` — циклы вида `width = h + 1, height = w + 1` отклоняются, а ациклические цепочки пересчитываются идемпотентно;
+  - в `EditPropertyCommand.redo` формула драйвера валидируется до записи нового значения свойства, исключая частичное изменение модели при отказе команды;
+  - в `BackgroundTaskManager.submit_autosave` запись автосохранения сериализована по пути с проверкой ревизии снимка — задержанный старый снимок больше не перезаписывает более новый;
+  - в `_on_collision_result_ready` перед применением результатов фонового анализа коллизий проверяется актуальная `scene_sig` сцены — устаревшие пересечения после перемещения деталей отбрасываются.
 
 ## [0.0.28] - 2026-12-24
 

@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from models.panel import Panel
+from models.panel_core import panel_length_width_axes
 from models.panel_modifiers import PanelModifier, face_axes, panel_plane_axes
 
 
@@ -180,13 +181,14 @@ def _mirror_panel_edges(
     edges: dict[str, str] | None,
     axis: str,
     dims: tuple[float, float, float] | None = None,
+    thickness_axis: int | None = None,
 ) -> dict[str, str]:
     """Меняет местами противоположные кромки при зеркальном отражении.
 
-    Согласовано с `Panel.get_saw_dimensions()`:
-    - `left` / `right` соответствуют торцам вдоль оси длины `length_axis` (наибольший габарит);
-    - `top` / `bottom` соответствуют торцам вдоль оси ширины `width_axis` (второй габарит);
-    - отражение вдоль оси толщины не меняет расположение кромок по периметру.
+    Согласовано с `Panel.get_saw_dimensions()` и `panel_length_width_axes()`:
+    - `left` / `right` соответствуют торцам вдоль оси длины `length_axis`;
+    - `top` / `bottom` соответствуют торцам вдоль оси ширины `width_axis`;
+    - отражение вдоль оси толщины (`thickness_axis`) не меняет кромки по периметру.
     """
     base: dict[str, str] = {
         "top": "",
@@ -199,9 +201,9 @@ def _mirror_panel_edges(
             base[k] = str(v or "")
     ax = str(axis or "X").upper()
     if dims is not None and len(dims) == 3:
-        dim_map = {"X": float(dims[0]), "Y": float(dims[1]), "Z": float(dims[2])}
-        sorted_axes = sorted(dim_map.keys(), key=lambda a: dim_map[a], reverse=True)
-        length_axis, width_axis = sorted_axes[0], sorted_axes[1]
+        length_axis, width_axis = panel_length_width_axes(
+            dims[0], dims[1], dims[2], thickness_axis
+        )
         if ax == length_axis:
             base["left"], base["right"] = base.get("right", ""), base.get("left", "")
         elif ax == width_axis:
@@ -424,7 +426,12 @@ def build_mirror_panel(
             dims,
             int(getattr(panel, "thickness_axis", 0)),
         )
-        clone.edges = _mirror_panel_edges(getattr(panel, "edges", None), ax, dims=dims)
+        clone.edges = _mirror_panel_edges(
+            getattr(panel, "edges", None),
+            ax,
+            dims=dims,
+            thickness_axis=int(getattr(panel, "thickness_axis", 0)),
+        )
         # Матричное отражение углов Эйлера Extrinsic.XYZ (R' = M @ R @ M) для наклонной детали
         rx = float(getattr(panel, "rx", 0.0))
         ry = float(getattr(panel, "ry", 0.0))

@@ -18,33 +18,162 @@ _log = logging.getLogger("nestcraft.drivers")
 # Свойства, для которых разрешены drivers
 DRIVABLE_ATTRS = frozenset({"width", "height", "depth", "x", "y", "z"})
 
-# Переменные контекста, ссылающиеся на само вычисляемое свойство (запрещены в персистентном driver)
-_ATTR_SELF_VARS: dict[str, frozenset[str]] = {
-    "width": frozenset({"w", "width", "cur"}),
-    "height": frozenset({"h", "height", "cur"}),
-    "depth": frozenset({"d", "depth", "cur"}),
-    "x": frozenset({"x", "cur"}),
-    "y": frozenset({"y", "cur"}),
-    "z": frozenset({"z", "cur"}),
+# Переменные контекста, соответствующие свойствам самой панели
+_VAR_TO_ATTR: dict[str, str] = {
+    "w": "width",
+    "width": "width",
+    "h": "height",
+    "height": "height",
+    "d": "depth",
+    "depth": "depth",
+    "x": "x",
+    "y": "y",
+    "z": "z",
 }
+
+_MAX_DRIVER_EXPR_LEN = 200
+
+
+def extract_driver_deps(attr: str, expr: str) -> set[str]:
+    """Возвращает множество свойств панели из `DRIVABLE_ATTRS`, от которых зависит `expr`."""
+    norm = normalize_driver_expr(expr).replace("×", "*").replace("÷", "/")
+    if not norm or len(norm) > _MAX_DRIVER_EXPR_LEN:
+        return set()
+    try:
+        tree = ast.parse(norm, mode="eval")
+    except SyntaxError:
+        return set()
+    attr_key = str(attr or "").strip().lower()
+    deps: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Name):
+            continue
+        name = node.id.lower()
+        if name == "cur" and attr_key in DRIVABLE_ATTRS:
+            deps.add(attr_key)
+        elif name in _VAR_TO_ATTR:
+            deps.add(_VAR_TO_ATTR[name])
+    return deps
 
 
 def driver_has_self_reference(attr: str, expr: str) -> bool:
     """True, если выражение driver ссылается на само свойство `attr` (риск накопления при пересчёте)."""
-    forbidden = _ATTR_SELF_VARS.get(str(attr or "").strip().lower())
-    if not forbidden:
+    attr_key = str(attr or "").strip().lower()
+    if attr_key not in DRIVABLE_ATTRS:
         return False
-    norm = normalize_driver_expr(expr).replace("×", "*").replace("÷", "/")
-    if not norm:
-        return False
-    try:
-        tree = ast.parse(norm, mode="eval")
-    except SyntaxError:
-        return False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id.lower() in forbidden:
-            return True
-    return False
+    return attr_key in extract_driver_deps(attr_key, expr)
+
+
+def find_driver_cycle(drivers: dict[str, str]) -> list[str] | None:
+    """Ищет цикл в графе зависимостей `drivers` (прямая самоссылка или взаимный цикл).
+
+    Возвращает список имён атрибутов цикла или `None`, если граф ацикличен.
+    """
+    graph: dict[str, set[str]] = {}
+    for attr, expr in (drivers or {}).items():
+        ak = str(attr or "").strip().lower()
+        if ak in DRIVABLE_ATTRS and expr:
+            graph[ak] = extract_driver_deps(ak, str(expr))
+
+    # 0 = не посещён, 1 = в текущем пути, 2 = завершён
+    color: dict[str, int] = {k: 0 for k in graph}
+    path: list[str] = []
+
+    def _dfs(node: str) -> list[str] | None:
+        color[node] = 1
+        path.append(node)
+        for dep in graph.get(node, ()):
+            if dep not in graph:
+                continue
+            if color[dep] == 1:
+                idx = path.index(dep)
+                return path[idx:] + [dep]
+            if color[dep] == 0:
+                cyc = _dfs(dep)
+                if cyc is not None:
+                    return cyc
+        path.pop()
+        color[node] = 2
+        return None
+
+    for k in graph:
+        if color[k] == 0:
+            cyc = _dfs(k)
+            if cyc is not None:
+                return cyc
+    return None
+
+
+def _cyclic_driver_attrs(drivers: dict[str, str]) -> set[str]:
+    """Возвращает множество атрибутов, участвующих в циклах зависимостей."""
+    graph: dict[str, set[str]] = {
+        str(a).strip().lower(): extract_driver_deps(str(a), str(e))
+        for a, e in (drivers or {}).items()
+        if str(a).strip().lower() in DRIVABLE_ATTRS and e
+    }
+    in_cycle: set[str] = set()
+    for start in graph:
+        visited: set[str] = set()
+        stack = [d for d in graph[start] if d in graph]
+        while stack:
+            cur = stack.pop()
+            if cur == start:
+                in_cycle.add(start)
+                break
+            if cur in visited:
+                continue
+            visited.add(cur)
+            stack.extend(d for d in graph[cur] if d in graph)
+    return in_cycle
+
+
+def _topo_order_drivers(drivers: dict[str, str], target_attrs: set[str]) -> list[str]:
+    """Возвращает ациклический порядок вычисления драйверов (сначала зависимости, потом зависимые)."""
+    cyclic = _cyclic_driver_attrs(drivers)
+    if cyclic:
+        _log.warning("Cyclic panel drivers skipped: %s", sorted(cyclic))
+    active = [
+        a for a in drivers
+        if a in DRIVABLE_ATTRS and a in target_attrs and drivers.get(a) and a not in cyclic
+    ]
+    active_set = set(active)
+    deps_map = {a: extract_driver_deps(a, str(drivers[a])) & active_set for a in active}
+
+    ordered: list[str] = []
+    visited: set[str] = set()
+
+    def _visit(node: str) -> None:
+        if node in visited:
+            return
+        visited.add(node)
+        for dep in sorted(deps_map.get(node, ())):
+            _visit(dep)
+        ordered.append(node)
+
+    for a in active:
+        _visit(a)
+    return ordered
+
+
+def validate_driver(panel, attr: str, expr: str | None) -> None:
+    """Проверяет допустимость формулы драйвера до записи в модель (бросает ValueError при цикле)."""
+    attr_key = str(attr or "").strip().lower()
+    if attr_key not in DRIVABLE_ATTRS or expr is None or str(expr).strip() == "":
+        return
+    if not should_persist_formula(str(expr)):
+        return
+    norm = normalize_driver_expr(str(expr))
+    if driver_has_self_reference(attr_key, norm):
+        raise ValueError(
+            f"Формула драйвера для '{attr_key}' не может ссылаться на само свойство: {expr!r}"
+        )
+    existing = dict(getattr(panel, "drivers", None) or {})
+    existing[attr_key] = norm
+    cyc = find_driver_cycle(existing)
+    if cyc is not None:
+        raise ValueError(
+            f"Циклическая зависимость драйверов ({' → '.join(cyc)}) при задании {attr_key}={expr!r}"
+        )
 
 
 def should_persist_formula(raw: str) -> bool:
@@ -107,9 +236,9 @@ def apply_panel_drivers(panel, *, attrs: set[str] | None = None) -> list[str]:
         return []
     changed: list[str] = []
     target_attrs = attrs if attrs is not None else set(drivers.keys())
-    for attr, expr in list(drivers.items()):
-        if attr not in DRIVABLE_ATTRS or attr not in target_attrs:
-            continue
+    eval_order = _topo_order_drivers(drivers, target_attrs)
+    for attr in eval_order:
+        expr = drivers.get(attr)
         if not expr:
             continue
         try:
@@ -172,10 +301,7 @@ def set_driver(panel, attr: str, expr: str | None) -> None:
     if not should_persist_formula(str(expr)):
         panel.drivers.pop(attr, None)
         return
-    if driver_has_self_reference(attr, str(expr)):
-        raise ValueError(
-            f"Формула драйвера для '{attr}' не может ссылаться на само свойство: {expr!r}"
-        )
+    validate_driver(panel, attr, str(expr))
     panel.drivers[attr] = normalize_driver_expr(str(expr))
 
 

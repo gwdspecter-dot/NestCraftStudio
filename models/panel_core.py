@@ -35,6 +35,38 @@ def new_uid() -> str:
     return str(uuid4())
 
 
+def parse_hole_axis(axis: object) -> tuple[str, int]:
+    """Разбирает ось отверстия в каноническую пару `(ось, направление)`: `('X'|'Y'|'Z', +1|-1)`."""
+    raw = str(axis or "Z").strip().upper()
+    sign = -1 if raw.startswith("-") else 1
+    if raw.startswith(("+", "-")):
+        raw = raw[1:].strip()
+    if raw in ("X", "Y", "Z"):
+        return raw, sign
+    return "Z", 1
+
+
+def panel_length_width_axes(
+    width: float,
+    height: float,
+    depth: float,
+    thickness_axis: int | None = None,
+) -> tuple[str, str]:
+    """Возвращает `(length_axis, width_axis)` детали в плоскости пласти (исключая `thickness_axis`).
+
+    Толщина детали никогда не назначается длиной или шириной, даже на узкой планке
+    (например, 16×10×500 с толщиной по X → length='Z', width='Y').
+    """
+    dims = {"X": float(width), "Y": float(height), "Z": float(depth)}
+    if thickness_axis is not None:
+        t_axis = ("X", "Y", "Z")[int(thickness_axis) % 3]
+        plane_axes = [a for a in ("X", "Y", "Z") if a != t_axis]
+        plane_axes.sort(key=lambda a: dims[a], reverse=True)
+        return plane_axes[0], plane_axes[1]
+    sorted_axes = sorted(dims.keys(), key=lambda a: dims[a], reverse=True)
+    return sorted_axes[0], sorted_axes[1]
+
+
 @dataclass(eq=False)
 class Panel:
     """Чистая модель мебельной панели (dataclass без прямых обращений к сервисам, ревизия 2, п. 2.1).
@@ -486,9 +518,13 @@ class Panel:
         L_saw = L - T_edge_left - T_edge_right
         W_saw = W - T_edge_top - T_edge_bottom
         """
-        dims = {"X": self.width, "Y": self.height, "Z": self.depth}
-        sorted_axes = sorted(dims.keys(), key=lambda a: dims[a], reverse=True)
-        length_axis, width_axis, _ = sorted_axes[0], sorted_axes[1], sorted_axes[2]
+        dims = {"X": float(self.width), "Y": float(self.height), "Z": float(self.depth)}
+        length_axis, width_axis = panel_length_width_axes(
+            self.width,
+            self.height,
+            self.depth,
+            getattr(self, "thickness_axis", None),
+        )
 
         t_left = self.get_edge_thickness("left")
         t_right = self.get_edge_thickness("right")
@@ -526,16 +562,22 @@ class Panel:
         if not groove_boxes or len(hole) < 6:
             return False
 
-        hx, hy, hz, radius, length, axis = hole[:6]
+        hx, hy, hz, radius, length, raw_axis = hole[:6]
+        hx, hy, hz = float(hx), float(hy), float(hz)
+        radius, length = float(radius), float(length)
+        axis, axis_sign = parse_hole_axis(raw_axis)
         if axis == "X":
-            h_min = (hx, hy - radius, hz - radius)
-            h_max = (hx + length, hy + radius, hz + radius)
+            x0, x1 = (hx - length, hx) if axis_sign < 0 else (hx, hx + length)
+            h_min = (x0, hy - radius, hz - radius)
+            h_max = (x1, hy + radius, hz + radius)
         elif axis == "Y":
-            h_min = (hx - radius, hy, hz - radius)
-            h_max = (hx + radius, hy + length, hz + radius)
+            y0, y1 = (hy - length, hy) if axis_sign < 0 else (hy, hy + length)
+            h_min = (hx - radius, y0, hz - radius)
+            h_max = (hx + radius, y1, hz + radius)
         else:
-            h_min = (hx - radius, hy - radius, hz)
-            h_max = (hx + radius, hy + radius, hz + length)
+            z0, z1 = (hz - length, hz) if axis_sign < 0 else (hz, hz + length)
+            h_min = (hx - radius, hy - radius, z0)
+            h_max = (hx + radius, hy + radius, z1)
 
         for gx, gy, gz, gw, gh, gd in groove_boxes:
             g_max = (gx + gw, gy + gh, gz + gd)

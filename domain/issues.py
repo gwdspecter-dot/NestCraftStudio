@@ -18,6 +18,7 @@ from domain.joint import check_hinge_assoc_drift, find_joint_for_record, is_hing
 from domain.machining_geom import check_hole_against_modifier, validate_panel_modifiers_geometry
 from domain.ports import get_catalog
 from models.issue import Issue
+from models.panel_core import parse_hole_axis
 
 _log = logging.getLogger("nestcraft.issues")
 
@@ -224,9 +225,7 @@ def check_hole_edge_distance_in_blocks(
             if len(h) < 6:
                 continue
             hx, hy, hz, radius, _depth, raw_axis = h[:6]
-            axis = str(raw_axis or "X").upper()
-            if axis not in ("X", "Y", "Z"):
-                axis = "X"
+            axis, _ = parse_hole_axis(raw_axis)
             r = max(0.0, float(radius))
             coords = {"X": float(hx), "Y": float(hy), "Z": float(hz)}
             perp_axes = [a for a in ("X", "Y", "Z") if a != axis]
@@ -376,22 +375,25 @@ def _hole_segment_and_aabb(hole: tuple):
     hx, hy, hz = float(hx), float(hy), float(hz)
     r = max(0.0, float(radius))
     length = max(0.0, float(length))
-    axis = str(raw_axis or "X").upper()
+    axis, axis_sign = parse_hole_axis(raw_axis)
     if axis == "X":
-        p0 = (hx, hy, hz)
-        p1 = (hx + length, hy, hz)
-        mn = (hx, hy - r, hz - r)
-        mx = (hx + length, hy + r, hz + r)
+        x0, x1 = (hx - length, hx) if axis_sign < 0 else (hx, hx + length)
+        p0 = (x0, hy, hz)
+        p1 = (x1, hy, hz)
+        mn = (x0, hy - r, hz - r)
+        mx = (x1, hy + r, hz + r)
     elif axis == "Y":
-        p0 = (hx, hy, hz)
-        p1 = (hx, hy + length, hz)
-        mn = (hx - r, hy, hz - r)
-        mx = (hx + r, hy + length, hz + r)
+        y0, y1 = (hy - length, hy) if axis_sign < 0 else (hy, hy + length)
+        p0 = (hx, y0, hz)
+        p1 = (hx, y1, hz)
+        mn = (hx - r, y0, hz - r)
+        mx = (hx + r, y1, hz + r)
     else:
-        p0 = (hx, hy, hz)
-        p1 = (hx, hy, hz + length)
-        mn = (hx - r, hy - r, hz)
-        mx = (hx + r, hy + r, hz + length)
+        z0, z1 = (hz - length, hz) if axis_sign < 0 else (hz, hz + length)
+        p0 = (hx, hy, z0)
+        p1 = (hx, hy, z1)
+        mn = (hx - r, hy - r, z0)
+        mx = (hx + r, hy + r, z1)
     return p0, p1, r, mn, mx
 
 

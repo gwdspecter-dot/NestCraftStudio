@@ -86,14 +86,13 @@ def check_hole_bounds_and_depth_in_blocks(blocks) -> list[Issue]:
             else:
                 h_start, h_end = c_axis, c_axis + depth
 
-            # 1. Выход отверстия за пределы панели
+            # 1. Выход центра отверстия по поперечным осям за пределы панели
             perp_axes = [a for a in ("X", "Y", "Z") if a != axis]
             perp_oob = any(
                 coords[a] < -_HOLE_BOUNDS_TOL_MM or coords[a] > dims[a] + _HOLE_BOUNDS_TOL_MM
                 for a in perp_axes
             )
-            axis_oob = h_end <= -_HOLE_BOUNDS_TOL_MM or h_start >= span_axis + _HOLE_BOUNDS_TOL_MM
-            if perp_oob or axis_oob:
+            if perp_oob:
                 out.append(
                     Issue(
                         severity="error",
@@ -116,6 +115,22 @@ def check_hole_bounds_and_depth_in_blocks(blocks) -> list[Issue]:
                         message=(
                             f"Деталь «{pname}»: глубина отверстия #{idx} ({depth:g} мм) "
                             f"превышает габарит детали по оси {axis} ({span_axis:g} мм)"
+                        ),
+                    )
+                )
+                continue
+
+            # 3. Полный или частичный выход цилиндра сверления за пределы плиты по оси сверления
+            axis_oob = h_start < -_HOLE_BOUNDS_TOL_MM or h_end > span_axis + _HOLE_BOUNDS_TOL_MM
+            if axis_oob:
+                out.append(
+                    Issue(
+                        severity="error",
+                        panel_uid=puid,
+                        code="hole_out_of_bounds",
+                        message=(
+                            f"Деталь «{pname}»: отверстие #{idx} выходит за пределы детали "
+                            f"по оси {axis} ([{h_start:g}…{h_end:g}] при габарите {span_axis:g} мм)"
                         ),
                     )
                 )
