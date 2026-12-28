@@ -78,6 +78,13 @@
   - в `EditPropertyCommand.redo` формула драйвера валидируется до записи нового значения свойства, исключая частичное изменение модели при отказе команды;
   - в `BackgroundTaskManager.submit_autosave` запись автосохранения сериализована по пути с проверкой ревизии снимка — задержанный старый снимок больше не перезаписывает более новый;
   - в `_on_collision_result_ready` перед применением результатов фонового анализа коллизий проверяется актуальная `scene_sig` сцены — устаревшие пересечения после перемещения деталей отбрасываются.
+- **Защита кэша кромок, целостности B-Rep, глубокого копирования снимков и очистки ресурсов** (`models/panel_core.py`, `cad/array_mirror.py`, `cad/cad_kernel.py`, `domain/joint_records.py`, `app/undo_panel_cmds.py`, `ui/viewport_core/shaders.py`, `infra/project_io.py`, `ui/main_window_core/project_io_actions.py`, `tests/test_audit_tails_fixes.py`):
+  - `Panel.clone()` и `build_mirror_panel()` переносят и симметрично переставляют кэш толщин кромок `edge_thicknesses` вместе с ID кромок;
+  - `CADKernel.build_panel_solid_data` проверяет число объёмных тел после вырезов и фиксирует предупреждение, если деталь стала пустой или распалась на несколько несвязных частей;
+  - `JointRecord.to_dict()` и `clone()` выполняют `copy.deepcopy(self.params)` для изоляции вложенных словарей в фоновых снимках автосохранения;
+  - `DeleteItemsCommand.capture()` учитывает `partition_panel_uid` при удалении перегородки со стыками `double_minifix`;
+  - `_link_program()` освобождает вершинный шейдер в блоке `finally` при ошибке компиляции фрагментного шейдера;
+  - добавлена `quarantine_broken_autosaves()` для переноса файлов автосохранения с повреждённым JSON в `.broken` при старте (не затрагивая файлы живых процессов).
 
 ## [0.0.28] - 2026-12-24
 

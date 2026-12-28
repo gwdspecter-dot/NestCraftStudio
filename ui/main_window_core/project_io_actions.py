@@ -24,6 +24,7 @@ from infra.project_io import (
     is_supported_project_path,
     load_autosave,
     quarantine_autosave,
+    quarantine_broken_autosaves,
     load_project,
     load_recent_files,
     remove_recent_file,
@@ -141,6 +142,7 @@ class MainWindowProjectIOMixin:
 
     def _check_autosave_recovery(self) -> bool:
         """При старте проверяет наличие временных файлов после сбоя и предлагает восстановить каждый."""
+        quarantine_broken_autosaves()
         candidates = find_all_recoverable_autosaves()
         if not candidates:
             return False

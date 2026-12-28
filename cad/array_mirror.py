@@ -216,6 +216,39 @@ def _mirror_panel_edges(
     return base
 
 
+def _mirror_edge_thicknesses(
+    edge_thicknesses: dict[str, float] | None,
+    axis: str,
+    dims: tuple[float, float, float] | None = None,
+    thickness_axis: int | None = None,
+) -> dict[str, float]:
+    """Переносит кэш толщин кромок симметрично `_mirror_panel_edges`."""
+    if not isinstance(edge_thicknesses, dict) or not edge_thicknesses:
+        return {}
+    out = {str(k): float(v) for k, v in edge_thicknesses.items() if v is not None}
+    ax = str(axis or "X").upper()
+    if dims is not None and len(dims) == 3:
+        length_axis, width_axis = panel_length_width_axes(
+            dims[0], dims[1], dims[2], thickness_axis
+        )
+        if ax == length_axis:
+            l_val = out.pop("left", None)
+            r_val = out.pop("right", None)
+            if r_val is not None:
+                out["left"] = r_val
+            if l_val is not None:
+                out["right"] = l_val
+        elif ax == width_axis:
+            t_val = out.pop("top", None)
+            b_val = out.pop("bottom", None)
+            if b_val is not None:
+                out["top"] = b_val
+            if t_val is not None:
+                out["bottom"] = t_val
+        return out
+    return out
+
+
 def _mirror_corner_key(corner: str, flip_u: bool, flip_v: bool) -> str:
     if not corner or "_" not in corner:
         return corner
@@ -426,11 +459,18 @@ def build_mirror_panel(
             dims,
             int(getattr(panel, "thickness_axis", 0)),
         )
+        tax_val = int(getattr(panel, "thickness_axis", 0))
         clone.edges = _mirror_panel_edges(
             getattr(panel, "edges", None),
             ax,
             dims=dims,
-            thickness_axis=int(getattr(panel, "thickness_axis", 0)),
+            thickness_axis=tax_val,
+        )
+        clone.edge_thicknesses = _mirror_edge_thicknesses(
+            getattr(panel, "edge_thicknesses", None),
+            ax,
+            dims=dims,
+            thickness_axis=tax_val,
         )
         # Матричное отражение углов Эйлера Extrinsic.XYZ (R' = M @ R @ M) для наклонной детали
         rx = float(getattr(panel, "rx", 0.0))

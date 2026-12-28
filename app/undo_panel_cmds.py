@@ -101,9 +101,16 @@ class DeleteItemsCommand(Command):
                 if b in removed_block_objs:
                     continue
                 for k, jr in enumerate(getattr(b, "joints", None) or []):
+                    jr_params = getattr(jr, "params", None)
+                    part_uid = (
+                        str(jr_params.get("partition_panel_uid") or "")
+                        if isinstance(jr_params, dict)
+                        else ""
+                    )
                     if (
                         str(getattr(jr, "panel_a_uid", "")) in removed_uids
                         or str(getattr(jr, "panel_b_uid", "")) in removed_uids
+                        or (part_uid and part_uid in removed_uids)
                     ):
                         self.removed_joints.append((b, k, jr))
         return bool(self.removed_blocks or self.removed_panels)

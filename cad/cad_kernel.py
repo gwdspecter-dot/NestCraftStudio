@@ -158,6 +158,26 @@ class CADKernel:
                 for cutter in cutters:
                     solid = solid - cutter
 
+        # Проверяем целостность итогового B-Rep тела после вырезов (пустое или разбитое на части)
+        if (cutters or modifiers) and callable(getattr(solid, "solids", None)):
+            try:
+                part_solids = list(solid.solids())
+            except Exception:  # noqa: BLE001 — граница OpenCASCADE solids()
+                logging.getLogger("nestcraft.cad_kernel").debug(
+                    "solid.solids() inspection failed", exc_info=True
+                )
+                part_solids = []
+            if len(part_solids) == 0:
+                msg = "После вырезов тело детали оказалось пустым (0 объёмных тел)"
+                logging.getLogger("nestcraft.cad_kernel").warning(msg)
+                if modifier_errors_out is not None:
+                    modifier_errors_out.append(msg)
+            elif len(part_solids) > 1:
+                msg = f"Деталь распалась на несколько несвязных тел ({len(part_solids)} шт.) после вырезов"
+                logging.getLogger("nestcraft.cad_kernel").warning(msg)
+                if modifier_errors_out is not None:
+                    modifier_errors_out.append(msg)
+
         # Поворот вокруг геометрического центра панели (не min-corner).
         # Порядок углов: Extrinsic.XYZ ≡ R = Rz @ Ry @ Rx (градусы).
         # Явно, потому что build123d.Rot() по умолчанию Intrinsic.XYZ и при

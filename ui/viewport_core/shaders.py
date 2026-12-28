@@ -236,13 +236,17 @@ def _compile_shader(src: str, stype: int) -> int:
 
 def _link_program(vs_src: str, fs_src: str) -> int:
     vs = _compile_shader(vs_src, GL_VERTEX_SHADER)
-    fs = _compile_shader(fs_src, GL_FRAGMENT_SHADER)
-    prog = glCreateProgram()
-    glAttachShader(prog, vs)
-    glAttachShader(prog, fs)
-    glLinkProgram(prog)
-    glDeleteShader(vs)
-    glDeleteShader(fs)
+    fs: int | None = None
+    try:
+        fs = _compile_shader(fs_src, GL_FRAGMENT_SHADER)
+        prog = glCreateProgram()
+        glAttachShader(prog, vs)
+        glAttachShader(prog, fs)
+        glLinkProgram(prog)
+    finally:
+        glDeleteShader(vs)
+        if fs is not None:
+            glDeleteShader(fs)
     if not glGetProgramiv(prog, GL_LINK_STATUS):
         log = glGetProgramInfoLog(prog)
         glDeleteProgram(prog)

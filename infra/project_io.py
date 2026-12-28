@@ -607,6 +607,36 @@ def quarantine_autosave(autosave_path: str | Path) -> str | None:
         return None
 
 
+def quarantine_broken_autosaves(
+    *,
+    base_dir: str | Path | None = None,
+    current_pid: int | None = None,
+) -> list[str]:
+    """Переносит повреждённые (невалидный JSON / структура) файлы автосохранения в `.broken`.
+
+    Файлы, принадлежащие другому живому процессу (по PID из имени файла), не трогаются.
+    """
+    root = Path(base_dir) if base_dir is not None else (user_data_dir() / "autosave")
+    if not root.is_dir():
+        return []
+    cur_pid = int(current_pid) if current_pid is not None else os.getpid()
+    quarantined: list[str] = []
+    for cand in _iter_autosave_candidates(root):
+        try:
+            raw = json.loads(cand.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("blocks"), list):
+                continue
+        except Exception:
+            _log.debug("Detected unreadable autosave file %s", cand, exc_info=True)
+        owner_pid = extract_autosave_pid(cand)
+        if owner_pid is not None and owner_pid != cur_pid and is_pid_running(owner_pid):
+            continue
+        dst = quarantine_autosave(cand)
+        if dst:
+            quarantined.append(dst)
+    return quarantined
+
+
 def clear_autosave(
     *,
     autosave_path: str | Path | None = None,

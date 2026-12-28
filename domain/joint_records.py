@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 import logging
 import math
@@ -250,7 +251,7 @@ class JointRecord:
             panel_b_uid=self.panel_b_uid,
             preset_id=self.preset_id,
             fastener_id=self.fastener_id,
-            params=dict(self.params),
+            params=copy.deepcopy(self.params),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -260,7 +261,7 @@ class JointRecord:
             "panel_b_uid": str(self.panel_b_uid),
             "preset_id": str(self.preset_id),
             "fastener_id": str(self.fastener_id),
-            "params": dict(self.params),
+            "params": copy.deepcopy(self.params),
         }
 
     @classmethod

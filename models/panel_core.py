@@ -458,6 +458,11 @@ class Panel:
             p.thickness_axis = int(src_tax)
         p.texture_direction = normalize_texture_direction(getattr(self, "texture_direction", "auto"))
         p.material_thickness = float(getattr(self, "material_thickness", 0.0) or 0.0)
+        p.edge_thicknesses = {
+            str(k): float(v)
+            for k, v in (getattr(self, "edge_thicknesses", None) or {}).items()
+            if v is not None
+        }
         p.edge_thicknesses = dict(getattr(self, "edge_thicknesses", {}) or {})
         p.missing_material_id = str(getattr(self, "missing_material_id", "") or "")
         if p.missing_material_id:
