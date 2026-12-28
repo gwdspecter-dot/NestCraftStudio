@@ -40,13 +40,17 @@ def test_collision_result_writes_to_originating_tab_after_tab_switch(
             # Переключаемся на A и запускаем анализ коллизий
             win.workspace.setCurrentWidget(vp_a)
             fake_task_id = 777
-            monkeypatch.setattr(
-                win.bg_tasks,
-                "submit_collision_analysis",
-                lambda snap, *, min_volume=0.1, sync=False: (fake_task_id, snap),
-            )
+            captured_sig: list[tuple] = []
+
+            def _fake_submit(snap, *, min_volume=0.1, sync=False):
+                captured_sig.append(snap.scene_sig)
+                return fake_task_id, snap
+
+            monkeypatch.setattr(win.bg_tasks, "submit_collision_analysis", _fake_submit)
             monkeypatch.setattr(win.bg_tasks, "is_latest", lambda tid, kind: tid == fake_task_id)
             win.run_collision_analysis(async_run=True)
+            assert len(captured_sig) == 1
+            expected_sig = captured_sig[0]
 
             # Пользователь переключился на вкладку B до завершения фоновой задачи
             win.workspace.setCurrentWidget(vp_b)
@@ -55,7 +59,7 @@ def test_collision_result_writes_to_originating_tab_after_tab_switch(
             from app.background_tasks import CollisionPanelSnapshot
 
             res = CollisionAnalysisResult(
-                scene_sig=("sig_a",),
+                scene_sig=expected_sig,
                 hits=[
                     (
                         CollisionPanelSnapshot.from_panel(p1),
@@ -67,7 +71,7 @@ def test_collision_result_writes_to_originating_tab_after_tab_switch(
             win._on_bg_task_finished(fake_task_id, TASK_COLLISION, res)
 
             # Кэш должен оказаться у вкладки A, а не у вкладки B
-            assert vp_a.doc_state.collision_cache_sig == ("sig_a",)
+            assert vp_a.doc_state.collision_cache_sig == expected_sig
             assert vp_a.doc_state.collision_cache_hits is not None
             assert len(vp_a.doc_state.collision_cache_hits) == 1
             assert vp_b.doc_state.collision_cache_sig is None

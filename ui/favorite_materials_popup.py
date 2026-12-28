@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QKeyEvent, QPainter, QPen, QPixmap
@@ -38,6 +38,9 @@ from ui.catalog_browser import CatalogBrowserDialog
 from ui.icon_utils import render_svg_icon
 from ui.texture_picker import make_texture_preview_pixmap
 from ui.theme import current_theme
+
+if TYPE_CHECKING:
+    from infra.catalog import CatalogService, Material
 
 _log = get_logger("favorite_materials_ui")
 
@@ -232,7 +235,7 @@ class FavoriteMaterialsPopup(QFrame):
         parent: QWidget | None,
         *,
         store: FavoriteMaterialStore,
-        catalog_getter: Callable[[], object | None],
+        catalog_getter: Callable[[], CatalogService | None],
         project_material_ids_getter: Callable[[], list[str]],
         selected_panels_count_getter: Callable[[], int],
         save_callback: Callable[[FavoriteMaterialStore], None] | None = None,
@@ -342,14 +345,17 @@ class FavoriteMaterialsPopup(QFrame):
         self.mat_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.mat_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.mat_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.mat_table.verticalHeader().setVisible(False)
+        vh = self.mat_table.verticalHeader()
+        if vh is not None:
+            vh.setVisible(False)
         self.mat_table.setAlternatingRowColors(True)
         self.mat_table.setIconSize(QSize(20, 20))
         hh = self.mat_table.horizontalHeader()
-        hh.setFixedHeight(26)
-        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        if hh is not None:
+            hh.setFixedHeight(26)
+            hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+            hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         self.mat_table.setColumnWidth(1, 80)
         self.mat_table.setColumnWidth(2, 115)
         self.mat_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -540,7 +546,7 @@ class FavoriteMaterialsPopup(QFrame):
         c = current_theme()
         active_mid = str(self._store.active_material_id or "")
 
-        rows_data: list[tuple[str, object | None]] = []
+        rows_data: list[tuple[str, Material | None]] = []
         for mid in mids:
             mat = cat.get_material(mid) if cat is not None else None
             if query:
@@ -720,7 +726,9 @@ class FavoriteMaterialsPopup(QFrame):
             act_del = QAction("Удалить группу", self)
             act_del.triggered.connect(self._on_delete_group)
             menu.addAction(act_del)
-        menu.exec(self.group_list.viewport().mapToGlobal(pos))
+        vp = self.group_list.viewport()
+        if vp is not None:
+            menu.exec(vp.mapToGlobal(pos))
 
     # ── Обработчики материалов ─────────────────────────────────
 
@@ -820,7 +828,9 @@ class FavoriteMaterialsPopup(QFrame):
             act_rem.triggered.connect(self._on_remove_material)
             menu.addAction(act_rem)
 
-        menu.exec(self.mat_table.viewport().mapToGlobal(pos))
+        vp = self.mat_table.viewport()
+        if vp is not None:
+            menu.exec(vp.mapToGlobal(pos))
 
     # ── Клавиатура, автозакрытие по клику вне окна и события ──
 
@@ -843,7 +853,9 @@ class FavoriteMaterialsPopup(QFrame):
                 self.hide()
         return super().eventFilter(obj, event)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        if event is None:
+            return
         key = event.key()
         if key == Qt.Key.Key_Escape:
             self.hide()
