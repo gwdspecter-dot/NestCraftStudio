@@ -14,7 +14,6 @@ from domain.drivers import (
     set_driver,
     validate_driver,
 )
-from domain.joint import apply_joints
 from domain.relations import (
     reapply_blocks_relations,
     reapply_panel_block_features as _reapply_panel_block_joints,
@@ -327,6 +326,42 @@ class MovePanelsCommand(Command):
 
 
 
+def _remap_legacy_grooves(
+    grooves: list[tuple],
+    old_whd: tuple[float, float, float],
+    new_whd: tuple[float, float, float],
+) -> list[tuple]:
+    """Обновляет длину/позицию legacy-пазов panel.grooves при изменении габаритов панели."""
+    if not grooves:
+        return []
+    ow, oh, od = (float(v) for v in old_whd)
+    nw, nh, nd = (float(v) for v in new_whd)
+    out: list[tuple] = []
+    for g in grooves:
+        if len(g) < 6:
+            out.append(tuple(g))
+            continue
+        gx, gy, gz, gw, gh, gd = (float(g[i]) for i in range(6))
+        # По каждой оси: если паз шёл на весь габарит — растягиваем; если у дальнего края — сдвигаем
+        if abs(nw - ow) > 1e-6:
+            if abs(gx) <= 1.0 and abs(gw - ow) <= 1.0:
+                gw = max(0.1, nw)
+            elif abs((gx + gw) - ow) <= 1.0 and gw < ow - 1.0:
+                gx = max(0.0, gx + (nw - ow))
+        if abs(nh - oh) > 1e-6:
+            if abs(gy) <= 1.0 and abs(gh - oh) <= 1.0:
+                gh = max(0.1, nh)
+            elif abs((gy + gh) - oh) <= 1.0 and gh < oh - 1.0:
+                gy = max(0.0, gy + (nh - oh))
+        if abs(nd - od) > 1e-6:
+            if abs(gz) <= 1.0 and abs(gd - od) <= 1.0:
+                gd = max(0.1, nd)
+            elif abs((gz + gd) - od) <= 1.0 and gd < od - 1.0:
+                gz = max(0.0, gz + (nd - od))
+        out.append((gx, gy, gz, gw, gh, gd, *g[6:]))
+    return out
+
+
 class ResizePanelCommand(Command):
     """Изменение габаритов и позиции панели (растягивание за угол)."""
 
@@ -337,6 +372,8 @@ class ResizePanelCommand(Command):
         self.old_box = tuple(float(v) for v in old_box)
         self.new_box = tuple(float(v) for v in new_box)
         self._old_holes = [tuple(h) for h in (getattr(panel, "holes", None) or [])]
+        self._old_grooves = [tuple(g) for g in (getattr(panel, "grooves", None) or [])]
+        self._old_drivers = dict(getattr(panel, "drivers", None) or {})
         self._old_joint_hole_map = {
             k: [tuple(h) for h in v]
             for k, v in (getattr(panel, "joint_hole_map", None) or {}).items()
@@ -365,11 +402,25 @@ class ResizePanelCommand(Command):
         self.panel.width, self.panel.height, self.panel.depth = box[3], box[4], box[5]
         if restoring_old:
             self.panel.holes = [tuple(h) for h in self._old_holes]
+            self.panel.grooves = [tuple(g) for g in self._old_grooves]
+            self.panel.drivers = dict(self._old_drivers)
             self.panel.joint_hole_map = {
                 k: [tuple(h) for h in v] for k, v in self._old_joint_hole_map.items()
             }
         else:
             self._remap_manual_holes_for_box(box)
+            if self._old_grooves:
+                self.panel.grooves = _remap_legacy_grooves(
+                    self._old_grooves,
+                    (self.old_box[3], self.old_box[4], self.old_box[5]),
+                    (box[3], box[4], box[5]),
+                )
+            if self._old_drivers:
+                new_drivers = dict(self._old_drivers)
+                for idx, attr_name in ((3, "width"), (4, "height"), (5, "depth")):
+                    if abs(box[idx] - self.old_box[idx]) > 1e-6:
+                        new_drivers.pop(attr_name, None)
+                self.panel.drivers = new_drivers
         if hasattr(self.panel, "lock_thickness_to_material"):
             self.panel.lock_thickness_to_material()
         self.panel._gl_arrays = None
@@ -657,9 +708,9 @@ class EditPropertyCommand(Command):
                 else:
                     dz = new - old
                 self._shift_cabinet_panels(dx, dy, dz)
-                if getattr(self.obj, "joints", None):
-
-                    apply_joints(self.obj)
+                scene_blocks = getattr(self.obj, "_scene_blocks", None)
+                blocks_scope = [b for b in scene_blocks if b is not None] if scene_blocks else [self.obj]
+                reapply_blocks_relations(blocks_scope)
                 return
 
             if attr in self.CABINET_STRUCTURE_ATTRS:

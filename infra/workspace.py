@@ -319,15 +319,21 @@ def switch_workspace_dir(
 
     if mode == "move":
         try:
-            old_resolved = old_root.resolve()
-            target_resolved = target_root.resolve()
-            if target_resolved.is_relative_to(old_resolved):
-                raise ValueError(
-                    "Нельзя перенести рабочую папку внутрь её собственной подпапки "
-                    f"({target_resolved}). Выберите отдельную папку."
-                )
+            old_check = old_root.resolve()
+            target_check = target_root.resolve()
         except OSError as exc:
-            _log.debug("Не удалось разрешить пути при проверке вложенности рабочей папки: %s", exc)
+            _log.debug(
+                "Не удалось разрешить пути при проверке вложенности рабочей папки (%s) — "
+                "используется лексическая проверка abspath",
+                exc,
+            )
+            old_check = Path(os.path.normcase(os.path.abspath(str(old_root))))
+            target_check = Path(os.path.normcase(os.path.abspath(str(target_root))))
+        if target_check.is_relative_to(old_check):
+            raise ValueError(
+                "Нельзя перенести рабочую папку внутрь её собственной подпапки "
+                f"({target_check}). Выберите отдельную папку."
+            )
 
     if before_switch is not None:
         before_switch()

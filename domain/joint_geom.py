@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+import threading
 from typing import Any
 import numpy as np
 
@@ -612,15 +613,20 @@ def resolve_fastener(fastener=None, fastener_id: str | None = None):
 
 
 def _enrich_presets_from_catalog() -> None:
-    """Один раз подставляет diameter/depth из каталога крепежа (для UI)."""
+    """Один раз подставляет diameter/depth из каталога крепежа (для UI).
+
+    Выполняется только в главном потоке, чтобы фоновые миграции (QThreadPool)
+    не обращались к SQLite-соединению главного потока (sqlite3.ProgrammingError).
+    """
     global _presets_enriched
     if _presets_enriched:
+        return
+    if threading.current_thread() is not threading.main_thread():
         return
     try:
         cat = get_catalog(auto_init=True)
         if cat is None:
             return
-        _presets_enriched = True
         for preset in FASTENER_PRESETS.values():
             fid = preset.get("fastener_id")
             if not fid:
@@ -637,6 +643,7 @@ def _enrich_presets_from_catalog() -> None:
                 preset["depth"] = float(f.drill_edge_depth)
             elif f.length_mm > 0:
                 preset["depth"] = float(f.length_mm)
+        _presets_enriched = True
     except Exception:  # noqa: BLE001 — граница каталога
         _log.exception("preset catalog enrich failed")
 

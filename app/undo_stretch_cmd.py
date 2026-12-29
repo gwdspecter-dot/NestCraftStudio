@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.undo_base import Command
-from app.undo_panel_cmds import MovePanelCommand
+from app.undo_panel_cmds import MovePanelCommand, _remap_legacy_grooves
 from domain.hole_utils import hole_joint_uid
 from domain.relations import reapply_blocks_relations
 from domain.stretch import (
@@ -71,6 +71,8 @@ class StretchPanelsCommand(Command):
                 list[tuple],
             ]
         ] = []
+        # Для растянутых панелей: сохранённые legacy-пазы и драйверы для точного Undo
+        self._stretch_extras: dict[int, tuple[list[tuple], list[tuple], dict, dict]] = {}
         for item in plan.items:
             old_box = item.orig_box
             new_box = compute_stretched_box(item, self.delta_xyz, min_size_mm=min_size_mm)
@@ -81,6 +83,21 @@ class StretchPanelsCommand(Command):
                     (old_box[3], old_box[4], old_box[5]),
                     (new_box[3], new_box[4], new_box[5]),
                     item.axis_modes,
+                )
+                old_grooves = [tuple(g) for g in (getattr(item.panel, "grooves", None) or [])]
+                new_grooves = _remap_legacy_grooves(
+                    old_grooves, (old_box[3], old_box[4], old_box[5]), (new_box[3], new_box[4], new_box[5])
+                )
+                old_drivers = dict(getattr(item.panel, "drivers", None) or {})
+                new_drivers = dict(old_drivers)
+                for idx, attr_name in ((3, "width"), (4, "height"), (5, "depth")):
+                    if abs(new_box[idx] - old_box[idx]) > 1e-6:
+                        new_drivers.pop(attr_name, None)
+                self._stretch_extras[id(item.panel)] = (
+                    old_grooves,
+                    new_grooves,
+                    old_drivers,
+                    new_drivers,
                 )
             else:
                 new_manual = list(old_manual)
@@ -127,6 +144,13 @@ class StretchPanelsCommand(Command):
                     panel.lock_thickness_to_material()
                 target_manual = new_manual if use_new else old_manual
                 _replace_manual_holes(panel, target_manual)
+                extras = self._stretch_extras.get(id(panel))
+                if extras is not None:
+                    old_gr, new_gr, old_drv, new_drv = extras
+                    if old_gr or new_gr:
+                        panel.grooves = [tuple(g) for g in (new_gr if use_new else old_gr)]
+                    if old_drv or new_drv:
+                        panel.drivers = dict(new_drv if use_new else old_drv)
                 panel._gl_arrays = None
                 panel.rebuild_geometry()
 

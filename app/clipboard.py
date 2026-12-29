@@ -21,6 +21,8 @@ class ClipboardPayload:
     free_panel_dicts: list[dict] = field(default_factory=list)
     # Стыки между free-панелями (если оба конца в наборе)
     free_joint_dicts: list[dict] = field(default_factory=list)
+    # Ассоциации AssocRef между free-панелями (если target и source в наборе, либо fixed=True)
+    free_assoc_dicts: list[dict] = field(default_factory=list)
     anchor: tuple[float, float, float] | None = None
     count_panels: int = 0
     count_blocks: int = 0
@@ -79,6 +81,23 @@ def capture_selection(blocks: list) -> ClipboardPayload | None:
                     payload.free_joint_dicts.append(jr.to_dict())
                 else:
                     payload.free_joint_dicts.append(dict(jr))
+
+    # Ассоциации AssocRef между loose-панелями (или зафиксированные на loose-панели)
+    seen_ar: set[str] = set()
+    for b in blocks or []:
+        for ar in getattr(b, "assoc_refs", None) or []:
+            t_uid = str(getattr(ar, "target_uid", "") or "")
+            s_uid = str(getattr(ar, "source_uid", "") or "")
+            is_fixed = bool(getattr(ar, "fixed", False))
+            if t_uid in loose_uids and (is_fixed or (s_uid and s_uid in loose_uids)):
+                auid = str(getattr(ar, "uid", "") or id(ar))
+                if auid in seen_ar:
+                    continue
+                seen_ar.add(auid)
+                if hasattr(ar, "to_dict"):
+                    payload.free_assoc_dicts.append(ar.to_dict())
+                else:
+                    payload.free_assoc_dicts.append(dict(ar))
 
     return payload
 
@@ -359,48 +378,58 @@ def _clone_block_dict(bd: dict, dx: float, dy: float, dz: float) -> Block:
         except Exception:  # noqa: BLE001 — граница apply_joints
             _log.exception("apply_joints after clone failed")
 
-    # AssocRef с перенацеленными target_uid/source_uid и очисткой устаревших ключей
-    if raw_assoc_dicts:
-        new_assocs = []
-        old_assoc_uids: set[str] = set()
-        for ad in raw_assoc_dicts:
-            if not isinstance(ad, dict):
-                continue
-            old_a_uid = str(ad.get("uid") or "").strip()
-            if old_a_uid:
-                old_assoc_uids.add(old_a_uid)
-            t_old = str(ad.get("target_uid") or "").strip()
-            s_old = str(ad.get("source_uid") or "").strip()
-            nt = uid_map.get(t_old)
-            ns = uid_map.get(s_old)
-            if not nt or (s_old and not ns and not bool(ad.get("fixed", False))):
-                continue
-            ad_copy = dict(ad)
-            ad_copy["uid"] = new_uid()
-            ad_copy["target_uid"] = nt
-            ad_copy["source_uid"] = ns or ""
-            new_assocs.append(AssocRef.from_dict(ad_copy))
-        for p in panels:
-            if getattr(p, "assoc_hole_map", None):
-                p.assoc_hole_map = {}
-            if old_assoc_uids and getattr(p, "holes", None):
-                # Удаляем старые отверстия с меткой a:<old_uid>, чтобы apply_assoc_refs поставил свежие
-                p.holes = [
-                    h
-                    for h in p.holes
-                    if not (
-                        len(h) >= 7
-                        and str(h[6] or "").strip().startswith("a:")
-                        and str(h[6] or "").strip()[2:] in old_assoc_uids
-                    )
-                ]
-        block.assoc_refs = new_assocs
-        if new_assocs:
-            try:
-                apply_assoc_refs(block)
-            except Exception:  # noqa: BLE001 — граница apply_assoc_refs
-                _log.exception("apply_assoc_refs after clone failed")
+    _apply_cloned_assoc_refs(block, panels, raw_assoc_dicts, uid_map)
     return block
+
+
+def _apply_cloned_assoc_refs(
+    block: Block,
+    panels: list[Panel],
+    raw_assoc_dicts: list,
+    uid_map: dict[str, str],
+) -> None:
+    """Перенацеливает AssocRef на новые uid панелей и пересчитывает ассоциативные отверстия."""
+    if not raw_assoc_dicts:
+        return
+    new_assocs = []
+    old_assoc_uids: set[str] = set()
+    for ad in raw_assoc_dicts:
+        if not isinstance(ad, dict):
+            continue
+        old_a_uid = str(ad.get("uid") or "").strip()
+        if old_a_uid:
+            old_assoc_uids.add(old_a_uid)
+        t_old = str(ad.get("target_uid") or "").strip()
+        s_old = str(ad.get("source_uid") or "").strip()
+        nt = uid_map.get(t_old)
+        ns = uid_map.get(s_old)
+        if not nt or (s_old and not ns and not bool(ad.get("fixed", False))):
+            continue
+        ad_copy = dict(ad)
+        ad_copy["uid"] = new_uid()
+        ad_copy["target_uid"] = nt
+        ad_copy["source_uid"] = ns or ""
+        new_assocs.append(AssocRef.from_dict(ad_copy))
+    for p in panels:
+        if getattr(p, "assoc_hole_map", None):
+            p.assoc_hole_map = {}
+        if old_assoc_uids and getattr(p, "holes", None):
+            # Удаляем старые отверстия с меткой a:<old_uid>, чтобы apply_assoc_refs поставил свежие
+            p.holes = [
+                h
+                for h in p.holes
+                if not (
+                    len(h) >= 7
+                    and str(h[6] or "").strip().startswith("a:")
+                    and str(h[6] or "").strip()[2:] in old_assoc_uids
+                )
+            ]
+    block.assoc_refs = new_assocs
+    if new_assocs:
+        try:
+            apply_assoc_refs(block)
+        except Exception:  # noqa: BLE001 — граница apply_assoc_refs
+            _log.exception("apply_assoc_refs after clone failed")
 
 
 def materialize(
@@ -428,9 +457,22 @@ def materialize(
         valid_joint_uids = _prepopulate_joint_uids(
             payload.free_joint_dicts, src_panel_uids, uid_map
         )
+        valid_assoc_uids: set[str] | None = None
+        if payload.free_assoc_dicts:
+            valid_assoc_uids = {
+                str(ad.get("uid") or "").strip()
+                for ad in payload.free_assoc_dicts
+                if isinstance(ad, dict) and str(ad.get("uid") or "").strip()
+            }
         panels = [
             _clone_panel_dict(
-                pd, uid_map, dx, dy, dz, valid_joint_uids=valid_joint_uids
+                pd,
+                uid_map,
+                dx,
+                dy,
+                dz,
+                valid_joint_uids=valid_joint_uids,
+                valid_assoc_uids=valid_assoc_uids,
             )
             for pd in payload.free_panel_dicts
         ]
@@ -478,6 +520,7 @@ def materialize(
                 apply_joints(block)
             except Exception:  # noqa: BLE001 — граница apply_joints
                 _log.exception("apply_joints free panels failed")
+        _apply_cloned_assoc_refs(block, panels, payload.free_assoc_dicts, uid_map)
         result.append(block)
 
     return result

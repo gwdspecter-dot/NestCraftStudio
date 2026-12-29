@@ -331,3 +331,217 @@ def test_aud02_linear_array_divide_span_rejects_negative_clear_gap() -> None:
     p = Panel("Полка", 0.0, 0.0, 0.0, 200.0, 16.0, 500.0, rebuild=False)
     with pytest.raises(ValueError, match="Проём"):
         compute_linear_array_offsets(p, axis="X", count=3, spacing_mode="divide_span", value_mm=100.0)
+
+
+def test_nc07_clipboard_free_panels_preserves_assoc_refs() -> None:
+    """NC-07: копирование и вставка выделенных панелей переносит AssocRef и перенацеливает a:<uid>."""
+    from domain.assoc import apply_assoc_refs
+
+    root = Block("Корневой", is_root=True)
+    side = Panel("Боковина", 0.0, 0.0, 0.0, 16.0, 720.0, 560.0, thickness_axis=0, rebuild=False)
+    shelf = Panel("Полка", 16.0, 350.0, 0.0, 568.0, 16.0, 560.0, thickness_axis=1, rebuild=False)
+    root.add_panel(side)
+    root.add_panel(shelf)
+    ref = AssocRef(
+        target_uid=side.uid,
+        source_uid=shelf.uid,
+        source_face="X-",
+        params={"u": 0.0, "v": 0.0, "diameter": 8.0, "depth": 12.0, "inset": 0.0},
+    )
+    root.assoc_refs = [ref]
+    apply_assoc_refs(root)
+
+    side.selected = True
+    shelf.selected = True
+    payload = capture_selection([root])
+    assert payload is not None
+    assert len(payload.free_assoc_dicts) == 1
+    set_anchor(payload, 0.0, 0.0, 0.0)
+
+    pasted_blocks = materialize(payload, (1000.0, 0.0, 0.0))
+    assert len(pasted_blocks) == 1
+    pb = pasted_blocks[0]
+    assert len(pb.assoc_refs) == 1
+    new_ref = pb.assoc_refs[0]
+    assert new_ref.uid != ref.uid
+    pasted_side = next(p for p in pb.panels if p.name == "Боковина")
+    pasted_shelf = next(p for p in pb.panels if p.name == "Полка")
+    assert new_ref.target_uid == pasted_side.uid
+    assert new_ref.source_uid == pasted_shelf.uid
+    assert any(len(h) >= 7 and h[6] == f"a:{new_ref.uid}" for h in pasted_side.holes)
+
+
+def test_nc08_cabinet_shift_and_resize_sync_relations_grooves_and_drivers() -> None:
+    """NC-08: сдвиг корпуса обновляет межблочные связи; ресайз растягивает паз и снимает драйвер с Undo."""
+    from app.undo_panel_cmds import EditPropertyCommand, ResizePanelCommand
+    from domain.joint import JointRecord, apply_joints_in_blocks
+    from models.cabinet import ParametricCabinet
+
+    # 1. Межблочный стык при сдвиге шкафа без локальных joints
+    cab = ParametricCabinet(name="Шкаф", x=0.0, y=0.0, z=0.0, width=600.0, height=720.0, depth=560.0)
+    cab.joints = []
+    side = next(p for p in cab.panels if p.x == pytest.approx(0.0) and p.width == pytest.approx(16.0))
+    ext = Panel("Внешняя полка", 16.0, 200.0, 0.0, 500.0, 16.0, 560.0, thickness_axis=1, rebuild=False)
+    root = Block("Корень", is_root=True)
+    root.add_panel(ext)
+    jr = JointRecord(panel_a_uid=side.uid, panel_b_uid=ext.uid, preset_id="confirmat_3")
+    root.joints = [jr]
+    cab._scene_blocks = [root, cab]
+    root._scene_blocks = [root, cab]
+    apply_joints_in_blocks([root, cab])
+    assert len(side.holes) > 0
+
+    cmd_shift = EditPropertyCommand(cab, "x", 0.0, 200.0)
+    cmd_shift.redo()
+    # После сдвига на +200 мм контакт разорван → отверстия межблочного стыка сняты
+    assert len(side.holes) == 0
+    cmd_shift.undo()
+    assert len(side.holes) > 0
+
+    # 2. ResizePanelCommand: обновляет legacy-паз и снимает конфликтующий драйвер с точным Undo
+    p = Panel("Дно", 0.0, 0.0, 0.0, 568.0, 16.0, 560.0, thickness_axis=1, rebuild=False)
+    p.grooves = [(0.0, 10.0, 20.0, 568.0, 6.0, 4.0)]
+    p.drivers = {"width": "cw - 2*ct", "depth": "cd"}
+    rcmd = ResizePanelCommand(p, (0.0, 0.0, 0.0, 568.0, 16.0, 560.0), (0.0, 0.0, 0.0, 800.0, 16.0, 560.0))
+    rcmd.redo()
+    assert p.grooves[0][3] == pytest.approx(800.0)
+    assert "width" not in p.drivers
+    assert p.drivers.get("depth") == "cd"
+    rcmd.undo()
+    assert p.grooves[0][3] == pytest.approx(568.0)
+    assert p.drivers == {"width": "cw - 2*ct", "depth": "cd"}
+
+
+def test_nc08_stretch_updates_legacy_grooves_and_clears_drivers_with_undo() -> None:
+    """NC-08: StretchPanelsCommand растягивает legacy-паз и снимает драйвер с восстановлением при Undo."""
+    from app.undo_stretch_cmd import StretchPanelsCommand
+    from domain.stretch import build_stretch_plan
+
+    blk = Block("Блок")
+    p = Panel("Полка", 0.0, 0.0, 0.0, 500.0, 16.0, 400.0, thickness_axis=1, rebuild=False)
+    p.grooves = [(0.0, 10.0, 20.0, 500.0, 6.0, 4.0)]
+    p.drivers = {"width": "cw - 32"}
+    blk.add_panel(p)
+
+    # Рамка захватывает правый край x=500 (x in [400..600])
+    plan = build_stretch_plan([blk], lambda wx, _wy, _wz: 400.0 <= wx <= 600.0)
+    cmd = StretchPanelsCommand(plan, (100.0, 0.0, 0.0))
+    cmd.redo()
+    assert p.width == pytest.approx(600.0)
+    assert p.grooves[0][3] == pytest.approx(600.0)
+    assert "width" not in p.drivers
+    cmd.undo()
+    assert p.width == pytest.approx(500.0)
+    assert p.grooves[0][3] == pytest.approx(500.0)
+    assert p.drivers == {"width": "cw - 32"}
+
+
+def test_nc13_project_migration_0_0_16_to_0_0_17_and_roundtrip_panel_visible(tmp_path: Path) -> None:
+    """NC-13: миграция 0.0.16 → 0.0.17 проставляет visible=True, а save/load сохраняет visible=False."""
+    from infra.project_io import load_project, save_project
+    from infra.project_migrations import migrate_project_dict
+    from infra.version import FORMAT_VERSION
+
+    legacy_v16 = {
+        "format": "NestCraft",
+        "version": "0.0.16",
+        "name": "Старый проект",
+        "blocks": [
+            {
+                "type": "block",
+                "uid": "b1",
+                "name": "Блок",
+                "panels": [
+                    {
+                        "uid": "p1",
+                        "name": "Панель",
+                        "x": 0, "y": 0, "z": 0,
+                        "width": 500, "height": 300, "depth": 16,
+                        "thickness_axis": 2,
+                    }
+                ],
+            }
+        ],
+    }
+    migrated, steps = migrate_project_dict(legacy_v16, in_place=False)
+    assert "0.0.16 -> 0.0.17" in steps
+    assert migrated["version"] == FORMAT_VERSION
+    assert migrated["blocks"][0]["panels"][0]["visible"] is True
+
+    blk = Block("Модуль")
+    p_vis = Panel("Видимая", 0.0, 0.0, 0.0, 400.0, 300.0, 16.0, rebuild=False)
+    p_hid = Panel("Скрытая", 0.0, 400.0, 0.0, 400.0, 300.0, 16.0, rebuild=False)
+    p_hid.visible = False
+    blk.add_panel(p_vis)
+    blk.add_panel(p_hid)
+
+    ncs_path = tmp_path / "visibility_roundtrip.ncs"
+    save_project(ncs_path, [blk], project_name="Тест видимости")
+    loaded = load_project(ncs_path)
+    by_name = {p.name: p for p in loaded.blocks[0].panels}
+    assert by_name["Видимая"].visible is True
+    assert by_name["Скрытая"].visible is False
+
+
+def test_nc17_section_mask_fragment_shader_declares_out_color() -> None:
+    """NC-17: фрагментный шейдер маски сечения объявляет out vec4 для GLSL 330/410 Core."""
+    from ui.viewport_core.shaders import _SECTION_MASK_FS
+
+    assert "out vec4" in _SECTION_MASK_FS
+    assert "FragColor" in _SECTION_MASK_FS
+
+
+def test_nc18_enrich_presets_skips_catalog_in_worker_thread(monkeypatch) -> None:
+    """NC-18: _enrich_presets_from_catalog не обращается к SQLite-каталогу из фонового потока."""
+    import threading
+    import domain.joint_geom as jg
+
+    called = False
+
+    def _boom(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("get_catalog не должен вызываться в рабочем потоке")
+
+    monkeypatch.setattr(jg, "_presets_enriched", False)
+    monkeypatch.setattr(jg, "get_catalog", _boom)
+
+    err: list[BaseException] = []
+
+    def _worker() -> None:
+        try:
+            jg._enrich_presets_from_catalog()
+        except BaseException as exc:  # noqa: BLE001
+            err.append(exc)
+
+    t = threading.Thread(target=_worker)
+    t.start()
+    t.join(timeout=5.0)
+    assert err == []
+    assert called is False
+    assert jg._presets_enriched is False
+
+
+def test_nc21_switch_workspace_dir_blocks_nested_target_on_resolve_oserror(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """NC-21: при OSError в Path.resolve() проверка вложенности не пропускается (fallback на abspath)."""
+    from infra import workspace as ws
+
+    profile = tmp_path / "profile"
+    old_root = tmp_path / "ws"
+    nested = old_root / "sub" / "child"
+    old_root.mkdir(parents=True)
+    ws.ensure_workspace_structure(old_root)
+    monkeypatch.setattr(ws, "get_configured_workspace_dir", lambda _p=None: old_root)
+
+    orig_resolve = Path.resolve
+
+    def _flaky_resolve(self: Path, strict: bool = False) -> Path:
+        if self == nested or self == old_root:
+            raise OSError("simulated UNC resolve failure")
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", _flaky_resolve)
+    with pytest.raises(ValueError, match="подпапки"):
+        ws.switch_workspace_dir(nested, mode="move", profile_dir=profile)

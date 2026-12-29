@@ -268,8 +268,8 @@ def test_panel_texture_direction_migration_roundtrip_and_undo(tmp_path: Path) ->
         ],
     }
     migrated, steps = migrate_project_dict(legacy_v15, in_place=False)
-    assert steps == ["0.0.15 -> 0.0.16"]
-    assert migrated["version"] == FORMAT_VERSION == "0.0.16"
+    assert "0.0.15 -> 0.0.16" in steps
+    assert migrated["version"] == FORMAT_VERSION
     assert migrated["blocks"][0]["panels"][0]["texture_direction"] == "auto"
 
     blk = Block("Корпус")

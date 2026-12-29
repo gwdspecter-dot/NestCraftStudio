@@ -92,6 +92,7 @@ def _panel_to_dict(p: Panel) -> dict:
         "height": p.height,
         "depth": p.depth,
         "thickness_axis": int(getattr(p, "thickness_axis", 0)) % 3,
+        "visible": bool(getattr(p, "visible", True)),
         "texture_direction": getattr(p, "texture_direction", "auto") or "auto",
         "material_id": getattr(p, "material_id", "") or "",
         # Исходный id из файла, если материал не найден в каталоге (не теряем ссылку)

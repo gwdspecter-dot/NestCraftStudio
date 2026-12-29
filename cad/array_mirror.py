@@ -320,11 +320,6 @@ def _mirror_panel_modifiers(
                     flipped_side = True
                 if flipped_side and m.align in ("left", "right"):
                     m.align = "right" if m.align == "left" else "left"
-                if (flip_u and m.edge_side in ("v0", "v1")) or (flip_v and m.edge_side in ("u0", "u1")):
-                    s_off = float(m.params.get("start_offset_mm", 0.0))
-                    e_off = float(m.params.get("end_offset_mm", 0.0))
-                    m.params["start_offset_mm"] = e_off
-                    m.params["end_offset_mm"] = s_off
             else:
                 su = float(m.params.get("start_u_mm", 0.0))
                 sv = float(m.params.get("start_v_mm", 0.0))

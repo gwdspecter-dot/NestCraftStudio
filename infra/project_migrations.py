@@ -362,6 +362,16 @@ def _migrate_to_0_0_16(data: dict) -> dict:
     return data
 
 
+def _migrate_to_0_0_17(data: dict) -> dict:
+    """v0.0.16 -> v0.0.17: сохранение флага видимости `visible` на панелях.
+
+    Старые проекты без поля `visible` получают `True` (все детали видимы).
+    """
+    for _bd, pd in _iter_panel_dicts(data):
+        pd["visible"] = bool(pd.get("visible", True))
+    return data
+
+
 MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.1", "0.0.2", _migrate_to_0_0_2),
     ("0.0.2", "0.0.3", _migrate_to_0_0_3),
@@ -378,6 +388,7 @@ MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.13", "0.0.14", _migrate_to_0_0_14),
     ("0.0.14", "0.0.15", _migrate_to_0_0_15),
     ("0.0.15", "0.0.16", _migrate_to_0_0_16),
+    ("0.0.16", "0.0.17", _migrate_to_0_0_17),
 ]
 
 

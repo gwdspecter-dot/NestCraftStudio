@@ -737,6 +737,7 @@ class Panel:
             p.color = (float(col[0]), float(col[1]), float(col[2]))
         p.grooves = [tuple(g) for g in d.get("grooves", [])]
         p.holes = [tuple(h) for h in d.get("holes", [])]
+        p.visible = bool(d.get("visible", True))
         p.modifiers = normalize_modifiers_list(d.get("modifiers"))
         raw_jmap = d.get("joint_hole_map")
         if isinstance(raw_jmap, dict):

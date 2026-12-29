@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Доработка оставшихся замечаний 9-го аудита (`NC-04`, `NC-07`, `NC-08`, `NC-13`, `NC-17`, `NC-18`, `NC-21`)** (`app/clipboard.py`, `app/undo_panel_cmds.py`, `app/undo_stretch_cmd.py`, `cad/array_mirror.py`, `domain/joint_geom.py`, `infra/project_serializer.py`, `infra/project_migrations.py`, `infra/version.py`, `infra/workspace.py`, `models/panel_core.py`, `ui/viewport_core/shaders.py`, `tests/test_audit_carbon_fixes.py`):
+  - при копировании и вставке выделенных панелей (`app/clipboard.py`) сохраняются и перенацеливаются ассоциативные связи `AssocRef` и теги `a:<uid>`;
+  - сдвиг `ParametricCabinet` по `x`/`y`/`z` через `EditPropertyCommand` пересчитывает межблочные стыки и ассоциации всей сцены; `ResizePanelCommand` и `StretchPanelsCommand` растягивают legacy-пазы `panel.grooves` и снимают конфликтующие формулы `panel.drivers` с точным восстановлением при Undo;
+  - формат проекта `.ncs` обновлён до **`0.0.17`** с миграцией `0.0.16 → 0.0.17`: состояние видимости деталей `Panel.visible` сохраняется и восстанавливается при открытии файла;
+  - `_enrich_presets_from_catalog()` пропускает обращение к SQLite-каталогу в фоновых потоках (`QThreadPool`), исключая `sqlite3.ProgrammingError` при фоновой миграции;
+  - в `_SECTION_MASK_FS` добавлен явный `out vec4 FragColor`, из `_mirror_panel_modifiers` удалены неиспользуемые ключи `start_offset_mm`/`end_offset_mm`, а в `switch_workspace_dir` добавлена запасная лексическая проверка вложенности через `os.path.abspath` при `OSError` в `Path.resolve()`.
+
 ## [0.0.29] - 2026-12-29
 
 ### Added
