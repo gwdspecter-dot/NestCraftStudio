@@ -15,7 +15,7 @@ from infra.workspace import CATALOG_DB_FILENAME, ensure_workspace_ready, workspa
 _log = get_logger("catalog")
 
 # Текущая версия схемы. При изменении схемы увеличиваем и добавляем миграцию.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # SQL создания всех таблиц (версия 1)
 _SCHEMA_V1 = """
@@ -274,6 +274,29 @@ def _migrate(conn: sqlite3.Connection) -> None:
         )
         conn.commit()
         ver = 2
+
+    if ver < 3:
+        _migrate_v3(conn)
+        conn.execute(
+            "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+            (3, _utc_now()),
+        )
+        conn.commit()
+        ver = 3
+
+
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """Исправляет ошибочные лимиты торцевого сверления (12/14 мм → 45/50 мм) у встроенных плит."""
+    conn.execute(
+        "UPDATE materials SET max_drill_depth_edge = 45.0 "
+        "WHERE is_builtin = 1 AND thickness_mm >= 15.0 AND thickness_mm < 18.0 "
+        "AND max_drill_depth_edge > 0.0 AND max_drill_depth_edge <= 12.0"
+    )
+    conn.execute(
+        "UPDATE materials SET max_drill_depth_edge = 50.0 "
+        "WHERE is_builtin = 1 AND thickness_mm >= 18.0 "
+        "AND max_drill_depth_edge > 0.0 AND max_drill_depth_edge <= 14.0"
+    )
 
 
 def _migrate_v2(conn: sqlite3.Connection) -> None:

@@ -18,6 +18,8 @@ from domain.joint_geom import (
 from domain.joint_corner_bracket import build_corner_bracket_preview_cylinders
 from domain.joint_double_minifix import build_double_minifix_preview_cylinders
 from domain.joint_hinge import build_hinge_preview_cylinders
+from models.panel_core import parse_hole_axis
+from models.panel_modifiers import groove_modifier_local_box
 
 _log = logging.getLogger("nestcraft.joint")
 
@@ -205,9 +207,22 @@ def _avoid_grooves(panel, hole: tuple, max_passes: int = 3) -> tuple:
         return hole
 
     lx, ly, lz, radius, depth, axis = hole[:6]
-    grooves = list(getattr(panel, "grooves", []) or [])
+    grooves: list[tuple[float, float, float, float, float, float]] = [
+        (float(g[0]), float(g[1]), float(g[2]), float(g[3]), float(g[4]), float(g[5]))
+        for g in (getattr(panel, "grooves", []) or [])
+        if g and len(g) >= 6
+    ]
+    tax = int(getattr(panel, "thickness_axis", 0)) % 3
+    for m in getattr(panel, "modifiers", None) or ():
+        if getattr(m, "enabled", True) and getattr(m, "kind", "") == "groove":
+            box = groove_modifier_local_box(
+                m, float(panel.width), float(panel.height), float(panel.depth), tax
+            )
+            if box is not None:
+                grooves.append(box)
     if not grooves:
         return hole
+    base_axis, _ = parse_hole_axis(axis)
 
     for _ in range(max_passes):
         if not panel.check_hole_groove_collision((lx, ly, lz, radius, depth, axis)):
@@ -249,9 +264,9 @@ def _avoid_grooves(panel, hole: tuple, max_passes: int = 3) -> tuple:
                 nly = float(np.clip(nly, radius + 1.0, max(radius + 1.0, panel.height - radius - 1.0)))
                 nlz = float(np.clip(nlz, radius + 1.0, max(radius + 1.0, panel.depth - radius - 1.0)))
                 # Ось сверления не трогаем — старт уже на грани
-                if axis == "X":
+                if base_axis == "X":
                     nlx = lx
-                elif axis == "Y":
+                elif base_axis == "Y":
                     nly = ly
                 else:
                     nlz = lz

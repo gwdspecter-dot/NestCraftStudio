@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 from domain.formula import eval_math_expression
+from models.panel_core import parse_hole_axis
 from models.panel_modifiers import (
     CORNER_KEYS,
     FACE_KEYS,
@@ -568,18 +569,18 @@ def check_hole_against_modifier(
     hx, hy, hz = float(hx), float(hy), float(hz)
     h_rad = max(0.0, float(h_rad))
     h_len = max(0.0, float(h_len))
-    h_ax = str(h_ax_raw or "X").upper()
+    h_ax, h_sign = parse_hole_axis(h_ax_raw)
     dims = panel_dims_tuple(panel)
     tax = panel_thickness_axis(panel)
 
-    # Средняя точка оси отверстия
+    # Средняя точка оси отверстия с учётом знака направления
     mid = [hx, hy, hz]
     if h_ax == "X":
-        mid[0] += h_len * 0.5
+        mid[0] += (h_len * 0.5) * h_sign
     elif h_ax == "Y":
-        mid[1] += h_len * 0.5
+        mid[1] += (h_len * 0.5) * h_sign
     else:
-        mid[2] += h_len * 0.5
+        mid[2] += (h_len * 0.5) * h_sign
 
     if mod.kind in ("corner_fillet", "corner_chamfer", "corner_notch"):
         u_ax, v_ax, _t_ax = panel_plane_axes(tax)
@@ -597,11 +598,14 @@ def check_hole_against_modifier(
             return None
         gx, gy, gz, gw, gh, gd = box
         if h_ax == "X":
-            mn, mx = (hx, hy - h_rad, hz - h_rad), (hx + h_len, hy + h_rad, hz + h_rad)
+            x0, x1 = (hx - h_len, hx) if h_sign < 0 else (hx, hx + h_len)
+            mn, mx = (x0, hy - h_rad, hz - h_rad), (x1, hy + h_rad, hz + h_rad)
         elif h_ax == "Y":
-            mn, mx = (hx - h_rad, hy, hz - h_rad), (hx + h_rad, hy + h_len, hz + h_rad)
+            y0, y1 = (hy - h_len, hy) if h_sign < 0 else (hy, hy + h_len)
+            mn, mx = (hx - h_rad, y0, hz - h_rad), (hx + h_rad, y1, hz + h_rad)
         else:
-            mn, mx = (hx - h_rad, hy - h_rad, hz), (hx + h_rad, hy + h_rad, hz + h_len)
+            z0, z1 = (hz - h_len, hz) if h_sign < 0 else (hz, hz + h_len)
+            mn, mx = (hx - h_rad, hy - h_rad, z0), (hx + h_rad, hy + h_rad, z1)
         if (
             mn[0] < gx + gw and mx[0] > gx
             and mn[1] < gy + gh and mx[1] > gy
@@ -625,8 +629,10 @@ def check_hole_against_modifier(
         cut_n0, cut_n1 = 0.0, dep
 
     h_n0 = (hx, hy, hz)[n_ax]
-    h_n1 = h_n0 + (h_len if ("X", "Y", "Z")[n_ax] == h_ax else h_rad)
-    h_n0_eff = h_n0 if ("X", "Y", "Z")[n_ax] == h_ax else (h_n0 - h_rad)
+    if ("X", "Y", "Z")[n_ax] == h_ax:
+        h_n0_eff, h_n1 = (h_n0 - h_len, h_n0) if h_sign < 0 else (h_n0, h_n0 + h_len)
+    else:
+        h_n0_eff, h_n1 = h_n0 - h_rad, h_n0 + h_rad
     if h_n1 <= cut_n0 + 1e-6 or h_n0_eff >= cut_n1 - 1e-6:
         return None
 

@@ -63,7 +63,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_ldsp", supplier_id="sup_lamarty",
             material_type="ldsp", thickness_mm=16.0, density=680,
             color_name="МИСТ VL", color_rgb=(0.88, 0.85, 0.80),
-            price_per_m2=1450, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=1450, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -71,7 +71,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_ldsp", supplier_id="sup_egger",
             material_type="ldsp", thickness_mm=16.0, density=650,
             color_name="Белый ST2", color_rgb=(0.96, 0.96, 0.95),
-            price_per_m2=1380, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=1380, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -80,7 +80,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             material_type="ldsp", thickness_mm=16.0, density=670,
             color_name="Дуб Сонома", color_rgb=(0.82, 0.72, 0.55),
             grain_direction="length",
-            price_per_m2=1620, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=1620, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -89,7 +89,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             material_type="ldsp", thickness_mm=16.0, density=680,
             color_name="Венге", color_rgb=(0.28, 0.20, 0.15),
             grain_direction="length",
-            price_per_m2=1550, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=1550, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -97,7 +97,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_ldsp", supplier_id="sup_egger",
             material_type="ldsp", thickness_mm=16.0, density=660,
             color_name="Антрацит", color_rgb=(0.22, 0.22, 0.23),
-            price_per_m2=1520, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=1520, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         # --- ЛДСП 18 мм ---
@@ -106,7 +106,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_ldsp", supplier_id="sup_egger",
             material_type="ldsp", thickness_mm=18.0, density=650,
             color_name="Белый ST2", color_rgb=(0.96, 0.96, 0.95),
-            price_per_m2=1550, max_drill_depth_face=16, max_drill_depth_edge=14,
+            price_per_m2=1550, max_drill_depth_face=16, max_drill_depth_edge=50,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -115,7 +115,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             material_type="ldsp", thickness_mm=18.0, density=670,
             color_name="Дуб Сонома", color_rgb=(0.82, 0.72, 0.55),
             grain_direction="length",
-            price_per_m2=1780, max_drill_depth_face=16, max_drill_depth_edge=14,
+            price_per_m2=1780, max_drill_depth_face=16, max_drill_depth_edge=50,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         # --- ХДФ ---
@@ -143,7 +143,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_mdf", supplier_id="sup_generic",
             material_type="mdf", thickness_mm=16.0, density=750,
             color_name="Натуральный", color_rgb=(0.85, 0.80, 0.72),
-            price_per_m2=980, max_drill_depth_face=14, max_drill_depth_edge=12,
+            price_per_m2=980, max_drill_depth_face=14, max_drill_depth_edge=45,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
         Material(
@@ -151,7 +151,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             category_id="cat_mdf", supplier_id="sup_generic",
             material_type="mdf", thickness_mm=19.0, density=750,
             color_name="Натуральный", color_rgb=(0.85, 0.80, 0.72),
-            price_per_m2=1120, max_drill_depth_face=16, max_drill_depth_edge=14,
+            price_per_m2=1120, max_drill_depth_face=16, max_drill_depth_edge=50,
             is_builtin=True, created_at=ts, updated_at=ts,
         ),
     ]

@@ -198,8 +198,13 @@ def parse_bazis_xml_items(xml_path: Path | str) -> list[BazisXmlParsedItem]:
         raise FileNotFoundError(f"XML-файл не найден: {path}")
 
     raw_bytes = path.read_bytes()
-    head_lower = raw_bytes[:4096].lower()
-    if b"<!doctype" in head_lower or b"<!entity" in head_lower:
+    # Декодируем для полной проверки DTD/ENTITY (в т.ч. UTF-16 с нулевыми байтами и комментарии > 4 КБ)
+    if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+        decoded_for_check = raw_bytes.decode("utf-16", errors="ignore")
+    else:
+        decoded_for_check = raw_bytes.decode("latin1", errors="ignore")
+    lowered = decoded_for_check.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
         raise ValueError("XML-файл содержит запрещённые конструкции DTD/ENTITY")
     try:
         root = ET.fromstring(raw_bytes)

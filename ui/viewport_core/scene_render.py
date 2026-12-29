@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import numpy as np
+from models.panel_core import parse_hole_axis
 from OpenGL.GL import (
     GL_ARRAY_BUFFER,
     GL_BLEND,
@@ -724,32 +725,34 @@ class ViewportSceneRenderMixin:
                               dx: float = 0.0, dy: float = 0.0, dz: float = 0.0,
                               draw_circles: bool = True):
         """Отрисовка каркаса отверстия с учётом поворота панели (OBB)."""
+        ax_letter, ax_sign = parse_hole_axis(axis)
+        s = float(ax_sign)
         if hasattr(p, "has_rotation") and p.has_rotation() and hasattr(p, "local_to_world") and hasattr(p, "rotate_vector"):
             cx, cy, cz = p.local_to_world(hx, hy, hz)
             cx += dx
             cy += dy
             cz += dz
-            if axis == "X":
-                axis_vec = p.rotate_vector(1.0, 0.0, 0.0)
+            if ax_letter == "X":
+                axis_vec = p.rotate_vector(s, 0.0, 0.0)
                 u_vec = p.rotate_vector(0.0, 1.0, 0.0)
                 v_vec = p.rotate_vector(0.0, 0.0, 1.0)
-            elif axis == "Y":
-                axis_vec = p.rotate_vector(0.0, 1.0, 0.0)
+            elif ax_letter == "Y":
+                axis_vec = p.rotate_vector(0.0, s, 0.0)
                 u_vec = p.rotate_vector(1.0, 0.0, 0.0)
                 v_vec = p.rotate_vector(0.0, 0.0, 1.0)
             else:
-                axis_vec = p.rotate_vector(0.0, 0.0, 1.0)
+                axis_vec = p.rotate_vector(0.0, 0.0, s)
                 u_vec = p.rotate_vector(1.0, 0.0, 0.0)
                 v_vec = p.rotate_vector(0.0, 1.0, 0.0)
             self._draw_cylinder_wire(
-                cx, cy, cz, radius, length, axis, segs=segs, color=color,
+                cx, cy, cz, radius, length, ax_letter, segs=segs, color=color,
                 axis_vec=axis_vec, u_vec=u_vec, v_vec=v_vec, width=width,
                 draw_circles=draw_circles,
             )
         else:
             cx, cy, cz = p.x + dx + hx, p.y + dy + hy, p.z + dz + hz
             self._draw_cylinder_wire(
-                cx, cy, cz, radius, length, axis, segs=segs, color=color, width=width,
+                cx, cy, cz, radius, length * s, ax_letter, segs=segs, color=color, width=width,
                 draw_circles=draw_circles,
             )
 

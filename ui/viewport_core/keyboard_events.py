@@ -117,7 +117,7 @@ class ViewportKeyboardEventsMixin:
             svc.panel_geometry_updated.disconnect(self._on_panel_geometry_updated)
         except Exception as exc:
             _log.debug("Отключение GeometryService при закрытии вьюпорта пропущено: %s", exc)
-        self._free_all_panel_gpu()
+        self._free_all_panel_gpu(release_shared=True)
         try:
             super().closeEvent(event)
         except Exception:

@@ -32,12 +32,26 @@ class CompositeCommand(Command):
         self.commands: list[Command] = list(commands)
 
     def redo(self) -> None:
-        for cmd in self.commands:
-            cmd.redo()
+        done: list[Command] = []
+        try:
+            for cmd in self.commands:
+                cmd.redo()
+                done.append(cmd)
+        except Exception:
+            for prev in reversed(done):
+                prev.undo()
+            raise
 
     def undo(self) -> None:
-        for cmd in reversed(self.commands):
-            cmd.undo()
+        undone: list[Command] = []
+        try:
+            for cmd in reversed(self.commands):
+                cmd.undo()
+                undone.append(cmd)
+        except Exception:
+            for prev in reversed(undone):
+                prev.redo()
+            raise
 
 
 class UndoStack:

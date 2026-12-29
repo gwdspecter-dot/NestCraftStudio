@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import re
 from typing import Any
 
 from domain.formula import context_vars_from_object, eval_math_expression, is_formula_text
@@ -34,21 +35,23 @@ _VAR_TO_ATTR: dict[str, str] = {
 _MAX_DRIVER_EXPR_LEN = 200
 
 
+_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def extract_driver_deps(attr: str, expr: str) -> set[str]:
     """Возвращает множество свойств панели из `DRIVABLE_ATTRS`, от которых зависит `expr`."""
-    norm = normalize_driver_expr(expr).replace("×", "*").replace("÷", "/")
+    norm = normalize_driver_expr(expr).replace("×", "*").replace("÷", "/").replace(";", ",")
     if not norm or len(norm) > _MAX_DRIVER_EXPR_LEN:
-        return set()
-    try:
-        tree = ast.parse(norm, mode="eval")
-    except SyntaxError:
         return set()
     attr_key = str(attr or "").strip().lower()
     deps: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Name):
-            continue
-        name = node.id.lower()
+    try:
+        tree = ast.parse(norm, mode="eval")
+        names = [node.id.lower() for node in ast.walk(tree) if isinstance(node, ast.Name)]
+    except SyntaxError:
+        # Даже при нестандартной запятой/синтаксисе не позволяем обойти детектор циклов
+        names = [m.lower() for m in _IDENT_RE.findall(norm)]
+    for name in names:
         if name == "cur" and attr_key in DRIVABLE_ATTRS:
             deps.add(attr_key)
         elif name in _VAR_TO_ATTR:

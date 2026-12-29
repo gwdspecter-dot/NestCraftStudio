@@ -99,6 +99,7 @@ from ui.viewport_core.shaders import (
     _SOLID_FS,
     _SOLID_VS,
     _link_program,
+    release_viewport_shared_gl_resources,
 )
 
 _log = get_logger("viewport")
@@ -161,8 +162,8 @@ class ViewportGpuMixin:
         if entry is not None:
             self._queue_gl_delete(entry)
 
-    def _free_all_panel_gpu(self) -> None:
-        """Освобождает все панельные GPU-ресурсы этого вьюпорта."""
+    def _free_all_panel_gpu(self, *, release_shared: bool = False) -> None:
+        """Освобождает все панельные GPU-ресурсы (и шейдеры/VAO при release_shared=True)."""
         for key in list(self._panel_gpu.keys()):
             entry = self._panel_gpu.pop(key, None)
             if entry is not None:
@@ -182,6 +183,9 @@ class ViewportGpuMixin:
                 tex_cache = getattr(self, "_gl_texture_cache", None)
                 if tex_cache is not None:
                     tex_cache.clear_gl()
+                if release_shared:
+                    release_viewport_shared_gl_resources(self)
+                    self._gl_ready = False
             except Exception as exc:
                 _log.debug("Контекст GL недоступен при немедленном освобождении GPU-буферов: %s", exc)
             finally:
@@ -331,6 +335,7 @@ class ViewportGpuMixin:
             # MSAA если есть
             glEnable(GL_MULTISAMPLE)
 
+            release_viewport_shared_gl_resources(self)
             self._prog_solid = _link_program(_SOLID_VS, _SOLID_FS)
             self._prog_line = _link_program(_LINE_VS, _LINE_FS)
             self._prog_section_mask = _link_program(_SECTION_MASK_VS, _SECTION_MASK_FS)

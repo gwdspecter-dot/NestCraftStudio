@@ -481,7 +481,7 @@ def compute_aabb_intersection_box(
 
 
 def _obb_sat_overlaps(pa: Any, pb: Any, eps: float = 0.05) -> bool:
-    """Точная SAT-фильтрация для наклонных панелей (`has_rotation()`) по нормалям граней OBB."""
+    """Точная 15-осевая SAT-фильтрация для наклонных панелей (`has_rotation()`): 6 граней + 9 рёбер."""
     if not (hasattr(pa, "obb") and hasattr(pb, "obb")):
         return True
     ca, axes_a, half_a = pa.obb()
@@ -490,8 +490,21 @@ def _obb_sat_overlaps(pa: Any, pb: Any, eps: float = 0.05) -> bool:
     dy = float(cb[1]) - float(ca[1])
     dz = float(cb[2]) - float(ca[2])
 
-    for n in tuple(axes_a) + tuple(axes_b):
-        nx, ny, nz = float(n[0]), float(n[1]), float(n[2])
+    sat_axes: list[tuple[float, float, float]] = [
+        (float(n[0]), float(n[1]), float(n[2])) for n in tuple(axes_a) + tuple(axes_b)
+    ]
+    for ua in axes_a:
+        ax, ay, az = float(ua[0]), float(ua[1]), float(ua[2])
+        for ub in axes_b:
+            bx, by, bz = float(ub[0]), float(ub[1]), float(ub[2])
+            cx = ay * bz - az * by
+            cy = az * bx - ax * bz
+            cz = ax * by - ay * bx
+            ln = math.sqrt(cx * cx + cy * cy + cz * cz)
+            if ln > 1e-6:
+                sat_axes.append((cx / ln, cy / ln, cz / ln))
+
+    for nx, ny, nz in sat_axes:
         dist = abs(dx * nx + dy * ny + dz * nz)
         ra = sum(
             float(half_a[k]) * abs(float(axes_a[k][0]) * nx + float(axes_a[k][1]) * ny + float(axes_a[k][2]) * nz)

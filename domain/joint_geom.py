@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from domain.ports import get_catalog
+from models.panel_core import parse_hole_axis
 
 _log = logging.getLogger("nestcraft.joint")
 
@@ -715,14 +716,15 @@ def _hole_local_to_world_cylinder(panel, hole: tuple, part: str) -> dict[str, An
     lx, ly, lz = float(hole[0]), float(hole[1]), float(hole[2])
     radius = float(hole[3])
     length = float(hole[4])
-    loc_axis = str(hole[5] or "X").upper()
+    loc_axis, axis_sign = parse_hole_axis(hole[5])
+    s = float(axis_sign)
 
     if loc_axis == "X":
-        ax_l, u_l, v_l = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+        ax_l, u_l, v_l = (s, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
     elif loc_axis == "Y":
-        ax_l, u_l, v_l = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        ax_l, u_l, v_l = (0.0, s, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
     else:
-        ax_l, u_l, v_l = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+        ax_l, u_l, v_l = (0.0, 0.0, s), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
 
     has_rot = hasattr(panel, "has_rotation") and panel.has_rotation()
     if has_rot and hasattr(panel, "local_to_world") and hasattr(panel, "rotate_vector"):

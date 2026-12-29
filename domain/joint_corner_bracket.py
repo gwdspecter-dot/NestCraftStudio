@@ -97,8 +97,17 @@ def _resolve_corner_frame(
     Возвращает None, если стык не является Т-образным (например, торец-торец или пласть-пласть).
     """
     pa, pb = joint.panel_a, joint.panel_b
-    a_face = is_face_drilling(pa, joint.drill_axis)
-    b_face = is_face_drilling(pb, joint.drill_axis)
+    drill_vec = np.asarray(joint.drill_dir, dtype=float)
+
+    def _local_axis_for(panel: Any) -> str:
+        if hasattr(panel, "has_rotation") and panel.has_rotation() and hasattr(panel, "rotation_matrix"):
+            rot = np.asarray(panel.rotation_matrix(), dtype=float)
+            loc = rot.T @ drill_vec
+            return ("X", "Y", "Z")[int(np.argmax(np.abs(loc)))]
+        return joint.drill_axis
+
+    a_face = is_face_drilling(pa, _local_axis_for(pa))
+    b_face = is_face_drilling(pb, _local_axis_for(pb))
     if a_face == b_face:
         return None
 

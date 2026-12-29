@@ -74,10 +74,10 @@ def compute_face_hole(target, source, ref: AssocRef) -> tuple | None:
         if ref.fixed_local is None:
             return None
         lx, ly, lz = ref.fixed_local
-        axis = ref.params.get("axis") or ref.fixed_axis or "Z"
-        if axis not in ("X", "Y", "Z"):
-            axis = "Z"
-        return (float(lx), float(ly), float(lz), float(radius), float(depth), str(axis))
+        fixed_axis = str(ref.params.get("axis") or ref.fixed_axis or "Z").strip().upper()
+        if fixed_axis not in ("X", "Y", "Z", "+X", "-X", "+Y", "-Y", "+Z", "-Z"):
+            fixed_axis = "Z"
+        return (float(lx), float(ly), float(lz), float(radius), float(depth), fixed_axis)
 
     if source is None:
         return None
@@ -95,9 +95,9 @@ def compute_face_hole(target, source, ref: AssocRef) -> tuple | None:
         _log.debug("face frame failed for assoc %s: %s", ref.uid, exc)
         return None
 
-    # Смещаем точку вдоль нормали грани (часто внутрь target)
+    # Смещаем точку вдоль внешней нормали грани-источника (внутрь примыкающей target)
     if abs(inset) > 1e-9:
-        world_pt = world_pt + (-float(inset)) * normal
+        world_pt = world_pt + float(inset) * normal
 
     try:
         lx, ly, lz = target.world_to_local(float(world_pt[0]), float(world_pt[1]), float(world_pt[2]))
@@ -105,17 +105,22 @@ def compute_face_hole(target, source, ref: AssocRef) -> tuple | None:
         _log.debug("world_to_local failed for assoc %s: %s", ref.uid, exc)
         return None
 
-    axis = ref.params.get("axis")
-    if axis not in ("X", "Y", "Z"):
-        # Ось сверления — вдоль нормали грани источника, в локали target
+    raw_axis = ref.params.get("axis")
+    axis = str(raw_axis).strip().upper() if raw_axis else ""
+    if axis not in ("X", "Y", "Z", "+X", "-X", "+Y", "-Y", "+Z", "-Z"):
+        # Ось и знак сверления — вдоль внешней нормали грани источника в локали target
         try:
             n_end = world_pt + normal
             nx, ny, nz = target.world_to_local(float(n_end[0]), float(n_end[1]), float(n_end[2]))
             local_n = np.array([nx - lx, ny - ly, nz - lz], dtype=float)
-            axis = _axis_from_normal(local_n)
+            dom_idx = int(np.argmax(np.abs(local_n)))
+            base_ax = ("X", "Y", "Z")[dom_idx]
+            axis = f"-{base_ax}" if float(local_n[dom_idx]) < 0.0 else base_ax
         except Exception as exc:  # noqa: BLE001
             _log.debug("local normal projection failed for assoc %s: %s", ref.uid, exc)
-            axis = _axis_from_normal(normal)
+            dom_idx = int(np.argmax(np.abs(normal)))
+            base_ax = ("X", "Y", "Z")[dom_idx]
+            axis = f"-{base_ax}" if float(normal[dom_idx]) < 0.0 else base_ax
 
     # Радиус в формате holes NestCraft (поле [3] — radius, не diameter)
     return (float(lx), float(ly), float(lz), float(radius), float(depth), str(axis))

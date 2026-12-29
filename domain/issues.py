@@ -477,9 +477,9 @@ def _is_intentional_joint_hole_pair(h1: tuple, h2: tuple, *, align_tol_mm: float
     uid2 = str(h2[6] or "").strip()
     if not uid1 or uid1 != uid2 or uid1.startswith("a:"):
         return False
-    ax1 = str(h1[5] or "X").upper()
-    ax2 = str(h2[5] or "X").upper()
-    if ax1 == ax2 or ax1 not in ("X", "Y", "Z") or ax2 not in ("X", "Y", "Z"):
+    ax1, _ = parse_hole_axis(h1[5])
+    ax2, _ = parse_hole_axis(h2[5])
+    if ax1 == ax2:
         return False
     # Третья ось — направление вдоль линии стыка: у сопряжённых отверстий одного крепежа координаты совпадают
     other_idx = {"X": 0, "Y": 1, "Z": 2}[({"X", "Y", "Z"} - {ax1, ax2}).pop()]

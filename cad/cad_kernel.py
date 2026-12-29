@@ -79,8 +79,16 @@ class CADKernel:
                 modifier_errors_out.extend(mod_errors)
 
         cutters: list[Any] = []
-        for groove in grooves or []:
-            gx, gy, gz, gw, gh, gd = groove
+        for idx_g, groove in enumerate(grooves or [], start=1):
+            if not groove or len(groove) < 6:
+                continue
+            gx, gy, gz, gw, gh, gd = (float(groove[i]) for i in range(6))
+            if not all(math.isfinite(v) for v in (gx, gy, gz, gw, gh, gd)) or gw <= 0.0 or gh <= 0.0 or gd <= 0.0:
+                msg = f"Пропущен вырожденный паз #{idx_g}: ({gx}, {gy}, {gz}, {gw}, {gh}, {gd})"
+                logging.getLogger("nestcraft.cad_kernel").warning(msg)
+                if modifier_errors_out is not None:
+                    modifier_errors_out.append(msg)
+                continue
             cutters.append(
                 Pos(gx, gy, gz)
                 * Box(gw, gh, gd, align=(Align.MIN, Align.MIN, Align.MIN))
@@ -91,11 +99,23 @@ class CADKernel:
         # Глухое: вылет только у входа — слепой конец не углубляется на 0.5 мм (план §1.6).
         overshoot = 0.5
         face_tol = 1e-3
-        for hole in holes or []:
-            hx, hy, hz, radius, length, raw_axis = hole[:6]
-            axis, axis_sign = parse_hole_axis(raw_axis)
-            length = float(length)
+        for idx_h, hole in enumerate(holes or [], start=1):
+            if not hole or len(hole) < 6:
+                continue
+            hx, hy, hz, raw_radius, raw_length, raw_axis = hole[:6]
             hx, hy, hz = float(hx), float(hy), float(hz)
+            radius, length = float(raw_radius), float(raw_length)
+            if (
+                not all(math.isfinite(v) for v in (hx, hy, hz, radius, length))
+                or radius <= 0.0
+                or length <= 0.0
+            ):
+                msg = f"Пропущено вырожденное отверстие #{idx_h}: r={radius}, depth={length}"
+                logging.getLogger("nestcraft.cad_kernel").warning(msg)
+                if modifier_errors_out is not None:
+                    modifier_errors_out.append(msg)
+                continue
+            axis, axis_sign = parse_hole_axis(raw_axis)
 
             if axis == "X":
                 start, end, dim = (
@@ -155,8 +175,14 @@ class CADKernel:
                         exc_info=True,
                     )
             if not batch_ok:
-                for cutter in cutters:
-                    solid = solid - cutter
+                for idx_c, cutter in enumerate(cutters, start=1):
+                    try:
+                        solid = solid - cutter
+                    except Exception as exc:  # noqa: BLE001 — граница OpenCASCADE sequential cut
+                        msg = f"Ошибка булева вычитания выреза #{idx_c}: {exc}"
+                        logging.getLogger("nestcraft.cad_kernel").warning(msg, exc_info=True)
+                        if modifier_errors_out is not None:
+                            modifier_errors_out.append(msg)
 
         # Проверяем целостность итогового B-Rep тела после вырезов (пустое или разбитое на части)
         if (cutters or modifiers) and callable(getattr(solid, "solids", None)):

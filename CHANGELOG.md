@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.0.29] - 2026-12-29
+
 ### Added
 - **Инструмент «Резиновая нить» (Stretch)** (`domain/stretch.py`, `app/undo_stretch_cmd.py`, `app/undo.py`, `ui/icons/tool_stretch.svg`, `ui/viewport_core/stretch_mode.py`, `ui/viewport.py`, `ui/viewport_core/mouse_press_move.py`, `ui/viewport_core/mouse_release_pick.py`, `ui/viewport_core/keyboard_events.py`, `ui/viewport_core/drag_paste.py`, `ui/main_window_core/menus_toolbars.py`, `ui/main_window_core/tools_catalog.py`, `ui/main_window_core/home_product.py`, `ui/shortcuts.py`, `tests/test_stretch_and_visibility.py`):
   - добавлен инструмент **«Резиновая нить»** (меню «Правка → Резиновая нить (Stretch)», кнопка на левой панели инструментов и горячая клавиша **`S`**): выделение рамкой части изделия и сдвиг (мышью по базовой точке с привязками и блокировкой осей `X`/`Y`/`Z` или прямым числовым вводом смещения в мм + `Enter`);
@@ -85,6 +87,15 @@
   - `DeleteItemsCommand.capture()` учитывает `partition_panel_uid` при удалении перегородки со стыками `double_minifix`;
   - `_link_program()` освобождает вершинный шейдер в блоке `finally` при ошибке компиляции фрагментного шейдера;
   - добавлена `quarantine_broken_autosaves()` для переноса файлов автосохранения с повреждённым JSON в `.broken` при старте (не затрагивая файлы живых процессов).
+- **Устранение дефектов присадки, ассоциаций, драйверов, SAT, массива и XML-импорта** (`domain/assoc.py`, `cad/cad_kernel.py`, `domain/drivers.py`, `infra/catalog/seed.py`, `domain/joint_geom.py`, `domain/issues.py`, `domain/machining_geom.py`, `ui/viewport_core/scene_render.py`, `cad/array_mirror.py`, `domain/joint_corner_bracket.py`, `cad/math3d.py`, `domain/joint_drilling.py`, `app/clipboard.py`, `app/geometry_service.py`, `app/undo_base.py`, `infra/catalog/bazis_xml_import.py`, `tests/test_audit_carbon_fixes.py`):
+  - в `domain/assoc.py:compute_face_hole` направление оси теперь учитывает знак внешней нормали грани-источника (`-X`/`-Y`/`-Z`), а `inset > 0` смещает точку внутрь панели-мишени вместо источника;
+  - в `CADKernel.build_panel_solid_data` добавлена валидация размеров пазов/отверстий и индивидуальный перехват ошибок OpenCASCADE в последовательном fallback-цикле;
+  - в `domain/drivers.py:extract_driver_deps` добавлена нормализация `; → ,` и regex-fallback при `SyntaxError`, закрывающие обход проверки циклов и самоссылок через точку с запятой;
+  - во встроенном каталоге `infra/catalog/seed.py` исправлены ошибочные лимиты торцевого сверления `max_drill_depth_edge` (`45` мм для плит 16 мм и `50` мм для плит 18–19 мм вместо `12`/`14` мм) и добавлена миграция БД каталога `v2 → v3` в `infra/catalog/db.py` для автоматического обновления существующих баз;
+  - на `parse_hole_axis` переведены 4 оставшиеся подсистемы (`_hole_local_to_world_cylinder`, `_draw_panel_hole_wire`, `_is_intentional_joint_hole_pair`, `check_hole_against_modifier`);
+  - `compute_mirror_plane_coord` использует `panel.world_aabb()` для повёрнутых панелей; `compute_linear_array_offsets` (`divide_span`) отклоняет проём меньше суммы толщин деталей;
+  - `_resolve_corner_frame` переводит мировую ось стыка в локальную ось повёрнутой панели; `_obb_sat_overlaps` расширен до 15-осевого SAT; `_avoid_grooves` учитывает параметрические пазы `PanelModifier(kind='groove')`;
+  - добавлена синхронизация `_panel_refs_lock` в `GeometryService`, очистка `assoc_hole_map` при копировании свободных панелей в `app/clipboard.py`, компенсационный rollback в `CompositeCommand`, освобождение шейдерных программ и служебных VAO/VBO при закрытии вкладки 3D-вьюпорта (`ui/viewport_core/shaders.py`, `gl_resources.py`, `keyboard_events.py`) и полная проверка DTD/ENTITY (включая UTF-16 и >4 КБ) в `parse_bazis_xml_items`.
 
 ## [0.0.28] - 2026-12-24
 

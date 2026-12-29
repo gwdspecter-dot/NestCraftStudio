@@ -219,6 +219,7 @@ class GeometryService(QObject):
         else:
             self._pool = None
         self._panel_refs: dict[int, weakref.ref] = {}
+        self._panel_refs_lock = threading.Lock()
         self._next_panel_token: int = 1
         self._result_store: dict[tuple[int, int], tuple[Any, Any, list[str], Any]] = {}
         self._result_lock = threading.Lock()
@@ -286,7 +287,8 @@ class GeometryService(QObject):
                     _log.debug("GeometryService.reset waitForDone: %s", exc)
             try:
                 if _qt_obj_alive(inst):
-                    inst._panel_refs.clear()
+                    with inst._panel_refs_lock:
+                        inst._panel_refs.clear()
                     inst._mesh_cache.clear()
                     with inst._result_lock:
                         inst._result_store.clear()
@@ -295,17 +297,19 @@ class GeometryService(QObject):
         cls._instance = None
 
     def _register(self, panel) -> int:
-        token = getattr(panel, "_geo_service_token", None)
-        if not isinstance(token, int) or token <= 0:
-            token = self._next_panel_token
-            self._next_panel_token += 1
-            panel._geo_service_token = token
-        self._panel_refs[token] = weakref.ref(panel)
-        return token
+        with self._panel_refs_lock:
+            token = getattr(panel, "_geo_service_token", None)
+            if not isinstance(token, int) or token <= 0:
+                token = self._next_panel_token
+                self._next_panel_token += 1
+                panel._geo_service_token = token
+            self._panel_refs[token] = weakref.ref(panel)
+            return token
 
     def is_generation_current(self, panel_id: int, generation: int) -> bool:
         """Проверяет из воркера, актуально ли ещё поколение пересборки (без мутаций UI)."""
-        ref = self._panel_refs.get(panel_id)
+        with self._panel_refs_lock:
+            ref = self._panel_refs.get(panel_id)
         if ref is None:
             return False
         panel = ref()
@@ -314,12 +318,14 @@ class GeometryService(QObject):
         return int(getattr(panel, "geometry_generation", -1)) == int(generation)
 
     def _resolve(self, panel_id: int):
-        ref = self._panel_refs.get(panel_id)
+        with self._panel_refs_lock:
+            ref = self._panel_refs.get(panel_id)
         if ref is None:
             return None
         panel = ref()
         if panel is None:
-            self._panel_refs.pop(panel_id, None)
+            with self._panel_refs_lock:
+                self._panel_refs.pop(panel_id, None)
         return panel
 
     @staticmethod

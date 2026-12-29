@@ -161,6 +161,11 @@ def _clone_panel_dict(
     else:
         d["joint_hole_map"] = {}
 
+    # Если панель копируется вне блока (без valid_assoc_uids), теги 'a:' снимаются —
+    # очищаем и устаревшую карту assoc_hole_map, чтобы не тащить висячие uid.
+    if valid_assoc_uids is None:
+        d["assoc_hole_map"] = {}
+
     # holes: remap joint_uid labels (и проставить метку для legacy 6-элементных дырок из joint_hole_map)
     raw_holes = d.get("holes") or []
     remapped_holes = []

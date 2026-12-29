@@ -11,8 +11,10 @@ from OpenGL.GL import (
     glCompileShader,
     glCreateProgram,
     glCreateShader,
+    glDeleteBuffers,
     glDeleteProgram,
     glDeleteShader,
+    glDeleteVertexArrays,
     glGetProgramInfoLog,
     glGetProgramiv,
     glGetShaderInfoLog,
@@ -20,6 +22,9 @@ from OpenGL.GL import (
     glLinkProgram,
     glShaderSource,
 )
+from infra.logging_setup import get_logger
+
+_log = get_logger("viewport")
 
 # --- GLSL 330 Core ---
 _SOLID_VS = """
@@ -254,6 +259,43 @@ def _link_program(vs_src: str, fs_src: str) -> int:
     return prog
 
 
+def release_viewport_shared_gl_resources(vp) -> None:
+    """Освобождает шейдерные программы и служебные VAO/VBO вьюпорта при активном GL-контексте."""
+    for attr in ("_prog_solid", "_prog_line", "_prog_section_mask", "_prog_section_cap"):
+        prog = getattr(vp, attr, 0)
+        if prog:
+            try:
+                glDeleteProgram(prog)
+            except Exception as exc:
+                # Граница OpenGL: при разрушении контекста драйвер может отклонить glDeleteProgram
+                _log.debug("glDeleteProgram(%s) пропущен: %s", attr, exc)
+            setattr(vp, attr, 0)
+
+    for attr in ("_line_vao", "_cap_vao", "_room_vao"):
+        vao = getattr(vp, attr, 0)
+        if vao:
+            try:
+                glDeleteVertexArrays(1, [vao])
+            except Exception as exc:
+                # Граница OpenGL: при разрушении контекста драйвер может отклонить glDeleteVertexArrays
+                _log.debug("glDeleteVertexArrays(%s) пропущен: %s", attr, exc)
+            setattr(vp, attr, 0)
+
+    for attr in ("_line_vbo", "_cap_vbo", "_room_vbo", "_room_ebo"):
+        buf = getattr(vp, attr, 0)
+        if buf:
+            try:
+                glDeleteBuffers(1, [buf])
+            except Exception as exc:
+                # Граница OpenGL: при разрушении контекста драйвер может отклонить glDeleteBuffers
+                _log.debug("glDeleteBuffers(%s) пропущен: %s", attr, exc)
+            setattr(vp, attr, 0)
+
+    ulocs = getattr(vp, "_uniform_locs", None)
+    if isinstance(ulocs, dict):
+        ulocs.clear()
+
+
 _GPU_ID_SEQ = 1
 _GL_ARRAYS_SEQ = 1
 
@@ -268,6 +310,7 @@ __all__ = [
     "_SECTION_CAP_FS",
     "_compile_shader",
     "_link_program",
+    "release_viewport_shared_gl_resources",
     "_GPU_ID_SEQ",
     "_GL_ARRAYS_SEQ",
 ]

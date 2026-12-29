@@ -65,15 +65,24 @@ def compute_mirror_plane_coord(
         ax = "X"
     ax_idx = {"X": 0, "Y": 1, "Z": 2}[ax]
 
-    p_coords = (float(panel.x), float(panel.y), float(panel.z))
-    p_dims = (float(panel.width), float(panel.height), float(panel.depth))
+    if hasattr(panel, "world_aabb"):
+        a0, a1 = panel.world_aabb()
+        p_min = (float(a0[0]), float(a0[1]), float(a0[2]))
+        p_max = (float(a1[0]), float(a1[1]), float(a1[2]))
+    else:
+        p_min = (float(panel.x), float(panel.y), float(panel.z))
+        p_max = (
+            float(panel.x) + float(panel.width),
+            float(panel.y) + float(panel.height),
+            float(panel.z) + float(panel.depth),
+        )
 
     if mode == "custom" and custom_coord is not None:
         return float(custom_coord)
     if mode == "self_max":
-        return p_coords[ax_idx] + p_dims[ax_idx]
+        return p_max[ax_idx]
     if mode == "self_min":
-        return p_coords[ax_idx]
+        return p_min[ax_idx]
 
     # Режим "cabinet": ищем габариты родительского блока
     parent = block if block is not None else getattr(panel, "_block", None)
@@ -90,18 +99,18 @@ def compute_mirror_plane_coord(
         ]
         if len(panels_in_block) >= 2:
             lo = min(
-                (float(p.x), float(p.y), float(p.z))[ax_idx]
+                (float(p.world_aabb()[0][ax_idx]) if hasattr(p, "world_aabb") else (float(p.x), float(p.y), float(p.z))[ax_idx])
                 for p in panels_in_block
             )
             hi = max(
-                (float(p.x) + float(p.width), float(p.y) + float(p.height), float(p.z) + float(p.depth))[ax_idx]
+                (float(p.world_aabb()[1][ax_idx]) if hasattr(p, "world_aabb") else (float(p.x) + float(p.width), float(p.y) + float(p.height), float(p.z) + float(p.depth))[ax_idx])
                 for p in panels_in_block
             )
             if hi > lo:
                 return (lo + hi) * 0.5
 
-    # Fallback: отражаем через правый/верхний/передний торец детали
-    return p_coords[ax_idx] + p_dims[ax_idx]
+    # Fallback: отражаем через правый/верхний/передний торец детали (с учётом поворота)
+    return p_max[ax_idx]
 
 
 def _mirror_panel_holes(holes: list[tuple], axis: str, dims: tuple[float, float, float]) -> list[tuple]:
@@ -521,8 +530,12 @@ def compute_linear_array_offsets(
     if spacing_mode == "divide_span":
         # Равномерное распределение n деталей внутри проёма длиной abs(val), начиная от base_coord
         span = abs(val)
+        if span < n * panel_span - 1e-6:
+            raise ValueError(
+                f"Проём ({span:g} мм) меньше суммарного габарита {n} деталей ({n * panel_span:g} мм)"
+            )
         sign = -1.0 if val < 0.0 else 1.0
-        clear_each = (span - n * panel_span) / float(n + 1)
+        clear_each = max(0.0, (span - n * panel_span) / float(n + 1))
         pitch = clear_each + panel_span
         return [
             round(base_coord + sign * (clear_each + (i - 1) * pitch), 4)
