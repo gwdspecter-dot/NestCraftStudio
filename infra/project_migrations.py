@@ -9,6 +9,7 @@ from infra.logging_setup import get_logger
 from infra.version import FORMAT_VERSION
 from models.bounding_frame import BoundingFrame
 from models.guide import GuideLine
+from models.cabinet import normalize_drawing_view_angles
 from models.panel import ParametricCabinet, new_uid
 from models.panel_modifiers import normalize_modifiers_list
 from models.room_frame import RoomWorkspace
@@ -372,6 +373,21 @@ def _migrate_to_0_0_17(data: dict) -> dict:
     return data
 
 
+def _migrate_to_0_0_18(data: dict) -> dict:
+    """v0.0.17 -> v0.0.18: сохранение ракурсов сборочных чертежей и вложенности блоков.
+
+    На каждом блоке добавляются поля `drawing_view_angles` (`None` или `[rot_x, rot_y]`)
+    и `parent_uid` (`""` для блоков верхнего уровня).
+    """
+    for bd in data.get("blocks", []) or []:
+        if not isinstance(bd, dict):
+            continue
+        angles = normalize_drawing_view_angles(bd.get("drawing_view_angles"))
+        bd["drawing_view_angles"] = list(angles) if angles is not None else None
+        bd["parent_uid"] = str(bd.get("parent_uid") or "").strip()
+    return data
+
+
 MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.1", "0.0.2", _migrate_to_0_0_2),
     ("0.0.2", "0.0.3", _migrate_to_0_0_3),
@@ -389,6 +405,7 @@ MIGRATION_STEPS: list[tuple[str, str, Callable[[dict], dict]]] = [
     ("0.0.14", "0.0.15", _migrate_to_0_0_15),
     ("0.0.15", "0.0.16", _migrate_to_0_0_16),
     ("0.0.16", "0.0.17", _migrate_to_0_0_17),
+    ("0.0.17", "0.0.18", _migrate_to_0_0_18),
 ]
 
 

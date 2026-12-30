@@ -9,6 +9,23 @@ from models import hooks as _hooks
 from models.panel_core import Panel, new_uid, parse_hole_axis
 
 
+def normalize_drawing_view_angles(raw: object) -> Optional[tuple[float, float]]:
+    """Нормализует сохранённый ракурс чертежа `(rot_x_deg, rot_y_deg)` или возвращает `None`."""
+    if raw is None:
+        return None
+    if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+        try:
+            return (float(raw[0]), float(raw[1]))
+        except (TypeError, ValueError):
+            return None
+    if isinstance(raw, dict) and "rot_x" in raw and "rot_y" in raw:
+        try:
+            return (float(raw["rot_x"]), float(raw["rot_y"]))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
 class Block:
     """Базовый сборочный блок."""
 
@@ -22,6 +39,8 @@ class Block:
         assoc_refs: list | None = None,
         is_assembly: bool = True,
         is_root: bool = False,
+        parent_uid: str = "",
+        drawing_view_angles: Optional[tuple[float, float]] = None,
     ):
         self.uid = str(uid).strip() if uid else new_uid()
         self.name = name
@@ -33,6 +52,10 @@ class Block:
         self.selected = False
         self.is_assembly = bool(is_assembly)
         self.is_root = bool(is_root)
+        self.parent_uid: str = str(parent_uid or "").strip()
+        self.drawing_view_angles: Optional[tuple[float, float]] = normalize_drawing_view_angles(
+            drawing_view_angles
+        )
         self._scene_blocks: list | None = None
 
     def add_panel(self, panel: Panel):
@@ -139,6 +162,8 @@ class ParametricCabinet(Block):
         joints: list | None = None,
         rebuild_on_init: bool = True,
         is_assembly: bool = True,
+        parent_uid: str = "",
+        drawing_view_angles: Optional[tuple[float, float]] = None,
     ):
         super().__init__(
             name,
@@ -148,6 +173,8 @@ class ParametricCabinet(Block):
             joints=joints,
             is_assembly=is_assembly,
             is_root=False,
+            parent_uid=parent_uid,
+            drawing_view_angles=drawing_view_angles,
         )
         self.x = float(x)
         self.y = float(y)

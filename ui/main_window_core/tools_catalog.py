@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QMessageBox
 from app.undo import AddAssocRefCommand, EditPropertyCommand, SetHolesCommand
 from models.panel import Panel, bind_scene_blocks, ensure_root_block
 from ui.dialogs import HoleDialog
+from ui.docs import DocsCenterWindow
 from ui.fastener_constructor_dialog import FastenerConstructorDialog
 from ui.machining_constructor_dialog import MachiningConstructorDialog
 
@@ -495,3 +496,28 @@ class MainWindowToolsCatalogMixin:
         if dlg is not None and hasattr(dlg, "_update_assign_button"):
             dlg._target_panel_name = sel.name
             dlg._update_assign_button()
+
+    # ── Модуль спецификаций и сборочных чертежей ─────────────────────────────
+
+    def _ensure_docs_center(self) -> DocsCenterWindow:
+        win = getattr(self, "_docs_center_window", None)
+        if win is None:
+            win = DocsCenterWindow(self, parent=self)
+            self._docs_center_window = win
+        return win
+
+    def open_docs_center(self) -> None:
+        """Открывает немодальное окно «Центр спецификаций и чертежей»."""
+        self._ensure_docs_center().open_tab(0)
+
+    def open_docs_quick_parts(self) -> None:
+        """Открывает предпросмотр спецификации деталей (ОТК)."""
+        self._ensure_docs_center().open_tab(1, preview_mode="parts")
+
+    def open_docs_quick_assembly(self) -> None:
+        """Открывает предпросмотр сборочных чертежей."""
+        self._ensure_docs_center().open_tab(1, preview_mode="assembly")
+
+    def open_docs_profile_settings(self) -> None:
+        """Открывает вкладку настроек профилей документации."""
+        self._ensure_docs_center().open_tab(2)

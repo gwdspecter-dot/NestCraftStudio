@@ -429,6 +429,44 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         product_menu.addAction(self.act_product_params)
         product_menu.addSeparator()
         product_menu.addAction(self.act_bounding_frame_visible)
+        product_menu.addSeparator()
+
+        docs_menu = product_menu.addMenu("Спецификации и чертежи")
+        self.act_docs_center = QAction(
+            render_svg_icon("docs_center.svg", size=24) or QIcon(),
+            "Центр спецификаций и чертежей…",
+            self,
+        )
+        self.act_docs_center.setToolTip("Центр спецификаций и сборочных чертежей (PDF, Excel, CSV)")
+        self.act_docs_center.triggered.connect(self.open_docs_center)
+        docs_menu.addAction(self.act_docs_center)
+
+        self.act_docs_parts = QAction(
+            render_svg_icon("docs_parts.svg", size=24) or QIcon(),
+            "Спецификация деталей (ОТК)…",
+            self,
+        )
+        self.act_docs_parts.setToolTip("Быстрый предпросмотр и экспорт спецификации деталей (ОТК)")
+        self.act_docs_parts.triggered.connect(self.open_docs_quick_parts)
+        docs_menu.addAction(self.act_docs_parts)
+
+        self.act_docs_assembly = QAction(
+            render_svg_icon("docs_assembly.svg", size=24) or QIcon(),
+            "Сборочные чертежи…",
+            self,
+        )
+        self.act_docs_assembly.setToolTip("Быстрый предпросмотр и экспорт сборочных чертежей (PDF)")
+        self.act_docs_assembly.triggered.connect(self.open_docs_quick_assembly)
+        docs_menu.addAction(self.act_docs_assembly)
+
+        self.act_docs_settings = QAction(
+            render_svg_icon("docs_settings.svg", size=24) or QIcon(),
+            "Настройки профилей документации…",
+            self,
+        )
+        self.act_docs_settings.setToolTip("Профили настроек, штамп, форматы листов и запасы")
+        self.act_docs_settings.triggered.connect(self.open_docs_profile_settings)
+        docs_menu.addAction(self.act_docs_settings)
 
         room_menu = menubar.addMenu("Помещение")
         self.act_room_layout = QAction("Планировка помещения…", self)
@@ -713,6 +751,21 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
         left_tb.addAction(self.act_guides_visible)
         left_tb.addAction(self.act_guides_clear)
 
+        # Правая вертикальная панель спецификаций и чертежей (зеркальная левой)
+        right_tb = QToolBar("Спецификации и чертежи")
+        right_tb.setIconSize(QSize(32, 32))
+        right_tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.addToolBar(Qt.ToolBarArea.RightToolBarArea, right_tb)
+        self._editor_toolbars.append(right_tb)
+        self._docs_toolbar = right_tb
+
+        right_tb.addAction(self.act_docs_center)
+        right_tb.addSeparator()
+        right_tb.addAction(self.act_docs_parts)
+        right_tb.addAction(self.act_docs_assembly)
+        right_tb.addSeparator()
+        right_tb.addAction(self.act_docs_settings)
+
         # Контекстная панель режима «Габаритная рамка помещения»
         self._room_toolbar = QToolBar("Помещение")
         self._room_toolbar.setIconSize(QSize(20, 20))
@@ -764,6 +817,10 @@ class MainWindowMenusToolbarsMixin(MainWindowStatusDocksMixin):
             ("act_dup_btn", "tool_duplicate.svg", 24),
             ("act_auto_fastener", "tool_auto_fastener.svg", 24),
             ("act_machining", "tool_machining.svg", 24),
+            ("act_docs_center", "docs_center.svg", 24),
+            ("act_docs_parts", "docs_parts.svg", 24),
+            ("act_docs_assembly", "docs_assembly.svg", 24),
+            ("act_docs_settings", "docs_settings.svg", 24),
             ("section_flip_btn", "section_flip.svg", 16),
             ("section_cap_btn", "section_cap.svg", 16),
         )

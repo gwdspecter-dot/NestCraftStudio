@@ -16,6 +16,7 @@ from infra.logging_setup import get_logger
 from infra.project_migrations import migrate_project_dict, version_cmp
 from infra.version import FORMAT_VERSION, MIN_SUPPORTED_VERSION
 from models.bounding_frame import BoundingFrame
+from models.cabinet import normalize_drawing_view_angles
 from models.guide import GuideLine
 from models.panel import Block, Panel, ParametricCabinet, bind_scene_blocks
 from models.room_frame import RoomWorkspace
@@ -138,6 +139,7 @@ def _panel_from_dict(d: dict) -> Panel:
 
 
 def _block_to_dict(b: Block) -> dict:
+    angles = normalize_drawing_view_angles(getattr(b, "drawing_view_angles", None))
     data = {
         "type": "cabinet" if isinstance(b, ParametricCabinet) else "block",
         "uid": getattr(b, "uid", "") or "",
@@ -146,6 +148,8 @@ def _block_to_dict(b: Block) -> dict:
         "code": b.code,
         "is_assembly": bool(getattr(b, "is_assembly", True)),
         "is_root": bool(getattr(b, "is_root", False)),
+        "parent_uid": str(getattr(b, "parent_uid", "") or "").strip(),
+        "drawing_view_angles": [angles[0], angles[1]] if angles is not None else None,
         "panels": [_panel_to_dict(p) for p in b.panels],
         "joints": [
             jr.to_dict() if hasattr(jr, "to_dict") else dict(jr)
@@ -179,6 +183,8 @@ def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
     panels_data = d.get("panels", []) if has_explicit_panels else []
     is_assembly = bool(d.get("is_assembly", True))
     is_root = bool(d.get("is_root", False))
+    parent_uid = str(d.get("parent_uid") or "").strip()
+    drawing_view_angles = normalize_drawing_view_angles(d.get("drawing_view_angles"))
     raw_joints = d.get("joints") or []
     joints = [
         jr if isinstance(jr, JointRecord) else JointRecord.from_dict(jr)
@@ -213,6 +219,8 @@ def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
             joints=joints,
             rebuild_on_init=not has_explicit_panels,
             is_assembly=is_assembly,
+            parent_uid=parent_uid,
+            drawing_view_angles=drawing_view_angles,
         )
         cab.assoc_refs = assoc_refs
         # Восстанавливаем сохраненные панели из файла (с пазами/присадкой), если они есть
@@ -236,6 +244,8 @@ def _block_from_dict(d: dict, *, apply_relations: bool = True) -> Block:
         assoc_refs=assoc_refs,
         is_assembly=is_assembly,
         is_root=is_root,
+        parent_uid=parent_uid,
+        drawing_view_angles=drawing_view_angles,
     )
     block.panels = [_panel_from_dict(pd) for pd in panels_data]
     for p in block.panels:
