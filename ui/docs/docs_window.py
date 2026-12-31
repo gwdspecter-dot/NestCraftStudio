@@ -112,9 +112,11 @@ class DocsCenterWindow(QDialog):
         left_lay.addWidget(QLabel("Сборочные единицы (листы чертежа):"))
         self.tree_blocks = QTreeWidget()
         self.tree_blocks.setHeaderLabels(["Элемент", "Поз."])
-        self.tree_blocks.header().setStretchLastSection(False)
-        self.tree_blocks.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.tree_blocks.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        tree_hdr = self.tree_blocks.header()
+        if tree_hdr is not None:
+            tree_hdr.setStretchLastSection(False)
+            tree_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            tree_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tree_blocks.itemChanged.connect(self._on_block_check_changed)
         self.tree_blocks.currentItemChanged.connect(self._on_block_selection_changed)
         left_lay.addWidget(self.tree_blocks, 1)
@@ -142,7 +144,9 @@ class DocsCenterWindow(QDialog):
         self.parts_table.setHorizontalHeaderLabels(
             ["Поз.", "Наименование", "Материал", "Кол", "Длина пил.", "Ширина пил.", "Кромки", "Обработки"]
         )
-        self.parts_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        parts_hdr = self.parts_table.horizontalHeader()
+        if parts_hdr is not None:
+            parts_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.parts_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         center_tabs.addTab(self.parts_table, "Деталировка")
 
@@ -153,7 +157,9 @@ class DocsCenterWindow(QDialog):
         self.summary_table.setHorizontalHeaderLabels(
             ["Вкл", "Тип", "Артикул", "Наименование", "Кол-во", "Цена", "Сумма"]
         )
-        self.summary_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        summary_hdr = self.summary_table.horizontalHeader()
+        if summary_hdr is not None:
+            summary_hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.summary_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.summary_table.itemChanged.connect(self._on_summary_item_toggled)
         mat_lay.addWidget(self.summary_table, 1)
@@ -426,9 +432,11 @@ class DocsCenterWindow(QDialog):
         sel: set[str] = set()
         for i in range(self.tree_blocks.topLevelItemCount()):
             top = self.tree_blocks.topLevelItem(i)
+            if top is None:
+                continue
             for j in range(top.childCount()):
                 ch = top.child(j)
-                if ch.checkState(0) == Qt.CheckState.Checked:
+                if ch is not None and ch.checkState(0) == Qt.CheckState.Checked:
                     uid = str(ch.data(0, Qt.ItemDataRole.UserRole) or "")
                     if uid:
                         sel.add(uid)

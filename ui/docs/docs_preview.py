@@ -109,16 +109,15 @@ class DocsPreviewTab(QWidget):
         root.addLayout(bar)
 
         # Область листа
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        c = current_theme()
-        self.scroll.setStyleSheet(f"QScrollArea {{ background: {c.bg_alt}; border: 1px solid {c.border}; }}")
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.scroll_area.setStyleSheet(f"QScrollArea {{ background: {c.bg_alt}; border: 1px solid {c.border}; }}")
 
         self.image_label = QLabel("Нет данных для предпросмотра")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.scroll.setWidget(self.image_label)
-        root.addWidget(self.scroll, 1)
+        self.scroll_area.setWidget(self.image_label)
+        root.addWidget(self.scroll_area, 1)
 
     def set_data(
         self,

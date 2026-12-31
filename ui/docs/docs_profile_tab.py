@@ -182,17 +182,17 @@ class DocsProfileTab(QWidget):
         outer.addWidget(scroll, 1)
 
         # Подключаем автоприменение при изменении полей
-        for w in (self.ed_company, self.ed_designer, self.ed_footer, self.ed_logo, self.ed_tpl):
-            w.editingFinished.connect(self._apply_from_ui)
-        for w in (self.cb_draw_size, self.cb_spec_size, self.cb_hidden):
-            w.currentIndexChanged.connect(self._apply_from_ui)
-        for w in (
+        for le in (self.ed_company, self.ed_designer, self.ed_footer, self.ed_logo, self.ed_tpl):
+            le.editingFinished.connect(self._apply_from_ui)
+        for cb in (self.cb_draw_size, self.cb_spec_size, self.cb_hidden):
+            cb.currentIndexChanged.connect(self._apply_from_ui)
+        for chk in (
             self.chk_dims, self.chk_group_parts, self.chk_round_sheets,
             self.chk_round_packs, self.chk_subfolders, self.chk_date_sub,
         ):
-            w.toggled.connect(self._apply_from_ui)
-        for w in (self.sp_small_mm, self.sp_sheet_res, self.sp_edge_res, self.sp_sheet_w, self.sp_sheet_h):
-            w.valueChanged.connect(self._apply_from_ui)
+            chk.toggled.connect(self._apply_from_ui)
+        for sp in (self.sp_small_mm, self.sp_sheet_res, self.sp_edge_res, self.sp_sheet_w, self.sp_sheet_h):
+            sp.valueChanged.connect(self._apply_from_ui)
 
     def bind(self, profiles: list[DocsProfile], active: DocsProfile) -> None:
         self._profiles = profiles
