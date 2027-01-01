@@ -126,3 +126,55 @@ def test_docs_center_window_opens_and_populates_tables(qapp) -> None:
         assert mw.is_modified is True
     finally:
         win.close()
+
+
+@pytest.mark.gui
+def test_operation_icons_and_legend_render_distinct_visuals(qapp) -> None:
+    """Каждая из 6 пиктограмм операций и полоса легенды рисуются корректно и визуально различимы."""
+    _ = qapp
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QColor, QImage, QPainter
+
+    from domain.spec_models import OperationFlags
+    from infra.docs_pdf_primitives import draw_operation_icons, draw_operation_legend, scale_painter_to_mm
+
+    def _render_ops(ops: OperationFlags) -> bytes:
+        img = QImage(360, 72, QImage.Format.Format_ARGB32)
+        img.fill(QColor("#FFFFFF"))
+        p = QPainter(img)
+        try:
+            scale_painter_to_mm(p, 360.0, 36.0)
+            draw_operation_icons(p, QRectF(0.0, 0.0, 36.0, 7.2), ops, draw_grid=False)
+        finally:
+            p.end()
+        ptr = img.bits()
+        assert ptr is not None
+        ptr.setsize(img.sizeInBytes())
+        return bytes(ptr)
+
+    blank = _render_ops(OperationFlags())
+    renders = {
+        "face_a": _render_ops(OperationFlags(drill_face_a=True)),
+        "face_b": _render_ops(OperationFlags(drill_face_b=True)),
+        "edge": _render_ops(OperationFlags(drill_edge=True)),
+        "groove": _render_ops(OperationFlags(has_groove=True)),
+        "contour": _render_ops(OperationFlags(has_contour=True)),
+        "small": _render_ops(OperationFlags(is_small_part=True)),
+    }
+    for name, raw in renders.items():
+        assert raw != blank, f"Пиктограмма операции {name} не отрисована"
+    assert len(set(renders.values())) == 6, "Все 6 пиктограмм операций должны быть уникальными"
+
+    # Проверяем полосу легенды
+    leg_img = QImage(800, 40, QImage.Format.Format_ARGB32)
+    leg_img.fill(QColor("#FFFFFF"))
+    lp = QPainter(leg_img)
+    try:
+        scale_painter_to_mm(lp, 800.0, 180.0)
+        draw_operation_legend(lp, QRectF(0.0, 0.0, 180.0, 5.0))
+    finally:
+        lp.end()
+    lptr = leg_img.bits()
+    assert lptr is not None
+    lptr.setsize(leg_img.sizeInBytes())
+    assert any(b != 255 for b in bytes(lptr)), "Легенда операций не отрисована"

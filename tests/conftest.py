@@ -396,6 +396,62 @@ def _ensure_geometry_service_alive(qapp):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _cleanup_qt_widgets_after_test():
+    """Закрывает и удаляет осиротевшие top-level виджеты после каждого теста.
+
+    Без этого GUI-тесты накапливают в общем QApplication сотни окон
+    (включая MainWindow и диалоги — тысячи виджетов), из-за чего
+    QApplication.setStyleSheet() в apply_theme() обходит полузакрытые и
+    удаляемые GC виджеты (в Linux offscreen это даёт Segmentation fault)
+    и кратно замедляет прогон.
+    """
+    yield
+    qt_widgets = sys.modules.get("PyQt6.QtWidgets")
+    qt_core = sys.modules.get("PyQt6.QtCore")
+    if qt_widgets is None or qt_core is None:
+        return
+    app = qt_widgets.QApplication.instance()
+    if app is None:
+        return
+    top_widgets = list(app.topLevelWidgets())
+    if not top_widgets:
+        return
+
+    import gc
+
+    QEvent = qt_core.QEvent
+    QTimer = qt_core.QTimer
+
+    def _dispose(widgets):
+        for w in widgets:
+            try:
+                for timer in w.findChildren(QTimer):
+                    timer.stop()
+                w.hide()
+                w.deleteLater()
+            except RuntimeError:
+                continue
+
+    # Сначала удаляем корневые окна без родителя, чтобы дочерние QMenu/QDialog
+    # освободились каскадно вместе с родителем без двойного deleteLater().
+    roots = [w for w in top_widgets if w.parent() is None]
+    _dispose(roots)
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+    # Если остались top-level виджеты с не-виджетным родителем — убираем и их.
+    remaining = list(app.topLevelWidgets())
+    if remaining:
+        _dispose(remaining)
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+
+    gc.collect()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+
 @pytest.fixture
 def panel_cls():
     from models.panel import Panel

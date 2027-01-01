@@ -36,6 +36,10 @@ def test_catalog_browser_group_panel_follows_theme(qapp, theme_name):
     import ui.theme as theme
     from ui.catalog_browser import CatalogBrowserDialog
 
+    # Предыдущие GUI-тесты не должны оставлять осиротевшие окна в QApplication:
+    # иначе setStyleSheet() в apply_theme() обходит тысячи зомби-виджетов.
+    assert qapp.topLevelWidgets() == []
+
     previous = theme.current_theme()
     target = theme.DARK if theme_name == "dark" else theme.LIGHT
     try:

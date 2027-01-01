@@ -23,6 +23,7 @@ from infra.docs_pdf_primitives import (
     draw_elided_text,
     draw_mm_text,
     draw_operation_icons,
+    draw_operation_legend,
     draw_sheet_frame_and_stamp,
     measure_mm_text,
     mm_font,
@@ -382,7 +383,7 @@ def paint_parts_spec_page(
 
     # Колонки таблицы
     w = work.width()
-    fixed_w = 8.0 + 18.0 + 9.0 + 20.0 + 20.0 + 10.0 + 34.0 + 16.0
+    fixed_w = 8.0 + 18.0 + 9.0 + 20.0 + 20.0 + 10.0 + 36.0 + 16.0
     name_w = max(28.0, w - fixed_w)
     cols = [
         ("№", 8.0),
@@ -392,7 +393,7 @@ def paint_parts_spec_page(
         ("Длина, мм", 20.0),
         ("Ширина, мм", 20.0),
         ("Тек.", 10.0),
-        ("Обработки", 34.0),
+        ("Обработки", 36.0),
         ("ОТК", 16.0),
     ]
 
@@ -464,6 +465,13 @@ def paint_parts_spec_page(
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             f"Итого по материалу: {grp.total_qty} дет.",
         )
+
+    # Компактная легенда пиктограмм обработок внизу рабочей области
+    legend_rect = QRectF(work.left(), work.bottom() - 5.2, w, 5.0)
+    painter.fillRect(legend_rect, QColor("#F8FAFC"))
+    painter.setPen(QPen(QColor("#CBD5E1"), 0.2))
+    painter.drawRect(legend_rect)
+    draw_operation_legend(painter, legend_rect)
 
     painter.restore()
 
