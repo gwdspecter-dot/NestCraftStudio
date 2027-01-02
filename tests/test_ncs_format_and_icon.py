@@ -388,6 +388,6 @@ def test_docs_versions_match_infra_version() -> None:
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"Текущая версия приложения: **`{APP_VERSION}`**" in readme
-    assert f"Версия формата проекта `.ncs` (совместим с `.b3d`): **`{FORMAT_VERSION}`**" in readme
+    assert f"Версия формата проекта `.ncs`: **`{FORMAT_VERSION}`**" in readme
     assert f"текущая версия формата **`{FORMAT_VERSION}`**" in readme
     assert f'"version": "{FORMAT_VERSION}"' in readme
