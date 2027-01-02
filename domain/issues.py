@@ -201,6 +201,49 @@ def check_edge_width_in_blocks(blocks) -> list[Issue]:
     return out
 
 
+# Допуск совпадения радиуса и штатного отступа чашки эксцентрика (например, VB20: Ø20 на X=9.5), мм
+_CAM_HOLE_MATCH_TOL_MM = 0.25
+
+
+def _collect_joint_cam_specs(blocks) -> dict[str, list[tuple[float, float]]]:
+    """Собирает для каждого ``joint_uid`` пары ``(cam_radius, cam_offset_x)`` чашек стяжек."""
+    specs: dict[str, list[tuple[float, float]]] = {}
+
+    def _add_from(src, juid: str) -> None:
+        if src is None:
+            return
+        if isinstance(src, dict):
+            raw_d = src.get("cam_diameter")
+            raw_x = src.get("cam_offset_x")
+        else:
+            raw_d = getattr(src, "cam_diameter", None)
+            raw_x = getattr(src, "cam_offset_x", None)
+        if raw_d is None or raw_x is None:
+            return
+        try:
+            d_val = float(raw_d)
+            x_val = float(raw_x)
+        except (TypeError, ValueError):
+            return
+        if d_val > 1e-6 and x_val > 1e-6:
+            specs.setdefault(juid, []).append((d_val * 0.5, x_val))
+
+    for b in blocks or []:
+        for jr in getattr(b, "joints", None) or []:
+            juid = str(getattr(jr, "uid", "") or "").strip()
+            if not juid:
+                continue
+            params = getattr(jr, "params", None)
+            if not isinstance(params, dict):
+                continue
+            _add_from(params, juid)
+            scheme = params.get("scheme")
+            if isinstance(scheme, dict):
+                _add_from(scheme.get("main_fastener"), juid)
+                _add_from(scheme.get("aux_fastener"), juid)
+    return specs
+
+
 def check_hole_edge_distance_in_blocks(
     blocks,
     min_edge_distance: float = DEFAULT_MIN_HOLE_EDGE_DISTANCE,
@@ -208,6 +251,7 @@ def check_hole_edge_distance_in_blocks(
     """Проверяет отверстия, расположенные ближе N мм к краю детали (п. 2.2, 3.8)."""
     out: list[Issue] = []
     min_dist = float(min_edge_distance)
+    joint_cam_specs = _collect_joint_cam_specs(blocks)
     for p in _iter_panels(blocks):
         holes = getattr(p, "holes", None) or []
         if not holes:
@@ -225,6 +269,8 @@ def check_hole_edge_distance_in_blocks(
             if len(h) < 6:
                 continue
             hx, hy, hz, radius, _depth, raw_axis = h[:6]
+            joint_uid = str(h[6] or "").strip() if len(h) >= 7 else ""
+            cam_specs = joint_cam_specs.get(joint_uid) if joint_uid else None
             axis, _ = parse_hole_axis(raw_axis)
             r = max(0.0, float(radius))
             coords = {"X": float(hx), "Y": float(hy), "Z": float(hz)}
@@ -234,6 +280,16 @@ def check_hole_edge_distance_in_blocks(
                 c = coords[a]
                 span = dims[a]
                 wall_dist = min(c - r, span - (c + r))
+                # Для чашки эксцентриковой стяжки (например, VB20: Ø20 при X=9.5 мм,
+                # остаток −0.5 мм) выход чашки на торец стыка является конструктивной нормой.
+                if cam_specs and axis == ta_axis:
+                    edge_dist = min(c, span - c)
+                    if any(
+                        abs(r - cam_r) <= _CAM_HOLE_MATCH_TOL_MM
+                        and abs(edge_dist - cam_x) <= _CAM_HOLE_MATCH_TOL_MM
+                        for cam_r, cam_x in cam_specs
+                    ):
+                        continue
                 # При сверлении в торец (ось a == ось толщины) допустима стенка >= 1.0 мм;
                 # для чашки мебельной петли (r >= 12 мм в пласть) технологическая стенка >= 3.0 мм;
                 # для остальных отверстий вдоль габаритных краёв — min_dist (по умолчанию 4.0 мм).

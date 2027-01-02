@@ -435,6 +435,91 @@ def test_zero_disabled_holes_vb20_table_validation_and_drilling() -> None:
     )
 
 
+def test_vb20_cam_hole_does_not_trigger_near_edge_warning() -> None:
+    """Штатная чашка VB20 (Ø20 на X=9.5, остаток −0.5 мм) не даёт ложный hole_near_edge.
+
+    При этом ручное отверстие с теми же координатами и чашка VB20, придвинутая к
+    продольному краю детали, по-прежнему выдают предупреждение.
+    """
+    from domain.issues import check_hole_edge_distance_in_blocks
+    from domain.joint import JointRecord, apply_joints_in_blocks
+    from domain.joint_schemes import FastenerRef, JointScheme, LengthCountRule
+    from models.panel import Block, Panel
+
+    # 1) VB20 через схему стыка — предупреждений нет
+    left = Panel("Боковина", 0, 0, 0, 16, 720, 484, rebuild=False)
+    shelf = Panel("Полка", 16, 300, 0, 384, 16, 468, rebuild=False)
+    blk = Block("Секция VB20")
+    blk.add_panel(left)
+    blk.add_panel(shelf)
+
+    ref = FastenerRef(
+        fastener_id="ctor_ecc_vb20",
+        name="Стяжка VB20",
+        diameter=5.0,
+        depth=13.0,
+        drill_face_diameter=5.0,
+        drill_face_depth=13.0,
+        drill_edge_diameter=0.0,
+        drill_edge_depth=0.0,
+        cam_diameter=20.0,
+        cam_depth=13.0,
+        cam_offset_x=9.5,
+    )
+    scheme = JointScheme(
+        id="sch_vb20_issues",
+        name="VB20",
+        main_fastener=ref,
+        edge_offset_mm=50.0,
+        length_rules=[LengthCountRule(max_length_mm=600.0, count=2)],
+    )
+    blk.add_joint(JointRecord.from_scheme(scheme, left.uid, shelf.uid), apply=False)
+    apply_joints_in_blocks([blk])
+    assert check_hole_edge_distance_in_blocks([blk]) == []
+
+    # 2) Одиночная VB20 через прямые params — предупреждений нет
+    vb20 = EccentricParams(
+        name="Стяжка VB20", d1=5.0, h1=13.0, d=0.0, h=0.0, d2=20.0, h2=13.0, x=9.5, y=8.0, a=0.0
+    )
+    left2 = Panel("Боковина 2", 0, 0, 0, 16, 720, 484, rebuild=False)
+    shelf2 = Panel("Полка 2", 16, 300, 0, 384, 16, 468, rebuild=False)
+    blk2 = Block("Секция VB20 direct")
+    blk2.add_panel(left2)
+    blk2.add_panel(shelf2)
+    sel = vb20.to_selected_fastener_dict(panel_thickness=16.0)
+    sel["margin"] = 50.0
+    sel["count"] = 2
+    blk2.add_joint(JointRecord(left2.uid, shelf2.uid, fastener_id="ctor_ecc_vb20", params=sel), apply=False)
+    apply_joints_in_blocks([blk2])
+    assert check_hole_edge_distance_in_blocks([blk2]) == []
+
+    # 3) Продольный край (edge_offset_mm=11 → стенка по Z всего 1 мм < 4 мм) по-прежнему ловится
+    left3 = Panel("Боковина 3", 0, 0, 0, 16, 720, 484, rebuild=False)
+    shelf3 = Panel("Полка 3", 16, 300, 0, 384, 16, 468, rebuild=False)
+    blk3 = Block("Секция VB20 near Z")
+    blk3.add_panel(left3)
+    blk3.add_panel(shelf3)
+    scheme_near = JointScheme(
+        id="sch_vb20_near_z",
+        name="VB20 near Z",
+        main_fastener=ref,
+        edge_offset_mm=11.0,
+        length_rules=[LengthCountRule(max_length_mm=600.0, count=2)],
+    )
+    blk3.add_joint(JointRecord.from_scheme(scheme_near, left3.uid, shelf3.uid), apply=False)
+    apply_joints_in_blocks([blk3])
+    issues_near = check_hole_edge_distance_in_blocks([blk3])
+    assert any(iss.code == "hole_near_edge" and iss.panel_uid == shelf3.uid for iss in issues_near)
+
+    # 4) Ручное отверстие Ø20 на X=9.5 (без joint_uid) по-прежнему ловится
+    manual_panel = Panel("Полка ручная", 0, 0, 0, 384, 16, 468, rebuild=False)
+    manual_panel.holes.append((9.5, 0.0, 200.0, 10.0, 13.0, "Y"))
+    blk_manual = Block("Ручная")
+    blk_manual.add_panel(manual_panel)
+    issues_manual = check_hole_edge_distance_in_blocks([blk_manual])
+    assert any(iss.code == "hole_near_edge" for iss in issues_manual)
+
+
 def test_build_fastener_preview_cylinders_confirmat_rastex_vb20() -> None:
     """Превью-геометрия строит реальные ступенчатые цилиндры крепежа (без фиктивных 2*depth)."""
     from domain.joint import build_fastener_preview_cylinders, find_joint

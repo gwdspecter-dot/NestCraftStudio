@@ -16,6 +16,8 @@
   - формат проекта `.ncs` обновлён до **`0.0.18`** с миграцией `0.0.17 → 0.0.18` для сохранения индивидуальных ракурсов чертежей (`Block.drawing_view_angles`) и вложенности подблоков (`Block.parent_uid`).
 
 ### Fixed
+- **Проверка близости отверстий к краю для стяжек с выходом чашки на кромку (VB20 и аналоги)** (`domain/issues.py`, `tests/test_eccentric_constructor.py`):
+  - `check_hole_edge_distance_in_blocks()` больше не выдаёт ложное предупреждение `hole_near_edge` («остаток −0.5 мм < 4 мм») для штатной чашки эксцентриковой стяжки, когда диаметр `D2` и отступ `X` от торца стыка заданы в параметрах стыка (например, VB20: `D2=20`, `X=9.5`); ручные отверстия и приближение к продольному краю детали по-прежнему проверяются.
 - **Доработка оставшихся замечаний 9-го аудита (`NC-04`, `NC-07`, `NC-08`, `NC-13`, `NC-17`, `NC-18`, `NC-21`)** (`app/clipboard.py`, `app/undo_panel_cmds.py`, `app/undo_stretch_cmd.py`, `cad/array_mirror.py`, `domain/joint_geom.py`, `infra/project_serializer.py`, `infra/project_migrations.py`, `infra/version.py`, `infra/workspace.py`, `models/panel_core.py`, `ui/viewport_core/shaders.py`, `tests/test_audit_carbon_fixes.py`):
   - при копировании и вставке выделенных панелей (`app/clipboard.py`) сохраняются и перенацеливаются ассоциативные связи `AssocRef` и теги `a:<uid>`;
   - сдвиг `ParametricCabinet` по `x`/`y`/`z` через `EditPropertyCommand` пересчитывает межблочные стыки и ассоциации всей сцены; `ResizePanelCommand` и `StretchPanelsCommand` растягивают legacy-пазы `panel.grooves` и снимают конфликтующие формулы `panel.drivers` с точным восстановлением при Undo;
